@@ -1107,30 +1107,36 @@ type IconButtonProps = {
 // drawn outside it, and an overlay would take the clicks of what it covers.
 const HINT_INK = '#8A8F98'
 const PLAY_SCOPE = 'speakit-play-pause'
-const HINT_PX: [number, number] = [86, 20]
+const HINT_TEXT_PX: Record<string, number> = { Play: 24, Pause: 34 } // the action's width at 12.5 px
+const HINT_GAP_PX = 5
+const KEYCAP_W = 38
 
 /**
  * The hint as one drawing: the action, then the key as a keycap (a thin outline, a faint inset, a
- * heavier bottom edge). It eases in as it is revealed; the engine has no transitions of its own,
- * and a hidden one is gone at once, so it has no fade out.
+ * heavier bottom edge) close after it.
  */
-export function keyHintSvg(action: string, keys: string): string {
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 86 20">` +
-    `<style>g{animation:in .22s cubic-bezier(.2,.7,.3,1) both}@keyframes in{from{opacity:0;transform:translateX(-3px)}to{opacity:1;transform:none}}</style><g>` +
-    `<text x="0" y="14" font-family="${FONT}" font-size="12.5" fill="${HINT_INK}">${action}</text>` +
-    `<rect x="45.5" y="2.5" width="38" height="15" rx="3.5" fill="${HINT_INK}1F" stroke="${HINT_INK}" stroke-width="1"/>` +
-    `<line x1="48" y1="17.4" x2="81" y2="17.4" stroke="${HINT_INK}" stroke-width="1" stroke-linecap="round"/>` +
-    `<text x="64.5" y="13.6" text-anchor="middle" font-family="${FONT}" font-size="10" font-weight="550" letter-spacing="0.6" fill="${HINT_INK}">${keys}</text>` +
-    `</g></svg>`
-  )
+export function keyHintSvg(action: string, keys: string): { svg: string; width: number } {
+  const x = (HINT_TEXT_PX[action] ?? action.length * 7) + HINT_GAP_PX
+  const width = Math.ceil(x + KEYCAP_W + 1)
+  const mid = x + KEYCAP_W / 2
+  return {
+    width,
+    svg:
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} 20">` +
+      `<text x="0" y="14" font-family="${FONT}" font-size="12.5" fill="${HINT_INK}">${action}</text>` +
+      `<rect x="${x + 0.5}" y="2.5" width="${KEYCAP_W}" height="15" rx="3.5" fill="${HINT_INK}1F" stroke="${HINT_INK}" stroke-width="1"/>` +
+      `<line x1="${x + 3}" y1="17.4" x2="${x + KEYCAP_W - 2}" y2="17.4" stroke="${HINT_INK}" stroke-width="1" stroke-linecap="round"/>` +
+      `<text x="${mid + 0.5}" y="13.6" text-anchor="middle" font-family="${FONT}" font-size="10" font-weight="550" letter-spacing="0.6" fill="${HINT_INK}">${keys}</text>` +
+      `</svg>`,
+  }
 }
 
 function KeyHint({ el, action }: { el: ChipElements & { Svg?: unknown }; action: string }) {
   const { Box, Svg } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  const hint = keyHintSvg(action, KEYS)
   return (
     <Box key="play-pause-tip" display="none" hover={{ scope: PLAY_SCOPE, display: 'flex' }} flexDirection="row" alignItems="center" marginLeft={2}>
-      <Svg source={keyHintSvg(action, KEYS)} alt={`${action}, shortcut ${KEYS}`} width={HINT_PX[0]} height={HINT_PX[1]} />
+      <Svg source={hint.svg} alt={`${action}, shortcut ${KEYS}`} width={hint.width} height={20} />
     </Box>
   )
 }
