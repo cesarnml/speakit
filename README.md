@@ -38,7 +38,7 @@ In the desktop app: click + next to the prompt box, then Plugins, Add marketplac
 | Folder | What's in it |
 | --- | --- |
 | `mod/` | The Claude Code mod (hooks module, manifest) |
-| `dictionary/` | Pronunciation packs: `base.json` plus language packs |
+| `mod/dictionary/` | Pronunciation packs: `base.json` plus language packs (shipped inside the mod) |
 | `site/` | Landing page (planned) |
 | `.claude-plugin/marketplace.json` | Makes this repo installable as a plugin marketplace |
 
@@ -56,7 +56,7 @@ In the desktop app: click + next to the prompt box, then Plugins, Add marketplac
 
 ## Contributing pronunciations
 
-Add a term to `dictionary/base.json` or a language pack in `dictionary/packs/`. See [dictionary/README.md](dictionary/README.md).
+Add a term to `mod/dictionary/base.json` or a language pack in `mod/dictionary/packs/`. See [mod/dictionary/README.md](mod/dictionary/README.md).
 
 ## License
 

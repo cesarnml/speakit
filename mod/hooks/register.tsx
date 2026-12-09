@@ -8,6 +8,9 @@ import type { ClockProps } from './clock'
 import { SCRUB_COLUMNS } from './scrub'
 import { SAYIT_CLI, control, isLive, listJobs, speak, status, stopIfLive } from './sayit'
 import type { Host, Playback } from './sayit'
+import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
+import type { DictionaryHost } from './dictionary'
+import { parseCommandArgs, toSpeech } from './speech'
 
 // Steps 4 and 5: speak each finished reply while auto-read is on, stop it when a new prompt goes
 // in, and show a player on the hint line while it plays. Viewed-session rules and text cleanup
@@ -453,6 +456,20 @@ async function stopReading($: Host & StoreHost & StateDollar): Promise<void> {
  * start does (a reply landing on a replay press, a second press). `force` reads it with auto-read
  * off: a replay press.
  */
+/** The reply as it should sound (speech.ts); the dictionary left out if its files cannot be read. */
+async function spokenForm($: unknown, text: string): Promise<string> {
+  try {
+    return toSpeech(text, await lexiconFor($ as DictionaryHost, text))
+  } catch {
+    return toSpeech(text, await lexiconFor(NO_FILES, text))
+  }
+}
+const NO_FILES: DictionaryHost = {
+  plugin: { root: '' },
+  env: { get: async () => undefined },
+  fs: { read: async () => undefined, write: async () => undefined },
+}
+
 async function readAloud(
   $: Host & StoreHost & ToastHost & FsHost & ClockHost & StateDollar,
   text: string,
@@ -462,6 +479,8 @@ async function readAloud(
   const [isOn, seqAtStart, rate] = await Promise.all([isAutoReadOn($), promptSeq($), chosenRate($)])
   await update($, autoRead, () => isOn)
   if ((!isOn && !force) || !(await read($, hasSayIt))) return
+  // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
+  text = await spokenForm($, text)
   if (session.promptCount !== localAtStart) return // overtaken before SayIt heard of it
   const start = ++session.starts // only a start that will speak overtakes one waiting its turn
   session.startingRead = start
@@ -929,9 +948,47 @@ async function lastAnswerOnRecord($: { session: { messages: (args: { last: numbe
   return answer.trim() === '' ? undefined : answer
 }
 
+const PRONOUNCE_TOOL = 'mcp__make-it-known__pronounce'
+
+async function registerDictionaryTools($: {
+  command: { register: (c: { name: string; description: string; argumentHint?: string; immediate?: true }) => Promise<unknown> }
+  tool: { register: (t: Record<string, unknown> & { name: string; description: string }) => Promise<unknown> }
+}) {
+  await Promise.all([
+    $.command.register({
+      name: 'speakit',
+      description: 'Fix how SpeakIt pronounces a word: say <word> <sounds like>, forget <word>, or list',
+      argumentHint: '[say <word> <sounds like> | forget <word>]',
+      immediate: true,
+    }),
+    $.tool.register({
+      name: 'pronounce',
+      description:
+        "Adds a fix to the user's own SpeakIt pronunciation dictionary, used when Claude's replies are read aloud. " +
+        'Call it when the user says a word or phrase is pronounced wrong. `term` is the word as written ' +
+        '(a whole phrase when the sound depends on context, e.g. "lives next to"); `sounds_like` is a ' +
+        'sound-alike spelling that any voice reads right, e.g. "engine x" for nginx. ' +
+        'An entry written all in lowercase matches any case. It never shares anything upstream.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          term: { type: 'string', description: 'The word, phrase or symbol as it appears in text.' },
+          sounds_like: { type: 'string', description: 'How it should sound, spelled so a voice reads it right.' },
+        },
+        required: ['term', 'sounds_like'],
+      },
+      isDeferred: true,
+      searchHint: 'pronounce pronunciation mispronounced read aloud speech dictionary SpeakIt',
+      whenToUse: 'The user says a word is pronounced wrong when SpeakIt reads replies aloud.',
+      title: 'Pronunciation fix',
+    }),
+  ])
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    void registerDictionaryTools($).catch(() => undefined)
     const [isOn, found] = await Promise.all([isAutoReadOn($), $.fs.exists(SAYIT_CLI).catch(() => true)])
     await update($, autoRead, () => isOn)
     await update($, hasSayIt, () => found)
@@ -953,6 +1010,24 @@ export const register: Register = on => {
     if (helperPid !== null) void holdKeys($, helperPid).catch(() => undefined)
     return started
   })
+
+  // Fixes to how words sound: the person's /speakit, and a tool Claude calls when told a word is
+  // read wrong. Both write the person's own dictionary; sharing upstream stays their choice.
+  on('command.run', { command: 'speakit' }, async ($, e) => {
+    const asked = parseCommandArgs(e.args)
+    if (asked.kind === 'say') return { text: await addEntry($ as unknown as DictionaryHost, asked.term, asked.sound) }
+    if (asked.kind === 'forget') return { text: await removeEntry($ as unknown as DictionaryHost, asked.term) }
+    if (asked.kind === 'list') return { text: await listEntries($ as unknown as DictionaryHost) }
+    return { text: HELP }
+  })
+
+  on('tool.run', { tool: PRONOUNCE_TOOL } as { tool: never }, async ($, e) => {
+    const input = e as unknown as { term?: unknown; sounds_like?: unknown }
+    if (typeof input.term !== 'string' || typeof input.sounds_like !== 'string') {
+      return { deny: 'Give `term` and `sounds_like` as text.' }
+    }
+    return { result: await addEntry($ as unknown as DictionaryHost, input.term, input.sounds_like) }
+  }).catch(() => ({ deny: 'SpeakIt could not save the fix to your dictionary.' }))
 
   on('turn.complete', async ($, e, next) => {
     // The main loop's own answer only: no subagent reports, interruptions, refusals or errors.

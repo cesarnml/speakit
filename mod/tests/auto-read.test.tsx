@@ -257,7 +257,7 @@ test('a finished reply goes to SayIt through stdin and is recorded as the one be
   await clock.settle()
 
   expect(s.speaks().map(r => r.argv)).toEqual([[SAYIT_CLI, 'speak', '--detach', '--json', '--allow-long-text']])
-  expect(s.speaks()[0]?.stdin).toBe('-- Hello, **world**.')
+  expect(s.speaks()[0]?.stdin).toBe('-- Hello, world.') // cleaned for speech; the dashes still go by stdin
   expect(s.store.get('readingJobs')).toEqual(['job-1'])
 })
 
@@ -2782,4 +2782,82 @@ test('the key hint keeps its keycap in one place for Play and Pause', () => {
   const pause = keyHintSvg('Pause', '⌃⌥P')
   expect(at(play.svg)).toBe(at(pause.svg))
   expect(play.width).toBe(pause.width)
+})
+
+// ── The dictionary and cleanup ──────────────────────────────────────────────────────────────
+
+/** The disk beneath: the mod's bundled dictionary and the person's own, by path. */
+function disk(on: TestOn, files: Record<string, string> = {}) {
+  const written = new Map<string, string>()
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/Users/me' : undefined }))
+  on('fs.read', (_, e) => {
+    const text = written.get(e.path) ?? Object.entries(files).find(([p]) => e.path.endsWith(p))?.[1]
+    if (text === undefined) throw new Error('ENOENT')
+    return { value: text }
+  })
+  on('fs.write', (_, e) => {
+    written.set(e.path, e.text)
+    return { value: undefined }
+  })
+  return { written }
+}
+const MINE = '/Users/me/.config/speakit/dictionary.json'
+
+test('a reply is cleaned and read by the dictionaries before SayIt hears it, the right pack included', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  disk(on, {
+    '/dictionary/base.json': JSON.stringify({ nginx: 'engine x', npm: 'N P M' }),
+    '/dictionary/packs/typescript.json': JSON.stringify({ tsx: 'T S X' }),
+    '/dictionary/packs/python.json': JSON.stringify({ tsx: 'WRONG PACK' }),
+    [MINE]: JSON.stringify({ npm: 'node package manager' }),
+  })
+  await $.session.start(start())
+  await $.turn.complete(reply('## Restart `nginx`\n\nRun npm in app.tsx:\n\n```ts\nlet a\n```'))
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('Restart engine x.\n\nRun node package manager in app.T S X:\n\n1 line of Typescript.')
+})
+
+test('with no dictionary to read, the reply is still cleaned', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  await $.turn.complete(reply('**Done.** See `readAloud`.'))
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('Done. See read Aloud.')
+})
+
+test('/speakit say adds to your own dictionary, which the next reply uses; forget takes it away', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const d = disk(on, { [MINE]: JSON.stringify({ kept: 'still here' }) })
+  await $.session.start(start())
+  const said = await $.command.run({ command: 'speakit', args: 'say lives next to = livz next to' } as never)
+  expect(said.text).toContain('Saved')
+  expect(JSON.parse(d.written.get(MINE)!)).toEqual({ kept: 'still here', 'lives next to': 'livz next to' })
+  await $.turn.complete(reply('She lives next to us.'))
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('She livz next to us.')
+
+  await $.command.run({ command: 'speakit', args: 'forget lives next to' } as never)
+  expect(JSON.parse(d.written.get(MINE)!)).toEqual({ kept: 'still here' })
+  expect((await $.command.run({ command: 'speakit', args: '' } as never)).text).toContain('kept → still here')
+})
+
+test('a broken dictionary file of yours is never overwritten', async ($, on) => {
+  fake(on)
+  const d = disk(on, { [MINE]: '{ oops' })
+  await $.session.start(start())
+  const said = await $.command.run({ command: 'speakit', args: 'say nginx engine x' } as never)
+  expect(said.text).toContain('fix it by hand')
+  expect(d.written.size).toBe(0)
+})
+
+test('Claude can add a fix with the pronounce tool when told a word sounds wrong', async ($, on) => {
+  fake(on)
+  const d = disk(on)
+  await $.session.start(start())
+  const ran = await $.tool.call({ tool: 'mcp__make-it-known__pronounce', term: 'Kokoro', sounds_like: 'ko ko ro' } as never)
+  expect(JSON.stringify(ran)).toContain('Saved')
+  expect(JSON.parse(d.written.get(MINE)!)).toEqual({ Kokoro: 'ko ko ro' })
 })
