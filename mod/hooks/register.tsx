@@ -39,14 +39,14 @@ const RATE_SETTLE_MS = 500 // a speed is applied once the clicks stop for this l
 // Prompts that mean "the person moved on": their own submissions, not notifications or peers.
 const PERSON_ORIGINS = new Set(['composer', 'bridge', 'sdk'])
 
-const GET_SAYIT = 'MakeItKnown reads replies aloud with SayIt, which is not installed: github.com/callebtc/sayit'
+const GET_SAYIT = 'SpeakIt reads replies aloud with SayIt, which is not installed: github.com/callebtc/sayit'
 
 // Text presentation, so no font draws these as colour emoji of another width.
 const PAUSE = '\u23F8\uFE0E'
 const SKIP_S = 10
 const PLAY = '\u25B6\uFE0E'
 
-// MakeItKnown's signal teal (brand/README.md): the chip's words and its mark.
+// SpeakIt's signal teal (brand/README.md): the chip's words and its mark.
 const TEAL = '#13A08F'
 
 /**
@@ -580,6 +580,54 @@ function playIconSvg(isPlaying: boolean, color: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${shape}</svg>`
 }
 
+const WORDMARK_PX: [number, number] = [74, 24] // the bubble and "SpeakIt", one drawing
+const WORDMARK_COLUMNS = 10
+const SPEED_PX: [number, number] = [34, 20]
+const SPEED_COLUMNS = 5
+
+/**
+ * The bubble and the name drawn as one: "Speak" light in the text colour, "It" heavy in teal, so
+ * the two words part at a glance. Off, all of it goes grey and the bubble flat. One drawing, so one
+ * press target and one hover; its width never changes.
+ */
+export function wordmarkSvg(isMoving: boolean, isOn: boolean): string {
+  const bubble = markSvg(isMoving, isOn).replace(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">',
+    '<svg x="0" y="1" width="36" height="36" viewBox="0 0 64 64">',
+  )
+  // "Speak" follows the light or dark scheme the app draws in; "It" carries the teal.
+  const speak = isOn ? 'class="s"' : `fill="${DIM_MARK}"`
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 124 40">` +
+    '<style>.s{fill:#1F2328}@media (prefers-color-scheme:dark){.s{fill:#E6E6E6}}</style>' +
+    bubble +
+    `<text x="38" y="28" font-family="${FONT}" font-size="25">` +
+    `<tspan font-weight="300" ${speak}>Speak</tspan><tspan font-weight="800" fill="${isOn ? TEAL : DIM_MARK}">It</tspan></text></svg>`
+  )
+}
+
+/**
+ * The speed, in a slim outlined pill (as podcast players draw it). At any speed but 1× the pill
+ * fills, its figure cut out of it, so a changed speed stands out. One size for every speed.
+ */
+export function speedSvg(rate: number): string {
+  const text = formatRate(rate)
+  const isNormal = Math.abs(rate - 1) < 0.01
+  const figure = `<text x="17" y="13.9" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="650"`
+  if (isNormal) {
+    return (
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 20">` +
+      `<rect x="1.65" y="3.15" width="30.7" height="13.7" rx="3.2" fill="none" stroke="${INK}" stroke-width="1.3"/>` +
+      `${figure} fill="${INK}">${text}</text></svg>`
+    )
+  }
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 20"><defs><mask id="cut">` +
+    `<rect width="34" height="20" fill="#fff"/>${figure} fill="#000">${text}</text></mask></defs>` +
+    `<rect x="1" y="2.5" width="32" height="15" rx="3.6" fill="${INK}" mask="url(#cut)"/></svg>`
+  )
+}
+
 function stopIconSvg(color: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="${color}"/></svg>`
 }
@@ -614,8 +662,10 @@ type IconButtonProps = {
   glyph: string
   dim?: boolean
   onPress: () => unknown
+  columns?: number // the slot's width in cells; the drawing is centred in it
+  px?: [number, number] // the drawing's width and height
 }
-function IconButton({ el, id, label, alt, svg, glyph, dim, onPress }: IconButtonProps) {
+function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = ICON_COLUMNS, px = [ICON_PX, ICON_PX] }: IconButtonProps) {
   const { Box, Button, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!Svg) {
     return (
@@ -625,11 +675,11 @@ function IconButton({ el, id, label, alt, svg, glyph, dim, onPress }: IconButton
     )
   }
   return (
-    <Box key={`${id}-icon`} width={ICON_COLUMNS} height={1} alignItems="center" justifyContent="center">
-      <Svg source={svg} alt={alt ?? label} width={ICON_PX} height={ICON_PX} />
+    <Box key={`${id}-icon`} width={columns} height={1} alignItems="center" justifyContent="center">
+      <Svg source={svg} alt={alt ?? label} width={px[0]} height={px[1]} />
       <Box position="absolute">
-        <Button key={id} plain dimColor={dim} label={label} onPress={onPress}>
-          <Text>{' '.repeat(ICON_COLUMNS)}</Text>
+        <Button key={id} plain dimColor={dim ?? false} label={label} onPress={onPress}>
+          <Text>{' '.repeat(columns)}</Text>
         </Button>
       </Box>
     </Box>
@@ -665,8 +715,8 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
 
     // The name says it's on: teal when replies are read aloud, grey and struck through when not,
     // the same width either way.
-    const label = !found ? '〰 Get SayIt' : isOn ? '〰 MakeItKnown' : '〰 MakeItKnown (off)'
-    const words = found ? 'MakeItKnown' : 'Get SayIt'
+    const label = !found ? '〰 Get SayIt' : isOn ? '〰 SpeakIt' : '〰 SpeakIt (off)'
+    const words = found ? 'SpeakIt' : 'Get SayIt'
     const isPlaying = p?.state === 'playing'
     const last = (await read($, lastReply)) ?? ''
     const canReplay = found && last !== ''
@@ -679,20 +729,24 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
       <Box flexDirection="row" alignItems="center" columnGap="xs">
         {/* The mark and the name are one switch: either press flips auto-read. Off, the bubble goes
             grey and flat and the name grey; nothing changes width, so the controls never move. */}
-        {Svg && (
+        {Svg ? (
           <IconButton
             el={el}
-            id="mark"
+            id="auto-read"
             label={label}
-            alt={isPlaying ? 'MakeItKnown, reading aloud' : 'MakeItKnown'}
-            svg={markSvg(isPlaying, !found || isOn)}
+            alt={isPlaying ? 'SpeakIt, reading aloud' : 'SpeakIt'}
+            svg={wordmarkSvg(isPlaying, !found || isOn)}
             glyph=""
+            dim={!found || !isOn}
             onPress={toggle}
+            columns={WORDMARK_COLUMNS}
+            px={WORDMARK_PX}
           />
+        ) : (
+          <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
+            <Text color={found && isOn ? TEAL : undefined}>{`〰 ${words}`}</Text>
+          </Button>
         )}
-        <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
-          <Text color={found && isOn ? TEAL : undefined}>{Svg ? words : `〰 ${words}`}</Text>
-        </Button>
         {/* A mini podcast player, its slots fixed: back 10, play or pause, stop, ahead 10, the bar
             (click to seek), elapsed of total, speed. Idle, every slot stays, disabled but ▶,
             which reads the last reply again. */}
@@ -755,9 +809,23 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             {formatTime(p ? p.elapsed : 0)} / {formatTime(Math.ceil(p ? p.duration : idleShow.duration))}
             {'  '}
           </Text>
-          <Button key="speed" plain label={formatRate(p ? p.rate : idleShow.rate)} onPress={rest ? () => chooseIdleRate($) : () => chooseRate($)}>
-            <Text size="footnote" weight="semibold">{formatRate(p ? p.rate : idleShow.rate)}</Text>
-          </Button>
+          {Svg ? (
+            <IconButton
+              el={el}
+              id="speed"
+              label={formatRate(p ? p.rate : idleShow.rate)}
+              alt={`Speed ${formatRate(p ? p.rate : idleShow.rate)}`}
+              svg={speedSvg(p ? p.rate : idleShow.rate)}
+              glyph=""
+              onPress={rest ? () => chooseIdleRate($) : () => chooseRate($)}
+              columns={SPEED_COLUMNS}
+              px={SPEED_PX}
+            />
+          ) : (
+            <Button key="speed" plain label={formatRate(p ? p.rate : idleShow.rate)} onPress={rest ? () => chooseIdleRate($) : () => chooseRate($)}>
+              <Text size="footnote" weight="semibold">{formatRate(p ? p.rate : idleShow.rate)}</Text>
+            </Button>
+          )}
         </Box>
       </Box>
     )

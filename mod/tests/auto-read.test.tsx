@@ -506,22 +506,16 @@ for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount(HINT(surface))
 
     const chip = async () => (await ui.find({ key: 'auto-read' }))?.props
-    expect(await chip()).toMatchObject({ label: '〰 MakeItKnown', dimColor: false })
+    expect(await chip()).toMatchObject({ label: '〰 SpeakIt', dimColor: false })
     await ui.press({ key: 'auto-read' })
     expect(s.store.get('autoRead')).toBe(false)
-    expect(await chip()).toMatchObject({ label: '〰 MakeItKnown (off)', dimColor: true })
+    expect(await chip()).toMatchObject({ label: '〰 SpeakIt (off)', dimColor: true })
     await ui.press({ key: 'auto-read' })
     expect(s.store.get('autoRead')).toBe(true)
-    expect(await chip()).toMatchObject({ label: '〰 MakeItKnown', dimColor: false })
+    expect(await chip()).toMatchObject({ label: '〰 SpeakIt', dimColor: false })
     // The band row: the mark (desktop), the name, and the player; no spacers, one even gap.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string; key?: string }[]
-    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['mark-icon', 'auto-read', 'player'] : ['auto-read', 'player'])
-    if (surface === 'desktop') {
-      await ui.press({ key: 'mark' }) // the bubble is the same switch
-      expect(s.store.get('autoRead')).toBe(false)
-      await ui.press({ key: 'mark' })
-      expect(s.store.get('autoRead')).toBe(true)
-    }
+    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['auto-read-icon', 'player'] : ['auto-read', 'player'])
     await ui.unmount()
   })
 }
@@ -545,13 +539,13 @@ test('the switch flipped in another session shows here by the next prompt, witho
   const s = fake(on)
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 MakeItKnown')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 SpeakIt')
 
   s.put('autoRead', false) // another session's click
   await $.prompt.submit(prompt('composer'))
   await clock.settle()
 
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 MakeItKnown (off)')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 SpeakIt (off)')
   await ui.unmount()
 })
 
@@ -605,7 +599,7 @@ test('SayIt slow or failing to start (but installed): silent, and the next reply
   expect(s.toasts).toEqual([])
   expect(s.speaks().length).toBe(2)
   expect(s.jobs[0]?.state).toBe('playing')
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 MakeItKnown')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 SpeakIt')
   await ui.unmount()
 })
 
@@ -617,7 +611,7 @@ test('installing SayIt later: a click on the chip finds it', async ($, on) => {
   await ui.press({ key: 'auto-read' })
 
   expect(s.toasts).toEqual([])
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 MakeItKnown')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 SpeakIt')
   await ui.unmount()
 })
 
@@ -637,11 +631,11 @@ test('the wave moves while the reply plays and stills when it ends, checking Say
   const s = fake(on)
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('terminal'))
-  expect(await wave(ui)).toEqual({ label: '〰 MakeItKnown', isMoving: false })
+  expect(await wave(ui)).toEqual({ label: '〰 SpeakIt', isMoving: false })
 
   await $.turn.complete(reply('a reply'))
   await clock.settle()
-  expect(await wave(ui)).toEqual({ label: '〰 MakeItKnown', isMoving: true })
+  expect(await wave(ui)).toEqual({ label: '〰 SpeakIt', isMoving: true })
 
   // Ten seconds of speech cost five `jobs` checks, not one per frame: the surface animates.
   const before = jobChecks(s)
@@ -650,7 +644,7 @@ test('the wave moves while the reply plays and stills when it ends, checking Say
 
   s.jobs[0]!.state = 'completed'
   await clock.advance(2_000)
-  expect(await wave(ui)).toEqual({ label: '〰 MakeItKnown', isMoving: false })
+  expect(await wave(ui)).toEqual({ label: '〰 SpeakIt', isMoving: false })
   const after = s.ran.length
   await clock.advance(60_000)
   expect(s.ran.length).toBe(after) // nothing runs once the reply is over
@@ -734,7 +728,7 @@ test('turning auto-read off mid-reply only affects the next reply: this one play
   await clock.settle()
 
   expect(s.jobs[0]?.state).toBe('playing')
-  expect(await wave(ui)).toEqual({ label: '〰 MakeItKnown (off)', isMoving: true })
+  expect(await wave(ui)).toEqual({ label: '〰 SpeakIt (off)', isMoving: true })
   await $.turn.complete(reply('the next reply'))
   await clock.settle()
   expect(s.jobs).toHaveLength(1) // the next one waits for ▶
@@ -749,7 +743,7 @@ test('the terminal gets the same text chip', async ($, on) => {
   await $.turn.complete(reply('a reply'))
   await clock.settle()
 
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 MakeItKnown')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 SpeakIt')
   await ui.unmount()
 })
 
@@ -1311,29 +1305,28 @@ test('the chip sits in the band above the prompt and leaves the hint line to the
 
 // ── The mark and the accent ─────────────────────────────────────────────────────────────────
 
-test('on desktop the bubble mark leads a teal "MakeItKnown", which keeps its place while a reply plays and the wave moves', async ($, on) => {
+test('on desktop the bubble mark leads a teal "SpeakIt", which keeps its place while a reply plays and the wave moves', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   await clock.settle()
   const mark = async () => (await ui.find({ type: 'Svg' })) as unknown as { props: { source: string; alt: string } }
-  type Words = { children: { props: Record<string, unknown>; children: string[] }[] }
-  const words = async () => (await ui.find({ key: 'auto-read' })) as unknown as Words | undefined
+  const words = async () => /Speak<\/tspan><tspan[^>]*>It/.test((await mark()).props.source) ? 'SpeakIt' : undefined
   expect((await mark()).props.source).not.toContain('animation')
-  expect((await words())!.children[0]!.props).toMatchObject({ color: '#13A08F' })
-  expect((await words())!.children[0]!.children.join('')).toBe('MakeItKnown')
+  expect((await mark()).props.source).toContain('font-weight="800" fill="#13A08F">It')
+  expect(await words()).toBe('SpeakIt')
 
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect((await mark()).props.source).toContain('animation')
   expect((await mark()).props.source).toContain('prefers-reduced-motion')
-  expect((await mark()).props.alt).toBe('MakeItKnown, reading aloud')
-  expect((await words())!.children[0]!.children.join('')).toBe('MakeItKnown') // its place holds
+  expect((await mark()).props.alt).toBe('SpeakIt, reading aloud')
+  expect(await words()).toBe('SpeakIt') // its place holds
 
   await press(ui, 'play-pause') // paused: the player stays, the wave stills
   expect((await mark()).props.source).not.toContain('animation')
-  expect((await mark()).props.alt).toBe('MakeItKnown')
+  expect((await mark()).props.alt).toBe('SpeakIt')
   await press(ui, 'play-pause')
   expect((await mark()).props.source).toContain('animation')
 
@@ -1341,7 +1334,7 @@ test('on desktop the bubble mark leads a teal "MakeItKnown", which keeps its pla
   await clock.advance(2_000)
   await clock.settle()
   expect((await mark()).props.source).not.toContain('animation')
-  expect((await words())!.children[0]!.children.join('')).toBe('MakeItKnown')
+  expect(await words()).toBe('SpeakIt')
   await ui.unmount()
 })
 
@@ -1353,7 +1346,7 @@ test('the terminal has no Svg: the 〰 glyph leads the teal words', async ($, on
   await clock.settle()
   expect(await ui.find({ type: 'Svg' })).toBeUndefined()
   const words = (await ui.find({ key: 'auto-read' })) as unknown as { children: { props: Record<string, unknown>; children: string[] }[] }
-  expect(words.children[0]!.children.join('')).toBe('〰 MakeItKnown')
+  expect(words.children[0]!.children.join('')).toBe('〰 SpeakIt')
   expect(words.children[0]!.props.color).toBe('#13A08F')
   await ui.unmount()
 })
@@ -1519,29 +1512,45 @@ test('■ stops the reading at once and the player goes idle, keeping the reply�
   await ui.unmount()
 })
 
-test('off, the bubble goes grey and flat and the name grey; on, a teal bubble with a white wave', async ($, on) => {
+test('on, the bubble is teal with a white wave beside a two-tone SpeakIt; off, all grey and flat, same size', async ($, on) => {
   const clock = mock.clock(on)
   fake(on)
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   await clock.settle()
-  type T = { props: Record<string, unknown>; children: string[] }
-  const words = async (): Promise<T> => {
-    const c = ((await ui.find({ key: 'auto-read' })) as unknown as { children: (T | string)[] }).children[0]!
-    return typeof c === 'string' ? { props: {}, children: [c] } : { ...c, props: c.props ?? {} } // a Text with no style has no props
-  }
-  const mark = async () => ((await ui.find({ type: 'Svg' })) as unknown as { props: { source: string } }).props.source
-  expect((await words()).props).toMatchObject({ color: '#13A08F' })
-  expect((await words()).props.bold).toBeUndefined() // bold is wider: the controls would move
-  expect(await mark()).toContain('fill="#13A08F"')
-  expect(await mark()).toContain('stroke="#fff"')
+  type SvgNode = { props: { source: string; width: number; height: number } }
+  const mark = async () => ((await ui.find({ type: 'Svg' })) as unknown as SvgNode).props
+  const onMark = await mark()
+  expect(onMark.source).toContain('fill="#13A08F"')
+  expect(onMark.source).toContain('stroke="#fff"')
+  expect(onMark.source).toContain('font-weight="300" class="s">Speak') // light, in the text colour
+  expect(onMark.source).toContain('font-weight="800" fill="#13A08F">It') // heavy, teal
   await ui.press({ key: 'auto-read' })
-  expect((await words()).props.color).toBeUndefined()
+  const offMark = await mark()
   expect((await ui.find({ key: 'auto-read' }))?.props.dimColor).toBe(true)
-  expect(await mark()).toContain('fill="#8A8F98"')
-  expect(await mark()).toContain('M17 28h30') // the wave gone flat
-  expect((await words()).children.join('')).toBe('MakeItKnown')
-  expect(await ui.find({ key: 'name' })).toBeUndefined() // no outline box: nothing to fatten the band
+  expect(offMark.source).toContain('M17 28h30') // the wave gone flat
+  expect(offMark.source).not.toContain('#13A08F')
+  expect([offMark.width, offMark.height]).toEqual([onMark.width, onMark.height]) // nothing moves
+  await ui.unmount()
+})
+
+test('the speed sits in a slim outlined pill at 1×, filled at any other speed, one size throughout', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  type SvgNode = { props: { source: string; alt: string; width: number; height: number } }
+  const pill = async () =>
+    (await (ui as unknown as { findAll: (q: object) => Promise<SvgNode[]> }).findAll({ type: 'Svg' })).find(n => n.props.alt.startsWith('Speed'))!.props
+  const one = await pill()
+  expect(one.alt).toBe('Speed 1×')
+  expect(one.source).toContain('fill="none" stroke=')
+  await press(ui, 'speed')
+  const faster = await pill()
+  expect(faster.alt).toBe('Speed 1.5×')
+  expect(faster.source).toContain('mask="url(#cut)"') // filled, the figure cut out
+  expect([faster.width, faster.height]).toEqual([one.width, one.height])
   await ui.unmount()
 })
 
