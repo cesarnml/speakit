@@ -25,15 +25,15 @@ const KEEP_JOBS = 5
 
 // Mirrors in $.state, so a write redraws the hint line. A draw may not write state, so the
 // mirrors are synced in events instead: session start, reply end, prompt, and a click.
-const autoRead = atom({ plugin: 'make-it-known', key: 'autoRead' } as const, true)
-const hasSayIt = atom({ plugin: 'make-it-known', key: 'hasSayIt' } as const, true)
-const player = atom({ plugin: 'make-it-known', key: 'player' } as const, null as Player)
-const following = atom({ plugin: 'make-it-known', key: 'following' } as const, null as Following)
-const bar = atom({ plugin: 'make-it-known', key: 'bar' } as const, null as Bar)
-const idleShown = atom({ plugin: 'make-it-known', key: 'idle' } as const, { duration: 0, rate: 1 } as Idle)
-const lastReply = atom({ plugin: 'make-it-known', key: 'lastReply' } as const, null as LastReply)
+const autoRead = atom({ plugin: 'speakit', key: 'autoRead' } as const, true)
+const hasSayIt = atom({ plugin: 'speakit', key: 'hasSayIt' } as const, true)
+const player = atom({ plugin: 'speakit', key: 'player' } as const, null as Player)
+const following = atom({ plugin: 'speakit', key: 'following' } as const, null as Following)
+const bar = atom({ plugin: 'speakit', key: 'bar' } as const, null as Bar)
+const idleShown = atom({ plugin: 'speakit', key: 'idle' } as const, { duration: 0, rate: 1 } as Idle)
+const lastReply = atom({ plugin: 'speakit', key: 'lastReply' } as const, null as LastReply)
 /** The pid of this session's key helper, kept across a reload so the next load can start it again. */
-const keysHelper = atom({ plugin: 'make-it-known', key: 'keysHelper' } as const, null as number | null)
+const keysHelper = atom({ plugin: 'speakit', key: 'keysHelper' } as const, null as number | null)
 
 // While this session's reply plays, the player ticks its clock locally every TICK_MS and asks SayIt
 // only every CHECK_EVERY ticks (one `jobs` and one `status` call), and nothing at all when idle.
@@ -979,7 +979,7 @@ async function lastAnswerOnRecord($: { session: { messages: (args: { last: numbe
   return answer.trim() === '' ? undefined : answer
 }
 
-const PRONOUNCE_TOOL = 'mcp__make-it-known__pronounce'
+const PRONOUNCE_TOOL = 'mcp__speakit__pronounce'
 
 async function registerDictionaryTools($: {
   command: { register: (c: { name: string; description: string; argumentHint?: string; immediate?: true }) => Promise<unknown> }

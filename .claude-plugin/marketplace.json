@@ -1,5 +1,5 @@
 {
-  "name": "make-it-known",
+  "name": "speakit",
   "owner": { "name": "CesarNML" },
-  "plugins": [{ "name": "make-it-known", "source": "./mod" }]
+  "plugins": [{ "name": "speakit", "source": "./mod" }]
 }

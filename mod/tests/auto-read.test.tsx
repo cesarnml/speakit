@@ -242,14 +242,14 @@ const start = (surface: 'terminal' | 'desktop' = 'desktop') => ({ cwd: '/', surf
 // Where the chip draws: the band above the prompt, top left, on every surface.
 const band = (surface: 'terminal' | 'desktop', hasSurvey = false) =>
   ({
-    plugin: 'make-it-known',
+    plugin: 'speakit',
     surface,
     component: 'AbovePrompt',
     props: { hasSurvey, isCollapsed: false, isWorking: false, maxRows: 10, maxColumns: 100 },
   }) as never
 const HINT = (surface: 'terminal' | 'desktop') => band(surface)
 const HINT_LINE_DESKTOP = {
-  plugin: 'make-it-known',
+  plugin: 'speakit',
   surface: 'desktop',
   component: 'PromptHint',
   props: { isDraft: false, isWorking: false, hint: '? for shortcuts' },
@@ -2948,7 +2948,7 @@ test('Claude can add a fix with the pronounce tool when told a word sounds wrong
   fake(on)
   const d = disk(on)
   await $.session.start(start())
-  const ran = await $.tool.call({ tool: 'mcp__make-it-known__pronounce', term: 'Kokoro', sounds_like: 'ko ko ro' } as never)
+  const ran = await $.tool.call({ tool: 'mcp__speakit__pronounce', term: 'Kokoro', sounds_like: 'ko ko ro' } as never)
   expect(JSON.stringify(ran)).toContain('Saved')
   expect(JSON.parse(d.written.get(MINE)!)).toEqual({ Kokoro: 'ko ko ro' })
 })

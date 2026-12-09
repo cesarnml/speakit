@@ -1,3 +1,3 @@
 # Site
 
-Landing page for Make It Known (planned: makeitknown.app or makeitknown.dev).
+Landing page for SpeakIt (planned).

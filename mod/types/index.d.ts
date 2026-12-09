@@ -1,4 +1,4 @@
-// The values Make It Known keeps in $.state, so a write redraws whoever drew them.
+// The values SpeakIt keeps in $.state, so a write redraws whoever drew them.
 
 /** Whether finished replies are read aloud; mirrors the global switch in $.store. */
 export type AutoRead = boolean
@@ -52,6 +52,6 @@ export type Idle = { duration: number; rate: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'make-it-known': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null }
+    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null }
   }
 }

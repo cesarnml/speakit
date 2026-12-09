@@ -1,6 +1,6 @@
-# Make It Known brand
+# SpeakIt brand
 
-The mark is the 〰 wave inside a speech bubble: Claude, talking. The wave is the one the in-app chip shows as `〰 Read aloud`.
+The mark is the 〰 wave inside a speech bubble: Claude, talking. The wave is the one the in-app chip shows as `〰 SpeakIt`.
 
 | File | Use |
 | --- | --- |

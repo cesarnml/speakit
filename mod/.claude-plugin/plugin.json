@@ -1,7 +1,10 @@
 {
-  "name": "make-it-known",
-  "version": "0.0.1",
-  "description": "Claude Code reads its replies aloud, with developer terms pronounced right. Speech by SayIt.",
+  "name": "speakit",
+  "version": "0.1.0",
+  "description": "Claude Code reads its replies aloud, with developer terms pronounced right. Speech by SayIt, or the Mac's own voice.",
+  "author": { "name": "CesarNML", "url": "https://github.com/cesarnml" },
+  "homepage": "https://github.com/cesarnml/speakit",
+  "repository": "https://github.com/cesarnml/speakit",
   "license": "MIT",
   "types": "./types/index.d.ts"
 }
