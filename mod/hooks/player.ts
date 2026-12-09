@@ -65,6 +65,17 @@ export function sentenceAt(p: Playback, t: number): { char: number; time: number
   return { char, time: timeAtChar(p.chunks, char) ?? p.chunks.at(-1)?.audioEnd ?? 0 }
 }
 
+/**
+ * The start of the word being spoken at `t`, as a character and an audio time: where a re-speak
+ * (a new speed, a seek into an earlier part) picks up, so it repeats at most the word in progress.
+ */
+export function wordAt(p: Playback, t: number): { char: number; time: number } {
+  const c = Math.min(charAtTime(p.chunks, t), p.text.length)
+  let char = c
+  while (char > 0 && !/\s/.test(p.text[char - 1] ?? '')) char--
+  return { char, time: timeAtChar(p.chunks, char) ?? p.chunks.at(-1)?.audioEnd ?? 0 }
+}
+
 /** Where "previous sentence" goes from `t`: this sentence's start, or the one before near it. */
 export function previousTime(p: Playback, t: number): number {
   const times = sentenceTimes(p)

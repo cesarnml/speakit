@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
 
 import type { Bar, Following, Idle, LastReply, Player } from '../types'
-import { formatRate, formatTime, nextRate, sentenceAt } from './player'
+import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { SCRUB_COLUMNS } from './scrub'
 import { SAYIT_CLI, control, isLive, listJobs, speak, status, stopIfLive } from './sayit'
 import type { Host, Playback } from './sayit'
@@ -327,14 +327,14 @@ async function readAloud(
   void followPlayback($, job, rate ?? 1).catch(() => undefined)
 }
 
-/** The sentence spoken at reply time `t`: its start in the reply's text and time. */
-function sentenceIn(t: number): { char: number; time: number } | undefined {
+/** The word spoken at reply time `t`: its start in the reply's text and time. */
+function wordIn(t: number): { char: number; time: number } | undefined {
   const p = session.playback
   if (p && session.offset > 0 && t >= session.offset) {
-    const s = sentenceAt(p, t - session.offset)
+    const s = wordAt(p, t - session.offset)
     return { char: session.charOffset + s.char, time: session.offset + s.time }
   }
-  return session.reply && sentenceAt(session.reply, t)
+  return session.reply && wordAt(session.reply, t)
 }
 
 /**
@@ -344,7 +344,7 @@ function sentenceIn(t: number): { char: number; time: number } | undefined {
  */
 async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: number, rate: number): Promise<void> {
   const reply = session.reply
-  const at = sentenceIn(t)
+  const at = wordIn(t)
   const cur = await read($, player)
   if (!reply || !at || !cur) return
   const text = reply.text.slice(at.char)
@@ -407,6 +407,13 @@ async function chooseRate($: Host & StoreHost & ClockHost & StateDollar): Promis
     await wait($, RATE_SETTLE_MS)
     if (click === session.rateClicks && session.pendingRate === rate) await applyRate($, rate)
   })().catch(() => undefined)
+}
+
+/** Idle, a speed click sets the speed the next reply (or ▶) starts at. */
+async function chooseIdleRate($: StoreHost & StateDollar): Promise<void> {
+  const rate = nextRate((await chosenRate($)) ?? 1)
+  await $.store.set(RATE_KEY, rate)
+  await update($, idleShown, (cur): Idle => ({ ...cur, rate }))
 }
 
 /** Moves to reply time `t`; before the part the job playing now starts at, that part is re-spoken. */
@@ -541,6 +548,7 @@ export const register: Register = on => {
 // glyphs as the Button's text.
 const INK = '#A8AEB5' // the icons: a neutral that reads on light and dark; teal is kept for meaning
 const FADED = '#8A8F9866' // a disabled icon
+const DIM_STRIKE = '#8A8F98' // the wavy strike, the grey of the name while off
 const STOP = '\u25A0\uFE0E'
 const SCRUB_PX = 128 // the drawn bar, about SCRUB_COLUMNS cells wide
 const ICON_PX = 20
@@ -564,6 +572,18 @@ function playIconSvg(isPlaying: boolean, color: string): string {
     ? `<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="${color}"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="${color}"/>`
     : `<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z" fill="${color}"/>`
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${shape}</svg>`
+}
+
+const NAME_PX = 100 // about "Make It Known" in the app's body font
+const NAME_COLUMNS = 13
+
+/** A wavy strike through the name, as editors mark a word: drawn while auto-read is off. */
+function squiggleSvg(isShown: boolean): string {
+  const w = NAME_PX
+  let d = 'M1 10'
+  for (let x = 1; x + 6 <= w - 1; x += 6) d += 'q1.5-2.2 3 0t3 0'
+  const line = isShown ? `<path d="${d}" fill="none" stroke="${DIM_STRIKE}" stroke-width="1.3" stroke-linecap="round"/>` : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 20">${line}</svg>`
 }
 
 function stopIconSvg(color: string): string {
@@ -671,11 +691,26 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           />
         )}
         {Svg && <Text> </Text>}
-        <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
-          <Text color={found && isOn ? TEAL : undefined} bold={found && isOn} strikethrough={found && !isOn}>
-            {Svg ? words : `〰 ${words}`}
-          </Text>
-        </Button>
+        {Svg ? (
+          // Desktop: the name's slot is a fixed-width Svg holding the wavy strike (blank while on),
+          // with the switch laid over it, so on and off take the same room.
+          <Box key="name" width={NAME_COLUMNS} height={1} alignItems="center">
+            <Svg source={squiggleSvg(found && !isOn)} alt={found && !isOn ? 'Off' : ''} width={NAME_PX} height={ICON_PX} />
+            <Box position="absolute">
+              <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
+                <Text color={found && isOn ? TEAL : undefined} bold={found && isOn}>
+                  {words}
+                </Text>
+              </Button>
+            </Box>
+          </Box>
+        ) : (
+          <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
+            <Text color={found && isOn ? TEAL : undefined} bold={found && isOn} strikethrough={found && !isOn}>
+              {`〰 ${words}`}
+            </Text>
+          </Button>
+        )}
         <Text>{'   '}</Text>
         {/* A mini podcast player, its slots fixed: back 10, play or pause, stop, ahead 10, the bar
             (click to seek), elapsed of total, speed. Idle, every slot stays, disabled but ▶,
@@ -739,7 +774,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             {formatTime(p ? p.elapsed : 0)} / {formatTime(Math.ceil(p ? p.duration : idleShow.duration))}
             {'  '}
           </Text>
-          <Button key="speed" plain dimColor={rest} label={formatRate(p ? p.rate : idleShow.rate)} onPress={rest ? idle : () => chooseRate($)}>
+          <Button key="speed" plain label={formatRate(p ? p.rate : idleShow.rate)} onPress={rest ? () => chooseIdleRate($) : () => chooseRate($)}>
             <Text size="footnote" weight="semibold">{formatRate(p ? p.rate : idleShow.rate)}</Text>
           </Button>
         </Box>

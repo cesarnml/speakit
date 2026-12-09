@@ -515,7 +515,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await chip()).toMatchObject({ label: '〰 Make It Known', dimColor: false })
     // The band row: the mark (desktop), the chip, and the player, idle until a reply plays.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string }[]
-    expect(row.map(c => c.type)).toEqual(surface === 'desktop' ? ['Svg', 'Text', 'Button', 'Text', 'Box'] : ['Button', 'Text', 'Box'])
+    expect(row.map(c => c.type)).toEqual(surface === 'desktop' ? ['Svg', 'Text', 'Box', 'Text', 'Box'] : ['Button', 'Text', 'Box']) // desktop: mark, gap, the name's slot, gap, player
     await ui.unmount()
   })
 }
@@ -1002,7 +1002,7 @@ test('the bar turns a click into a seek message at that share of its width', asy
   await ui.unmount()
 })
 
-test('a speed click shows at once, then re-speaks the rest from this sentence at that speed', async ($, on) => {
+test('a speed click shows at once, then re-speaks the rest from the word being spoken at that speed', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
   s.audio.get('job-1')!.elapsed = 3 // in the second sentence
   await clock.advance(2_000)
@@ -1011,7 +1011,7 @@ test('a speed click shows at once, then re-speaks the rest from this sentence at
   expect(s.speaks().length).toBe(1) // not yet: more clicks may come
   await clock.advance(600)
 
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(20) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('second')) }) // not back to “The”
   expect(s.store.get('rate')).toBe(1.5)
   expect(s.jobs.find(j => j.id === 'job-1')?.state).toBe('canceled')
   expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
@@ -1049,7 +1049,7 @@ test('restart after a speed change speaks the whole reply again at that speed', 
   await clock.advance(2_000)
   await press(ui, 'speed')
   await clock.advance(600)
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(40) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('now.')) })
   await scrub(ui, 0)
   await clock.settle()
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
@@ -1151,7 +1151,7 @@ test('two speed changes in a row keep the reply’s own time', async ($, on) => 
   expect(await timeText(ui)).toBe('0:04')
   await press(ui, 'speed')
   await clock.advance(600)
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY.slice(40) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY.slice(STORY.indexOf('one now')) })
   expect(await timeText(ui)).toBe('0:04')
   await ui.unmount()
 })
@@ -1220,11 +1220,11 @@ test('after a re-speak, the bar and its clicks count in the reply’s own time',
   s.audio.get('job-1')!.elapsed = 3
   await clock.advance(2_000)
   await press(ui, 'speed')
-  await clock.advance(600) // the new job starts 2 s into the 6.8 s reply
-  expect(await lit(ui)).toBe(3)
-  await scrub(ui, 5) // 3.4 s into the reply: 1.4 s into the new job
+  await clock.advance(600) // the new job starts at “second”, about 2.4 s into the 6.8 s reply
+  expect(await lit(ui)).toBe(4)
+  await scrub(ui, 5) // 3.4 s into the reply: about 1 s into the new job
   await clock.settle()
-  expect(r1(seeks(s).at(-1))).toBe(1.4)
+  expect(Math.abs(seeks(s).at(-1)! - (3.4 - (24 / STORY.length) * 6.8))).toBeLessThan(0.05) // less the new job's start
   await ui.unmount()
 })
 
@@ -1493,7 +1493,8 @@ test('every slot is drawn idle and playing, so nothing moves; idle ones are disa
   await clock.settle()
   const keys = ['auto-read', 'back', 'play-pause', 'stop', 'ahead', 'scrub', 'speed']
   for (const key of keys) expect(await ui.find({ key })).toBeDefined()
-  for (const key of ['back', 'stop', 'ahead', 'speed']) expect((await props(ui, key))?.dimColor).toBe(true)
+  for (const key of ['back', 'stop', 'ahead']) expect((await props(ui, key))?.dimColor).toBe(true)
+  expect((await props(ui, 'speed'))?.dimColor).not.toBe(true) // speed is always yours to set
   await $.turn.complete(reply(STORY))
   await clock.settle()
   for (const key of keys) expect(await ui.find({ key })).toBeDefined()
@@ -1512,18 +1513,39 @@ test('■ stops the reading at once and the player goes idle, keeping the reply�
   await ui.unmount()
 })
 
-test('off, the name is struck through at the same width; on, it is teal and bold', async ($, on) => {
+test('off, the name gets a wavy strike in the same fixed slot; on, it is teal and bold', async ($, on) => {
   const clock = mock.clock(on)
   fake(on)
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   await clock.settle()
   type W = { children: { props: Record<string, unknown>; children: string[] }[] }
+  type SvgNode = { props: { source: string; alt: string } }
   const words = async () => ((await ui.find({ key: 'auto-read' })) as unknown as W).children[0]!
-  expect((await words()).props).toMatchObject({ color: '#13A08F', bold: true, strikethrough: false })
+  const strike = async () => (await ui.find({ key: 'name' }) as unknown as { children: SvgNode[] }).children[0]!
+  const slot = async () => (await ui.find({ key: 'name' }))?.props
+  expect((await words()).props).toMatchObject({ color: '#13A08F', bold: true })
+  expect((await strike()).props.source).not.toContain('<path')
+  const onSlot = await slot()
   await ui.press({ key: 'auto-read' })
-  expect((await words()).props).toMatchObject({ strikethrough: true, bold: false })
+  expect((await words()).props).toMatchObject({ bold: false })
+  expect((await words()).props.strikethrough).toBeUndefined() // the Svg draws it, wavy
+  expect((await strike()).props).toMatchObject({ alt: 'Off' })
+  expect((await strike()).props.source).toContain('q1.5-2.2 3 0t3 0')
   expect((await words()).children.join('')).toBe('Make It Known')
+  expect(await slot()).toEqual(onSlot) // the same room on and off
+  await ui.unmount()
+})
+
+test('the terminal strikes the name with a plain line', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  await $.session.start(start('terminal'))
+  const ui = await $.ui.mount(HINT('terminal'))
+  await clock.settle()
+  await ui.press({ key: 'auto-read' })
+  type W = { children: { props: Record<string, unknown> }[] }
+  expect(((await ui.find({ key: 'auto-read' })) as unknown as W).children[0]!.props).toMatchObject({ strikethrough: true })
   await ui.unmount()
 })
 
@@ -1543,5 +1565,20 @@ test('the drawn bar glides over the time left and is re-anchored only on drift, 
   expect(await seqOf()).not.toBe(first)
   await press(ui, 'play-pause') // paused: still, no animation
   expect((await source()).props.source).not.toContain('animation')
+  await ui.unmount()
+})
+
+test('idle, a speed click sets the speed the next reply starts at', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  await press(ui, 'speed')
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
+  expect(s.speaks()).toHaveLength(0) // nothing to re-speak
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
