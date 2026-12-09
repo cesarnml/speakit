@@ -4,6 +4,7 @@ import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetC
 import type { Bar, Following, Idle, LastReply, Player } from '../types'
 import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { CLOCK_COLUMNS } from './clock'
+import type { ClockProps } from './clock'
 import { SCRUB_COLUMNS } from './scrub'
 import { SAYIT_CLI, control, isLive, listJobs, speak, status, stopIfLive } from './sayit'
 import type { Host, Playback } from './sayit'
@@ -149,10 +150,10 @@ async function rememberJob($: StoreHost, id: string): Promise<void> {
 const BAR_DRIFT_S = 0.6 // how far the drawn bar may drift from SayIt's word before it is re-anchored
 
 /**
- * Re-anchors the drawn bar when it has drifted from the player's clock, or always with `force`
- * (a pause, a seek, a new speed). Between anchors the bar glides on its own.
+ * Anchors the reading's clock where the player is now: the time, the bar and position() all count
+ * on from here. Called after every write to `player`, so the anchor never parts from it.
  */
-async function syncBar($: StateDollar & ClockHost, force = false): Promise<void> {
+async function syncBar($: StateDollar & ClockHost): Promise<void> {
   const cur = await read($, player)
   if (!cur || cur.duration <= 0) {
     session.anchor = undefined
@@ -162,19 +163,24 @@ async function syncBar($: StateDollar & ClockHost, force = false): Promise<void>
   const now = await $.clock.now()
   const isPlaying = cur.state === 'playing'
   const rate = session.audioRate
-  const a = session.anchor
-  if (!force && a && a.isPlaying === isPlaying && a.rate === rate && Math.abs(a.duration - cur.duration) < 0.3) {
-    const predicted = a.elapsed + (isPlaying ? ((now - a.at) / 1000) * rate : 0)
-    if (Math.abs(predicted - cur.elapsed) < BAR_DRIFT_S) return
-  }
-  session.anchor = { elapsed: cur.elapsed, at: now, isPlaying, rate, duration: cur.duration }
+  const elapsed = Math.min(cur.elapsed, cur.duration)
+  session.anchor = { elapsed, at: now, isPlaying, rate, duration: cur.duration }
   const seq = (session.barSeq += 1)
   await update($, bar, (): Bar => ({
-    fraction: Math.min(1, cur.elapsed / cur.duration),
-    seconds: isPlaying ? Math.max(0, (cur.duration - cur.elapsed) / Math.max(0.1, rate)) : 0,
+    fraction: Math.min(1, elapsed / cur.duration),
+    seconds: isPlaying ? Math.max(0, (cur.duration - elapsed) / Math.max(0.1, rate)) : 0,
     isPlaying,
     seq,
+    elapsed,
+    duration: cur.duration,
+    rate,
   }))
+}
+
+/** Writes the player and anchors its clock there: the one way the player's time or state changes. */
+async function showPlayer($: StateDollar & ClockHost, next: (cur: Player) => Player): Promise<void> {
+  await update($, player, next)
+  await syncBar($)
 }
 
 /** Takes SayIt's report on the watched job into the player, in the reply's own time. */
@@ -189,21 +195,32 @@ async function takeReport($: StateDollar & ClockHost, p: Playback, isPaused: boo
     rate: session.pendingRate ?? p.rate, // a speed being chosen shows at once
   }
   // Written only when something shows a change: the state, the speed, the length, or SayIt's word
-  // drifting from where the clock counted to. Steady playback writes nothing.
+  // drifting from where the clock counted to. Steady playback writes nothing. The anchor must agree
+  // too: one counting at another speed or state would drift from here on.
   const cur = await read($, player)
   const a = session.anchor
-  if (cur && a && cur.state === next.state && cur.rate === next.rate && Math.abs(cur.duration - next.duration) < 0.3) {
+  if (
+    cur &&
+    a &&
+    cur.state === next.state &&
+    cur.rate === next.rate &&
+    a.isPlaying === !isPaused &&
+    a.rate === p.rate &&
+    Math.abs(cur.duration - next.duration) < 0.3 &&
+    Math.abs(a.duration - next.duration) < 0.3
+  ) {
     const counted = a.elapsed + (a.isPlaying ? (((await $.clock.now()) - a.at) / 1000) * a.rate : 0)
     if (Math.abs(counted - next.elapsed) < BAR_DRIFT_S) return
   }
-  await update($, player, (): Player => next)
-  await syncBar($, true)
+  await showPlayer($, (): Player => next)
 }
 
 /** Where the reply is now: the player's anchor, counted on at the playing speed. */
 async function position($: StateDollar & ClockHost, cur: NonNullable<Player>): Promise<number> {
   const a = session.anchor
-  if (!a || cur.state !== 'playing') return cur.elapsed
+  if (!a) return cur.elapsed
+  if (!a.isPlaying) return a.elapsed // held there, however long ago it was set
+  if (cur.state !== 'playing') return cur.elapsed
   const counted = a.elapsed + (((await $.clock.now()) - a.at) / 1000) * a.rate
   return Math.max(0, Math.min(cur.duration, counted))
 }
@@ -213,12 +230,16 @@ function isOurs(p: Playback | undefined): p is Playback {
   return p !== undefined && p.state !== 'idle' && (session.title === undefined || p.title === session.title)
 }
 
-/** Shows the player while job `id` plays, keeps its clock, and takes it away when the job ends. */
+/**
+ * Shows the player while job `id` plays, keeps its clock, and takes it away when the job ends.
+ * The player starts at `at` in the reply (the job's start, unless said), anchored there at `rate`.
+ */
 async function followPlayback(
   $: Host & StateDollar & ClockHost,
   job: { id: string; title?: string },
   rate: number,
   isPaused = false,
+  at = session.offset,
 ): Promise<void> {
   const generation = session.generation
   const id = job.id
@@ -229,10 +250,11 @@ async function followPlayback(
   session.audioRate = rate
   const kept: Following = { id, title: job.title, rate, offset: session.offset, charOffset: session.charOffset }
   await update($, following, () => kept)
-  await update($, player, (cur): Player => ({
+  // Anchored at once: a clock left on the last job's anchor would count at its speed and state.
+  await showPlayer($, (cur): Player => ({
     state: isPaused ? 'paused' : 'playing',
-    elapsed: session.offset,
-    duration: Math.max(cur?.duration ?? 0, session.offset),
+    elapsed: at,
+    duration: Math.max(cur?.duration ?? 0, at),
     rate: session.pendingRate ?? rate,
   }))
   let misses = 0
@@ -261,7 +283,15 @@ async function followPlayback(
       const report = found?.state === 'playing' || paused ? await status($) : undefined
       if (!isMine()) break
       if (isOurs(report)) await takeReport($, report, paused)
-      else await update($, player, (cur): Player => cur && { ...cur, state: paused ? 'paused' : 'playing' })
+      else {
+        // Paused or resumed elsewhere, its report not ours to read: held or counted on from here.
+        const now = await read($, player)
+        const state = paused ? 'paused' : 'playing'
+        if (now && now.state !== state) {
+          const at = await position($, now)
+          await showPlayer($, (cur): Player => cur && { ...cur, elapsed: at, state })
+        }
+      }
     }
   } finally {
     if (isMine()) await endPlayer($)
@@ -382,7 +412,10 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
         session.pendingRate = undefined
         session.generation++
         session.offset = was.offset
-        void followPlayback($, { id: was.id, title: was.title }, was.rate, cur.state === 'paused').catch(() => undefined)
+        // Where the clock had counted to on the job that goes on; its next report corrects any drift.
+        const now = (await read($, player)) ?? cur
+        const at = await position($, now)
+        void followPlayback($, { id: was.id, title: was.title }, was.rate, now.state === 'paused', at).catch(() => undefined)
       }
       return
     }
@@ -448,16 +481,14 @@ async function seekTo($: Host & StoreHost & ClockHost & StateDollar, t: number):
   const cur = await read($, player)
   if (!cur) return
   if (t < session.offset - 0.05) {
-    await update($, player, (q): Player => q && { ...q, elapsed: Math.max(0, t) })
-    await syncBar($, true)
+    await showPlayer($, (q): Player => q && { ...q, elapsed: Math.max(0, t) })
     await respeakFrom($, t, session.audioRate)
     return
   }
   const local = Math.max(0, t - session.offset)
   const p = session.playback
   const target = p && p.generated > 0 ? Math.min(local, Math.max(0, p.generated - 0.25)) : local
-  await update($, player, (q): Player => q && { ...q, elapsed: session.offset + target })
-  await syncBar($, true)
+  await showPlayer($, (q): Player => q && { ...q, elapsed: session.offset + target })
   await control($, 'seek', target)
 }
 
@@ -482,11 +513,9 @@ async function togglePause($: Host & StateDollar & ClockHost): Promise<void> {
     return
   }
   const at = await position($, cur) // where the clock has counted to: the pause holds it there
-  await update($, player, (p): Player => p && { ...p, elapsed: at, state: pausing ? 'paused' : 'playing' })
-  await syncBar($, true)
+  await showPlayer($, (p): Player => p && { ...p, elapsed: at, state: pausing ? 'paused' : 'playing' })
   if (!(await control($, pausing ? 'pause' : 'resume'))) {
-    await update($, player, (p): Player => p && { ...p, state: cur.state }) // SayIt said no: show it as it is
-    await syncBar($, true)
+    await showPlayer($, (p): Player => p && { ...p, state: cur.state }) // SayIt said no: show it as it is
   }
 }
 
@@ -758,6 +787,11 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const idleShow = await read($, idleShown)
     const drawn = await read($, bar)
     const idle = () => undefined
+    // The time counts on from the anchor alone, never from `player`, so the two cannot part: each
+    // anchor brings its own seq (see clock.tsx).
+    const clockProps: ClockProps = drawn
+      ? { elapsed: drawn.elapsed, duration: drawn.duration, rate: drawn.rate, isPlaying: drawn.isPlaying, seq: drawn.seq }
+      : { elapsed: p ? p.elapsed : 0, duration: p ? p.duration : idleShow.duration, rate: 1, isPlaying: false, seq: 0 }
     const rest = !p // idle: the same slots, disabled
     const icon = (enabled: boolean) => (enabled ? INK : FADED)
     return (
@@ -846,13 +880,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             module="./clock.tsx"
             width={CLOCK_COLUMNS}
             height={1}
-            props={{
-              elapsed: p ? p.elapsed : 0,
-              duration: p ? p.duration : idleShow.duration,
-              rate: session.audioRate,
-              isPlaying,
-              seq: drawn?.seq ?? 0,
-            }}
+            props={clockProps}
           />
           <Text>{'  '}</Text>
           {Svg ? (

@@ -22,11 +22,20 @@ export type LastReply = string | null
 export type Following = { id: string; title?: string; rate: number; offset: number; charOffset: number } | null
 
 /**
- * Where the drawn progress bar starts and how long it glides to the end: set only when the player's
- * clock and SayIt part ways (a check that drifted, a pause, a seek, a new speed), so the bar is
- * redrawn rarely and moves smoothly between. Null while nothing plays.
+ * The reading's anchor: where the reply was when the player's clock was last set, how fast it runs
+ * from there, and how long the drawn bar glides to the end. Set only when the clock and SayIt part
+ * ways (a start, a check that drifted, a pause, a seek, a new speed), so the band is redrawn rarely
+ * and the time and bar move by themselves between. Null while nothing plays.
  */
-export type Bar = { fraction: number; seconds: number; isPlaying: boolean; seq: number } | null
+export type Bar = {
+  fraction: number
+  seconds: number
+  isPlaying: boolean
+  seq: number
+  elapsed: number // the anchor itself, in reply seconds: what the clock and the terminal bar count on from
+  duration: number
+  rate: number
+} | null
 
 /** What the idle player shows: the last reply's length, and the speed the next one plays at. */
 export type Idle = { duration: number; rate: number }

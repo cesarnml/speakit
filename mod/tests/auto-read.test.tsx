@@ -1603,3 +1603,103 @@ test('idle, a speed click sets the speed the next reply starts at', async ($, on
   await ui.unmount()
 })
 
+
+// ── The anchor: what the time really shows ────────────────────────────────────────────────
+// The time and the bar count on by themselves from an anchor, on the surface's frame clock, so
+// these read what the clock Client draws and move both clocks: SayIt's and the surface's.
+
+type Live = Mounted & { advance: (ms: number) => Promise<void> }
+/** What the clock Client draws now: "m:ss / m:ss". */
+const shown = async (ui: Mounted) => (await (ui as unknown as { find: (q: object) => Promise<{ text: string } | undefined> }).find({ type: 'Text', in: 'clock' }))?.text
+/** The clock's anchor, as the band hands it. */
+const anchorOf = async (ui: Mounted) => ((await props(ui, 'clock')) as { props: { elapsed: number; rate: number; isPlaying: boolean; seq: number } }).props
+/** `seconds` go by, a second at a time: SayIt plays on at `rate` (unless `job` is undefined), the surface's clock ticks. */
+async function play(clock: { advance: (ms: number) => Promise<void> }, s: ReturnType<typeof fake>, ui: Mounted, job: string | undefined, seconds: number, rate = 1) {
+  for (let i = 0; i < seconds; i++) {
+    if (job) s.audio.get(job)!.elapsed += rate
+    await clock.advance(1_000)
+    await (ui as Live).advance(1_000)
+  }
+}
+
+test('steady playback writes nothing to the band between checks, and the time still moves', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  const before = JSON.stringify(await ui.drawn())
+  await play(clock, s, ui, 'job-1', 6)
+  expect(JSON.stringify(await ui.drawn())).toBe(before) // the same tree: no player or bar write
+  expect(await shown(ui)).toBe('0:06 / 0:28')
+  await ui.unmount()
+})
+
+test('after a speed change the time goes on from the new part, at the new speed', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  await play(clock, s, ui, 'job-1', 4) // 4 s in, steadily: the clock counted 4 ticks
+  const seq = (await anchorOf(ui)).seq
+  await press(ui, 'speed')
+  await clock.advance(600) // re-spoken from the word at ~4.6 s: “now.”, 4 s in
+  const a = await anchorOf(ui)
+  expect(a.seq).not.toBe(seq) // anchored anew
+  expect(a.rate).toBe(1.5)
+  expect(await shown(ui)).toBe('0:04 / 0:28') // not 4 s plus the old 4 ticks at 1.5×
+  await play(clock, s, ui, 'job-2', 2, 1.5)
+  expect(await shown(ui)).toBe('0:07 / 0:28')
+  await ui.unmount()
+})
+
+test('a re-speak SayIt refuses keeps the time counting on the job that goes on', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  await play(clock, s, ui, 'job-1', 4)
+  s.mode.speak = 'refuse'
+  const seq = (await anchorOf(ui)).seq
+  await press(ui, 'speed')
+  await clock.advance(600)
+  s.audio.get('job-1')!.elapsed += 0.6
+  expect((await anchorOf(ui)).seq).not.toBe(seq)
+  expect(await shown(ui)).toBe('0:04 / 0:28') // where it was, not back at 0:00
+  await play(clock, s, ui, 'job-1', 4)
+  expect(await shown(ui)).toBe('0:08 / 0:28')
+  await ui.unmount()
+})
+
+test('pause, seek and resume each anchor the clock anew, held or running from the right place', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  s.audio.get('job-1')!.generated = 27.2
+  await play(clock, s, ui, 'job-1', 4)
+  let seq = (await anchorOf(ui)).seq
+  await press(ui, 'play-pause')
+  await clock.settle()
+  let a = await anchorOf(ui)
+  expect([a.seq !== seq, a.isPlaying, Math.floor(a.elapsed)]).toEqual([true, false, 4])
+  await play(clock, s, ui, undefined, 30) // a long pause: the time holds
+  expect(await shown(ui)).toBe('0:04 / 0:28')
+
+  seq = a.seq
+  await press(ui, 'ahead')
+  await clock.settle()
+  a = await anchorOf(ui)
+  expect([a.seq !== seq, a.isPlaying, Math.floor(a.elapsed)]).toEqual([true, false, 14]) // from 4 s, not 34
+  expect(r1(seeks(s).at(-1))).toBe(14)
+
+  seq = a.seq
+  await press(ui, 'play-pause')
+  await clock.settle()
+  a = await anchorOf(ui)
+  expect([a.seq !== seq, a.isPlaying, Math.floor(a.elapsed)]).toEqual([true, true, 14])
+  await play(clock, s, ui, 'job-1', 2)
+  expect(await shown(ui)).toBe('0:16 / 0:28')
+  await ui.unmount()
+})
+
+test('a pause that SayIt reports on a job not ours to read still holds the time', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  await play(clock, s, ui, 'job-1', 2)
+  s.audio.get('job-1')!.title = 'Something else.' // its report no longer reads as ours
+  s.jobs[0]!.state = 'paused' // paused elsewhere
+  await play(clock, s, ui, undefined, 2)
+  const a = await anchorOf(ui)
+  expect(a.isPlaying).toBe(false)
+  const at = await shown(ui)
+  await play(clock, s, ui, undefined, 5)
+  expect(await shown(ui)).toBe(at)
+  await ui.unmount()
+})

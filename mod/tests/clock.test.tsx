@@ -60,3 +60,28 @@ test('a new anchor restarts the count from the position it brings', () => {
   tick(s)
   expect(draw(next, s)).toBe('0:31 / 1:00')
 })
+
+test('a pause or resume with the same anchor restarts the count from the position handed', async () => {
+  const s = surface()
+  const running: ClockProps = { elapsed: 4, duration: 60, rate: 1, isPlaying: true, seq: 1 }
+  draw(running, s)
+  tick(s)
+  tick(s)
+  expect(draw(running, s)).toBe('0:06 / 1:00')
+  expect(draw({ ...running, elapsed: 6, isPlaying: false }, s)).toBe('0:06 / 1:00') // held, the ticks not added again
+  tick(s)
+  expect(draw({ ...running, elapsed: 6 }, s)).toBe('0:06 / 1:00') // resumed from 6, not 6 plus the old ticks
+  tick(s)
+  expect(draw({ ...running, elapsed: 6 }, s)).toBe('0:07 / 1:00')
+})
+
+test('a new elapsed with the same seq keeps the old count: every new position needs a new seq', async () => {
+  const s = surface()
+  draw({ elapsed: 0, duration: 60, rate: 1, isPlaying: true, seq: 1 }, s)
+  tick(s)
+  tick(s)
+  tick(s)
+  // The plugin never does this (the band takes the clock's props from the anchor alone); this is why.
+  expect(draw({ elapsed: 30, duration: 60, rate: 1, isPlaying: true, seq: 1 }, s)).toBe('0:33 / 1:00')
+  expect(draw({ elapsed: 30, duration: 60, rate: 1, isPlaying: true, seq: 2 }, s)).toBe('0:30 / 1:00')
+})
