@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
 
-import type { Bar, Following, Idle, LastReply, Player } from '../types'
+import type { Bar, Following, Idle, LastReply, Player, ReplyText } from '../types'
 import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { CLOCK_COLUMNS } from './clock'
 import type { ClockProps } from './clock'
@@ -90,7 +90,7 @@ const session = {
   watching: undefined as string | undefined,
   title: undefined as string | undefined, // SayIt's title for the watched job, to know its reports
   playback: undefined as Playback | undefined, // SayIt's last report on the watched job
-  reply: undefined as Playback | undefined,
+  reply: undefined as ReplyText | undefined,
   offset: 0,
   charOffset: 0,
   audioRate: 1, // the speed the watched job really plays at; the label may show a pending one
@@ -221,7 +221,13 @@ async function showPlayer($: StateDollar & ClockHost, next: (cur: Player) => Pla
 async function takeReport($: StateDollar & ClockHost, p: Playback, isPaused: boolean): Promise<void> {
   session.playback = p
   session.audioRate = p.rate
-  if (session.offset === 0) session.reply = p
+  if (session.offset === 0 && (session.reply?.text !== p.text || session.reply.chunks.length !== p.chunks.length)) {
+    // As SayIt makes more of it; kept for a reload too, where the module starts over.
+    const reply: ReplyText = { text: p.text, chunks: p.chunks }
+    session.reply = reply
+    const id = session.watching
+    await update($, following, (f): Following => (f && f.id === id ? { ...f, reply } : f))
+  }
   if (!isPaused && (session.rateOnResume !== undefined || session.respeakOnResume)) {
     // Resumed outside the player (SayIt's own controls): what waited for ▶ is let go, and the
     // label shows the speed that really plays.
@@ -292,7 +298,7 @@ async function followPlayback(
   session.title = job.title
   session.playback = undefined
   session.audioRate = rate
-  const kept: Following = { id, title: job.title, rate, offset: session.offset, charOffset: session.charOffset }
+  const kept: Following = { id, title: job.title, rate, offset: session.offset, charOffset: session.charOffset, reply: session.reply }
   await update($, following, () => kept)
   // Anchored at once: a clock left on the last job's anchor would count at its speed and state.
   await showPlayer($, (cur): Player => ({
@@ -686,6 +692,7 @@ async function adoptFollowing($: Host & StateDollar & ClockHost, kept: Following
     }
     session.offset = record.offset
     session.charOffset = record.charOffset
+    session.reply = record.reply
     void followPlayback($, record, record.rate, live?.state === 'paused').catch(() => undefined)
     return
   }

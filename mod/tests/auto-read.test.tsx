@@ -2164,6 +2164,23 @@ test('a re-speak SayIt takes late cannot cancel a newer reply', async ($, on) =>
   await ui.unmount()
 })
 
+test('after a reload inside a re-spoken part, a seek before it speaks the earlier text', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await clock.settle()
+  await $.session.start(start()) // a reload of the mod
+  await clock.settle()
+  const before = s.speaks().length
+  await scrub(ui, 1)
+  await clock.settle()
+  expect(s.speaks().length).toBe(before + 1)
+  expect(speaksWith(s).at(-1)?.text).toBe(STORY.slice(STORY.indexOf('first'))) // the clicked word
+  await ui.unmount()
+})
+
 test('a bar click while a re-speak SayIt refuses is starting seeks the reading that goes on', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
   s.audio.get('job-1')!.elapsed = 3
@@ -2179,5 +2196,20 @@ test('a bar click while a re-speak SayIt refuses is starting seeks the reading t
   expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'playing' })
   expect(await timeText(ui)).toBe('0:03')
   expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  await ui.unmount()
+})
+
+test('after a reload inside a re-spoken part, ↺10 reaches back into the reply before it', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await clock.settle()
+  await $.session.start(start())
+  await clock.settle()
+  await press(ui, 'back') // from about 3.5 s to the start
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })

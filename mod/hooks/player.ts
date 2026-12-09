@@ -69,7 +69,7 @@ export function sentenceAt(p: Playback, t: number): { char: number; time: number
  * The start of the word being spoken at `t`, as a character and an audio time: where a re-speak
  * (a new speed, a seek into an earlier part) picks up, so it repeats at most the word in progress.
  */
-export function wordAt(p: Playback, t: number): { char: number; time: number } {
+export function wordAt(p: Pick<Playback, 'text' | 'chunks'>, t: number): { char: number; time: number } {
   const c = Math.min(charAtTime(p.chunks, t), p.text.length)
   let char = c
   while (char > 0 && !/\s/.test(p.text[char - 1] ?? '')) char--

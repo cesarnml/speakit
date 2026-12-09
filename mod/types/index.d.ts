@@ -19,7 +19,17 @@ export type LastReply = string | null
  * The SayIt job the player follows, kept in $.state so the mod, reloaded mid-reply, picks it up
  * again; null when none. `offset`/`charOffset` place a re-spoken job in the reply's own time.
  */
-export type Following = { id: string; title?: string; rate: number; offset: number; charOffset: number } | null
+export type Following = { id: string; title?: string; rate: number; offset: number; charOffset: number; reply?: ReplyText } | null
+
+/**
+ * The whole reply as SayIt spoke it from its start: its cleaned text, and where each chunk sits in
+ * the text and in the audio. Kept with `Following`, so a seek back before a re-spoken part still
+ * finds its words after a reload.
+ */
+export type ReplyText = {
+  text: string
+  chunks: { textStart: number; textEnd: number; audioStart: number; audioEnd: number }[]
+}
 
 /**
  * The reading's anchor: where the reply was when the player's clock was last set, how fast it runs
