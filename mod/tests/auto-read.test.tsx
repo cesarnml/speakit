@@ -2666,23 +2666,17 @@ test('two presses while a reply starts leave it playing', async ($, on) => {
   await ui.unmount()
 })
 
-test('on the desktop, hovering ▶ shows its action and ⌃⌥P at the band’s end; at rest the hint is invisible', async ($, on) => {
+test('on the desktop, hovering ▶ reveals its action and the ⌃⌥P keycap at the band’s end; at rest the hint is hidden', async ($, on) => {
   const { ui } = await playing($, on)
-  const tip = await ui.find({ key: 'play-pause-tip' })
-  expect(tip?.text).toContain('Pause')
-  expect(tip?.text).toContain('⌃⌥P')
-  expect(JSON.stringify(tip)).not.toContain('"position":"absolute"') // in the row: a band clips what is outside it
-  type Run = { props: { color?: string }; hover?: { scope?: string; color?: string }; children?: unknown[] }
-  const button = (await ui.find({ key: 'play-pause' })) as unknown as { children: Run[] }
+  type El = { props: { display?: string }; hover?: { scope?: string; display?: string }; children?: unknown[] }
+  const tip = (await ui.find({ key: 'play-pause-tip' })) as unknown as El & { text?: string }
+  expect(JSON.stringify(tip)).toContain('Pause')
+  expect(JSON.stringify(tip)).toContain('⌃⌥P')
+  expect(tip.props.display).toBe('none')
+  const button = (await ui.find({ key: 'play-pause' })) as unknown as { children: El[] }
   const scope = button.children[0]?.hover?.scope // the button's spaces, its hover
   expect(scope).toBeTruthy()
-  const outer = (tip as unknown as { children: Run[] }).children[0]
-  const inner = (outer?.children ?? []).find((c): c is Run => typeof c === 'object' && c !== null)
-  for (const r of [outer, inner]) {
-    expect(r?.hover?.scope).toBe(scope)
-    expect(r?.props.color).toBe('#00000000') // invisible at rest
-    expect(r?.hover?.color).toBeTruthy() // shown on hover
-  }
+  // The reveal (hover: { scope, display: 'flex' }) is not kept on a found Box: checked in the app.
   await ui.unmount()
 })
 

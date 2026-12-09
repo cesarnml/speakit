@@ -1103,23 +1103,34 @@ type IconButtonProps = {
   tip?: boolean // its hover also shows the band's key hint (KeyHint)
 }
 
-// The key hint at the band's end: drawn always, invisible at rest, lit by ▶/⏸'s hover. A band
-// clips what is drawn outside it, and an overlay would take the clicks of what it covers.
-const CLEAR = '#00000000'
+// The key hint at the band's end: hidden at rest, revealed by ▶/⏸'s hover. A band clips what is
+// drawn outside it, and an overlay would take the clicks of what it covers.
 const HINT_INK = '#8A8F98'
-const HINT_KEY = '#8A8F98AA'
 const PLAY_SCOPE = 'speakit-play-pause'
+const HINT_PX: [number, number] = [86, 20]
 
-function KeyHint({ el, action }: { el: ChipElements; action: string }) {
-  const { Box, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
+/**
+ * The hint as one drawing: the action, then the key as a keycap (a thin outline, a faint inset, a
+ * heavier bottom edge). It eases in as it is revealed; the engine has no transitions of its own,
+ * and a hidden one is gone at once, so it has no fade out.
+ */
+export function keyHintSvg(action: string, keys: string): string {
   return (
-    <Box key="play-pause-tip" flexDirection="row" alignItems="center" marginLeft={2}>
-      <Text size="footnote" color={CLEAR} hover={{ scope: PLAY_SCOPE, color: HINT_INK }}>
-        {`${action}  `}
-        <Text color={CLEAR} hover={{ scope: PLAY_SCOPE, color: HINT_KEY }}>
-          {KEYS}
-        </Text>
-      </Text>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 86 20">` +
+    `<style>g{animation:in .22s cubic-bezier(.2,.7,.3,1) both}@keyframes in{from{opacity:0;transform:translateX(-3px)}to{opacity:1;transform:none}}</style><g>` +
+    `<text x="0" y="14" font-family="${FONT}" font-size="12.5" fill="${HINT_INK}">${action}</text>` +
+    `<rect x="45.5" y="2.5" width="38" height="15" rx="3.5" fill="${HINT_INK}1F" stroke="${HINT_INK}" stroke-width="1"/>` +
+    `<line x1="48" y1="17.4" x2="81" y2="17.4" stroke="${HINT_INK}" stroke-width="1" stroke-linecap="round"/>` +
+    `<text x="64.5" y="13.6" text-anchor="middle" font-family="${FONT}" font-size="10" font-weight="550" letter-spacing="0.6" fill="${HINT_INK}">${keys}</text>` +
+    `</g></svg>`
+  )
+}
+
+function KeyHint({ el, action }: { el: ChipElements & { Svg?: unknown }; action: string }) {
+  const { Box, Svg } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  return (
+    <Box key="play-pause-tip" display="none" hover={{ scope: PLAY_SCOPE, display: 'flex' }} flexDirection="row" alignItems="center" marginLeft={2}>
+      <Svg source={keyHintSvg(action, KEYS)} alt={`${action}, shortcut ${KEYS}`} width={HINT_PX[0]} height={HINT_PX[1]} />
     </Box>
   )
 }
