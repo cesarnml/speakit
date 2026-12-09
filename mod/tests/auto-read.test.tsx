@@ -2038,6 +2038,37 @@ test('■ while a speed change starts a new reading stops that reading too', asy
 
 // ── Seeks, speeds and starts that overlap a re-speak ───────────────────────────────────────
 
+test('a bar click while a speed change starts a new reading lands where it was clicked', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600) // SayIt starts job-2 from “here”; its answer is held
+  await scrub(ui, 2) // ~1.4 s: in the first sentence, before the new part
+  held.open()
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('sentence')) }) // the clicked word
+  expect(seeks(s)).toEqual([])
+  await ui.unmount()
+})
+
+test('a bar click while ▶ starts a new reading at a chosen speed lands where it was clicked', async ($, on) => {
+  const { clock, s, ui } = await pausedAt3($, on)
+  await press(ui, 'speed')
+  await clock.advance(600) // 1.5×, waiting for ▶
+  const held = s.holdSpeak()
+  const resuming = press(ui, 'play-pause')
+  await clock.settle()
+  await scrub(ui, 2)
+  held.open()
+  await resuming
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('sentence')) }) // the clicked word
+  expect(seeks(s)).toEqual([])
+  await ui.unmount()
+})
+
 test('paused with a speed chosen, then resumed in SayIt itself: the label and ⏸▶ keep the real speed', async ($, on) => {
   const { clock, s, ui } = await pausedAt3($, on)
   await press(ui, 'speed')
@@ -2085,5 +2116,23 @@ test('a re-speak SayIt takes late cannot cancel a newer reply', async ($, on) =>
   expect(s.jobs.find(j => j.id === newer)?.state).toBe('playing')
   expect(s.jobs.filter(j => j.state === 'playing' || j.state === 'paused')).toHaveLength(1)
   expect(await ui.find({ key: 'player' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a bar click while a re-speak SayIt refuses is starting seeks the reading that goes on', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  s.mode.speak = 'refuse'
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await scrub(ui, 5) // 3.35 s, inside the part job-1 holds
+  held.open()
+  await clock.settle()
+  expect(seeks(s)).toEqual([3.35])
+  expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'playing' })
+  expect(await timeText(ui)).toBe('0:03')
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
   await ui.unmount()
 })
