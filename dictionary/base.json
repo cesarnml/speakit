@@ -28,5 +28,17 @@
   "macOS": "mac O S",
   "iOS": "eye O S",
   "Xcode": "ex code",
-  "Kokoro": "ko ko ro"
+  "Kokoro": "ko ko ro",
+  "⌃": "Control",
+  "⌥": "Option",
+  "⌘": "Command",
+  "⇧": "Shift",
+  "⇪": "Caps Lock",
+  "↩": "Return",
+  "⏎": "Return",
+  "⌫": "Delete",
+  "⌦": "Forward Delete",
+  "⎋": "Escape",
+  "⇥": "Tab",
+  "fn": "function"
 }

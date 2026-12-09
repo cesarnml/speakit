@@ -12,3 +12,5 @@ An entry can also give exact phonemes (Kokoro/misaki notation) when a spelling i
 - Your own dictionary (`~/.config/make-it-known/dictionary.json`, planned) always wins.
 
 Pull requests welcome: one term per line, with a source for unusual pronunciations.
+
+Symbols are terms too: the Mac's key symbols (⌃ ⌥ ⌘ ⇧ …) are read as their names, so `⌃⌥P` says "Control Option P". They match with no spaces around them.
