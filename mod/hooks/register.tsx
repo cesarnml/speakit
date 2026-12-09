@@ -609,6 +609,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
               key="scrub"
               module="./scrub.tsx"
               width={SCRUB_COLUMNS}
+              height={1}
               props={{ fraction: p.duration > 0 ? p.elapsed / p.duration : 0, color: TEAL }}
             />
             <Text dimColor tabular size="footnote">
