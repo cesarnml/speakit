@@ -38,15 +38,21 @@ export async function speak(host: Host, text: string): Promise<Job | undefined> 
 }
 
 /** SayIt's recent jobs, newest first; empty when the list cannot be read. */
-export async function recentJobs(host: Host): Promise<Job[]> {
-  const ran = await host.process.run([SAYIT_CLI, 'jobs', '--json'], { timeoutMs: 5_000 })
-  if (ran.exitCode !== 0) return []
+/** SayIt's recent jobs, newest first; undefined when SayIt could not be asked or answered oddly. */
+export async function listJobs(host: Host): Promise<Job[] | undefined> {
   try {
+    const ran = await host.process.run([SAYIT_CLI, 'jobs', '--json'], { timeoutMs: 5_000 })
+    if (ran.exitCode !== 0) return undefined
     const jobs: unknown = JSON.parse(ran.stdout)
-    return Array.isArray(jobs) ? jobs.filter(isJobLike).map(j => ({ id: j.id, state: j.state })) : []
+    return Array.isArray(jobs) ? jobs.filter(isJobLike).map(j => ({ id: j.id, state: j.state })) : undefined
   } catch {
-    return []
+    return undefined
   }
+}
+
+/** SayIt's recent jobs, newest first; [] when it cannot say. */
+export async function recentJobs(host: Host): Promise<Job[]> {
+  return (await listJobs(host)) ?? []
 }
 
 /** Clears the active speech. SayIt then moves on to its queue, if any. */

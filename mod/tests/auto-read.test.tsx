@@ -36,6 +36,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   const bump = (key: string) => versions.set(key, (versions.get(key) ?? 0) + 1)
   const toasts: string[] = []
   const speakGates: Promise<void>[] = []
+  const jobsGates: Promise<void>[] = []
   let storeGate: Promise<void> | undefined
   let deleteGate: Promise<void> | undefined
   let n = 0
@@ -57,7 +58,13 @@ function fake(on: TestOn, options: FakeOptions = {}) {
       if (held) await held
       return out(0, JSON.stringify(job))
     }
-    if (sub === 'jobs') return mode.jobs === 'garbage' ? out(0, '<html>') : out(0, JSON.stringify(jobs))
+    if (sub === 'jobs') {
+      // SayIt answers with the list as it is now; a held answer arrives later, stale.
+      const answer = mode.jobs === 'garbage' ? out(0, '<html>') : out(0, JSON.stringify(jobs))
+      const held = jobsGates.shift()
+      if (held) await held
+      return answer
+    }
     if (sub === 'stop') {
       const active = jobs.find(j => j.state === 'playing' || j.state === 'paused')
       if (active) active.state = 'canceled'
@@ -106,6 +113,12 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     holdSpeak: () => {
       const g = gate()
       speakGates.push(g.promise)
+      return g
+    },
+    /** Holds the next `jobs` answer (read now, delivered when the gate opens). */
+    holdJobs: () => {
+      const g = gate()
+      jobsGates.push(g.promise)
       return g
     },
     /** Sets a shared value as another session would. */
@@ -434,17 +447,20 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.session.start(start(surface))
     const ui = await $.ui.mount(HINT(surface))
 
+    const glyph = surface === 'terminal' ? '〰 ' : '' // the desktop draws the wave as an Svg
     const chip = async () => (await ui.find({ key: 'auto-read' }))?.props
-    expect(await chip()).toMatchObject({ label: '〰 live', dimColor: false })
+    expect(await chip()).toMatchObject({ label: `${glyph}auto`, dimColor: false })
     await ui.press({ key: 'auto-read' })
     expect(s.store.get('autoRead')).toBe(false)
-    expect(await chip()).toMatchObject({ label: '〰 off', dimColor: true })
+    expect(await chip()).toMatchObject({ label: `${glyph}off`, dimColor: true })
     await ui.press({ key: 'auto-read' })
     expect(s.store.get('autoRead')).toBe(true)
-    expect(await chip()).toMatchObject({ label: '〰 live', dimColor: false })
+    expect(await chip()).toMatchObject({ label: `${glyph}auto`, dimColor: false })
     // The app's own hint still draws, after the chip.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string }[]
-    expect(row.map(c => c.type)).toEqual(['Button', 'Text', 'engine'])
+    expect(row.map(c => c.type)).toEqual(
+      surface === 'terminal' ? ['Button', 'Text', 'engine'] : ['Svg', 'Text', 'Button', 'Text', 'engine'],
+    )
     await ui.unmount()
   })
 }
@@ -468,13 +484,13 @@ test('the switch flipped in another session shows here by the next prompt, witho
   const s = fake(on)
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 live')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('auto')
 
   s.put('autoRead', false) // another session's click
   await $.prompt.submit(prompt('composer'))
   await clock.settle()
 
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 off')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('off')
   await ui.unmount()
 })
 
@@ -485,7 +501,7 @@ test('without SayIt installed: the chip says so, replies start no process, a cli
   const s = fake(on, { hasCli: false })
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
-  expect((await ui.find({ key: 'auto-read' }))?.props).toMatchObject({ label: '〰 no SayIt', dimColor: true })
+  expect((await ui.find({ key: 'auto-read' }))?.props).toMatchObject({ label: 'no SayIt', dimColor: true })
 
   await $.turn.complete(reply('hello'))
   await clock.settle()
@@ -510,7 +526,7 @@ test('SayIt removed mid-session: one toast, the chip updates, and later replies 
 
   expect(s.speaks().length).toBe(1)
   expect(s.toasts).toEqual([expect.stringContaining('SayIt')])
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 no SayIt')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('no SayIt')
   await ui.unmount()
 })
 
@@ -528,7 +544,7 @@ test('SayIt slow or failing to start (but installed): silent, and the next reply
   expect(s.toasts).toEqual([])
   expect(s.speaks().length).toBe(2)
   expect(s.jobs[0]?.state).toBe('playing')
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 live')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('auto')
   await ui.unmount()
 })
 
@@ -540,6 +556,242 @@ test('installing SayIt later: a click on the chip finds it', async ($, on) => {
   await ui.press({ key: 'auto-read' })
 
   expect(s.toasts).toEqual([])
-  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 live')
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('auto')
+  await ui.unmount()
+})
+
+
+// ── The wave while a reply plays ────────────────────────────────────────────────────────────
+
+type Mounted = { find: (q: { type?: string; key?: string }) => Promise<{ props: Record<string, unknown> } | undefined> }
+const wave = async (ui: Mounted) => {
+  const svg = (await ui.find({ type: 'Svg' }))?.props
+  return { alt: svg?.alt, isMoving: String(svg?.source).includes('@keyframes') }
+}
+const jobChecks = (s: ReturnType<typeof fake>) => s.ran.filter(r => r.argv[1] === 'jobs').length
+
+test('the wave moves while the reply plays and stills when it ends, checking SayIt every ~2 s', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  expect(await wave(ui)).toEqual({ alt: 'Auto-read on', isMoving: false })
+
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+  expect(await wave(ui)).toEqual({ alt: 'Reading the reply aloud', isMoving: true })
+
+  // Ten seconds of speech cost five `jobs` checks, not one per frame: the surface animates.
+  const before = jobChecks(s)
+  await clock.advance(10_000)
+  expect(jobChecks(s) - before).toBe(5)
+
+  s.jobs[0]!.state = 'completed'
+  await clock.advance(2_000)
+  expect(await wave(ui)).toEqual({ alt: 'Auto-read on', isMoving: false })
+  const after = s.ran.length
+  await clock.advance(60_000)
+  expect(s.ran.length).toBe(after) // nothing runs once the reply is over
+  await ui.unmount()
+})
+
+test('the wave holds still while SayIt is paused and moves again on resume', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+  s.jobs[0]!.state = 'paused'
+  await clock.advance(2_000)
+  expect((await wave(ui)).isMoving).toBe(false)
+
+  s.jobs[0]!.state = 'playing'
+  await clock.advance(2_000)
+  expect((await wave(ui)).isMoving).toBe(true)
+  await ui.unmount()
+})
+
+test('a prompt stills the wave at once and ends the checks', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+  await $.prompt.submit(prompt('composer'))
+  await clock.settle()
+
+  expect((await wave(ui)).isMoving).toBe(false)
+  const after = s.ran.length
+  await clock.advance(10_000)
+  expect(s.ran.length).toBe(after)
+  await ui.unmount()
+})
+
+test('another session stopping our reply stills the wave by the next check', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+  s.jobs[0]!.state = 'canceled' // stopped from elsewhere
+  await clock.advance(2_000)
+
+  expect((await wave(ui)).isMoving).toBe(false)
+  await ui.unmount()
+})
+
+test('a newer reply takes over the wave with one follower, not two', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply('first'))
+  await clock.advance(700)
+  await $.turn.complete(reply('second')) // interrupts the first in SayIt
+  await clock.settle()
+  expect((await wave(ui)).isMoving).toBe(true)
+
+  const before = jobChecks(s)
+  await clock.advance(10_000)
+  expect(jobChecks(s) - before).toBe(5)
+  expect((await wave(ui)).isMoving).toBe(true) // the first job's end did not still the second's wave
+  await ui.unmount()
+})
+
+test('turning auto-read off mid-reply stops the speech and stills the wave together', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+  await ui.press({ key: 'auto-read' })
+  await clock.settle()
+
+  expect(s.jobs[0]?.state).toBe('canceled')
+  expect(await wave(ui)).toEqual({ alt: 'Auto-read off', isMoving: false })
+  await ui.unmount()
+})
+
+test('the terminal gets the glyph and no Svg', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  await $.session.start(start('terminal'))
+  const ui = await $.ui.mount(HINT('terminal'))
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+
+  expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 auto')
+  await ui.unmount()
+})
+
+test('a prompt that lands while a check is out still stills the wave for good', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+  const held = s.holdJobs()
+  await clock.advance(2_000) // the check reads "playing" and waits
+  await $.prompt.submit(prompt('composer'))
+  await clock.settle()
+  held.open() // the stale "playing" arrives after the stop
+  await clock.settle()
+
+  expect((await wave(ui)).isMoving).toBe(false)
+  await clock.advance(10_000)
+  expect((await wave(ui)).isMoving).toBe(false)
+  await ui.unmount()
+})
+
+test('one failed check keeps the wave; three in a row give up', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+
+  s.mode.jobs = 'garbage'
+  await clock.advance(2_000)
+  expect((await wave(ui)).isMoving).toBe(true) // a hiccup
+  s.mode.jobs = 'ok'
+  await clock.advance(2_000)
+  expect((await wave(ui)).isMoving).toBe(true)
+
+  s.mode.jobs = 'garbage'
+  await clock.advance(4_000)
+  expect((await wave(ui)).isMoving).toBe(true) // two misses
+  await clock.advance(2_000)
+  expect((await wave(ui)).isMoving).toBe(false) // the third
+  const after = s.ran.length
+  await clock.advance(10_000)
+  expect(s.ran.length).toBe(after)
+  await ui.unmount()
+})
+
+test('the idle wave is bright when auto-read is on and faint when off', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  const source = async () => String((await ui.find({ type: 'Svg' }))?.props.source)
+  expect(await source()).toContain('opacity="1"')
+  await ui.press({ key: 'auto-read' })
+  await clock.settle()
+  expect(await source()).toContain('opacity="0.45"')
+  await ui.unmount()
+})
+
+test('a reply stopped while SayIt was starting it never waves', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  const held = s.holdSpeak()
+  await $.turn.complete(reply('starting'))
+  await clock.settle()
+  await $.prompt.submit(prompt('composer'))
+  await clock.settle()
+  held.open()
+  await clock.settle()
+
+  expect((await wave(ui)).isMoving).toBe(false)
+  const before = jobChecks(s)
+  await clock.advance(10_000)
+  expect(jobChecks(s)).toBe(before)
+  await ui.unmount()
+})
+
+test('a reply SayIt refuses never waves', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on, { speak: 'refuse' })
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+
+  expect((await wave(ui)).isMoving).toBe(false)
+  await clock.advance(10_000)
+  expect(jobChecks(s)).toBe(0)
+  await ui.unmount()
+})
+
+test('a session start (as on reload) stills a wave left moving', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply('a reply'))
+  await clock.settle()
+  expect((await wave(ui)).isMoving).toBe(true)
+  await $.session.start(start())
+  await clock.settle()
+  expect((await wave(ui)).isMoving).toBe(false)
   await ui.unmount()
 })
