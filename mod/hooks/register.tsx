@@ -467,7 +467,7 @@ async function spokenForm($: unknown, text: string): Promise<string> {
 const NO_FILES: DictionaryHost = {
   plugin: { root: '' },
   env: { get: async () => undefined },
-  fs: { read: async () => undefined, write: async () => undefined, exists: async () => false },
+  fs: { read: async () => undefined, write: async () => undefined, exists: async () => false, rename: async () => undefined },
 }
 
 async function readAloud(
@@ -515,9 +515,13 @@ async function startReading(
     job = taken
   } catch {
     // The CLI could not start, or SayIt took too long. Only a missing CLI changes the chip.
-    if ((await findVoice($ as unknown as FsHost & { plugin: { root: string } })) === undefined) {
+    const found = await findVoice($ as unknown as FsHost & { plugin: { root: string } })
+    if (found === undefined) {
       await update($, hasSayIt, () => false)
       $.ui.toast(GET_SAYIT)
+    } else if (found === 'mac' && !macVoiceFailed) {
+      macVoiceFailed = true // once a session: each reply after tries again, quietly
+      $.ui.toast(MAC_VOICE_FAILED)
     }
     await followIfOrphaned($) // a re-speak this start dropped from the line left a reading unfollowed
     return
@@ -773,7 +777,9 @@ function heldTarget(local: number): number {
 
 const MAC_VOICE_KEY = 'toldMacVoice' // shared: the Mac-voice notice is shown once, ever
 const MAC_VOICE = 'SpeakIt is reading with the Mac’s own voice. For natural voices, get SayIt: github.com/callebtc/sayit'
+const MAC_VOICE_FAILED = 'SpeakIt could not start the Mac’s voice (see ~/.claude/speakit/voice.log)'
 let voice: 'sayit' | 'mac' | undefined
+let macVoiceFailed = false
 
 const helperPath = ($: { plugin: { root: string } }) => `${$.plugin.root}/helper/speakit-helper`
 

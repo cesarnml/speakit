@@ -16,6 +16,7 @@ export type DictionaryHost = {
     read: (path: string) => Promise<unknown>
     write: (path: string, text: string) => Promise<unknown>
     exists: (path: string) => Promise<boolean>
+    rename: (from: string, to: string) => Promise<unknown>
   }
 }
 
@@ -74,8 +75,11 @@ export async function myEntries($: DictionaryHost): Promise<{ path: string; entr
 
 const tilde = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+/, '~')
 
+/** Saved whole or not at all: written beside it, then moved into place in one step. */
 async function save($: DictionaryHost, path: string, entries: Record<string, unknown>) {
-  await $.fs.write(path, `${JSON.stringify(entries, null, 2)}\n`)
+  const aside = `${path}.${Date.now().toString(36)}.tmp`
+  await $.fs.write(aside, `${JSON.stringify(entries, null, 2)}\n`)
+  await $.fs.rename(aside, path)
 }
 
 /** Adds or replaces one of the person's own entries. Answers what to tell them. */

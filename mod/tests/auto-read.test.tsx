@@ -55,7 +55,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
   const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number; generated?: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
-  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>() }
+  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false }
 
   on('process.run', async (_, e) => {
     ran.push({ argv: e.argv, stdin: e.init?.stdin })
@@ -64,6 +64,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     if (e.argv[0] !== SAYIT_CLI && !(isMac && mode.hasKeys)) return out(127, '', 'not found')
     const args = isMac ? e.argv.slice(2) : e.argv.slice(1)
     const [sub] = args
+    if (isMac && sub === 'speak' && mode.macFails) return out(69, '', 'The Mac voice did not start.')
     const before = commandGates.get(sub ?? '')?.shift()
     if (before) await before
     if (sub === 'speak') {
@@ -672,6 +673,19 @@ test('without SayIt, replies are read with the Mac’s own voice through the hel
   await clock.settle()
   expect(s.toasts).toHaveLength(1)
   await ui.unmount()
+})
+
+test('a Mac voice that cannot start says so once, instead of staying silent', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on, { hasCli: false })
+  s.put('toldMacVoice', true)
+  s.mode.macFails = true
+  await $.session.start(start())
+  await $.turn.complete(reply('one'))
+  await clock.settle()
+  await $.turn.complete(reply('two'))
+  await clock.settle()
+  expect(s.toasts).toEqual([expect.stringContaining('could not start the Mac')])
 })
 
 test('with SayIt installed, the Mac voice is never used', async ($, on) => {
@@ -2854,7 +2868,7 @@ test('the key hint keeps its keycap in one place for Play and Pause', () => {
 /** The disk beneath: the mod's bundled dictionary and the person's own, by path. */
 function disk(on: TestOn, files: Record<string, string> = {}) {
   const written = new Map<string, string>()
-  const state = { written, failWrites: false, unreadable: new Set<string>() }
+  const state = { written, failWrites: false, unreadable: new Set<string>(), renames: [] as [string, string][] }
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/Users/me' : undefined }))
   on('fs.read', (_, e) => {
     if (state.unreadable.has(e.path)) throw new Error('EACCES')
@@ -2865,6 +2879,14 @@ function disk(on: TestOn, files: Record<string, string> = {}) {
   on('fs.write', (_, e) => {
     if (state.failWrites) throw new Error('EACCES')
     written.set(e.path, e.text)
+    return { value: undefined }
+  })
+  on('fs.rename', (_, e) => {
+    const text = written.get(e.from)
+    if (text === undefined) throw new Error('ENOENT')
+    written.delete(e.from)
+    written.set(e.to, text)
+    state.renames.push([e.from, e.to])
     return { value: undefined }
   })
   return state
@@ -2933,6 +2955,16 @@ test('a dictionary file of yours that cannot be read is never overwritten', asyn
   const said = await $.command.run({ command: 'speakit', args: 'say nginx engine x' } as never)
   expect(said.text).toContain('could not read')
   expect(d.written.size).toBe(0)
+})
+
+test('your dictionary is saved whole or not at all: written aside, then moved into place', async ($, on) => {
+  fake(on)
+  const d = disk(on, { [MINE]: JSON.stringify({ kept: 'x' }) })
+  await $.session.start(start())
+  await $.command.run({ command: 'speakit', args: 'say nginx engine x' } as never)
+  expect(d.renames).toEqual([[expect.stringMatching(/dictionary\.json\..+/), MINE]])
+  expect(JSON.parse(d.written.get(MINE)!)).toEqual({ kept: 'x', nginx: 'engine x' })
+  expect([...d.written.keys()]).toEqual([MINE]) // nothing left aside
 })
 
 test('a broken dictionary file of yours is never overwritten', async ($, on) => {
