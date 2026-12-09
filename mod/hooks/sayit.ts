@@ -1,5 +1,5 @@
 // A thin client for SayIt's `sayit` CLI. SayIt (https://github.com/callebtc/sayit) owns the voice,
-// the playback queue and history; Make It Known only hands it text and asks it to stop.
+// the playback queue and history; Make It Known hands it text and drives its player.
 
 // The CLI ships inside the app bundle; SayIt does not put it on PATH by itself.
 export const SAYIT_CLI = '/Applications/Say It.app/Contents/Helpers/SayItCLI.app/Contents/MacOS/sayit'
@@ -28,8 +28,10 @@ export function isLive(job: Job | undefined): boolean {
  * Text goes through stdin, so its length and leading dashes never meet argv.
  * Resolves the job SayIt accepted, or undefined when SayIt refused or is not there.
  */
-export async function speak(host: Host, text: string): Promise<Job | undefined> {
-  const ran = await host.process.run([SAYIT_CLI, 'speak', '--detach', '--json', '--allow-long-text'], {
+export async function speak(host: Host, text: string, rate?: number): Promise<Job | undefined> {
+  const argv = [SAYIT_CLI, 'speak', '--detach', '--json', '--allow-long-text']
+  if (rate !== undefined) argv.push('--rate', String(rate))
+  const ran = await host.process.run(argv, {
     stdin: text,
     timeoutMs: 10_000,
   })
@@ -37,7 +39,6 @@ export async function speak(host: Host, text: string): Promise<Job | undefined> 
   return parseJob(ran.stdout)
 }
 
-/** SayIt's recent jobs, newest first; empty when the list cannot be read. */
 /** SayIt's recent jobs, newest first; undefined when SayIt could not be asked or answered oddly. */
 export async function listJobs(host: Host): Promise<Job[] | undefined> {
   try {
@@ -71,6 +72,73 @@ export async function stopIfLive(host: Host, ids: readonly string[]): Promise<bo
   const jobs = await recentJobs(host)
   if (!jobs.some(job => ids.includes(job.id) && isLive(job))) return false
   return stop(host)
+}
+
+/** Where SayIt's text and audio line up: one generated chunk of a few sentences. */
+export type Chunk = { textStart: number; textEnd: number; audioStart: number; audioEnd: number }
+
+/**
+ * What SayIt is playing now. Times are audio seconds at 1× (they run faster than the clock at a
+ * higher rate); `text` is SayIt's own cleaned text, which the chunks index.
+ */
+export type Playback = {
+  state: string
+  elapsed: number
+  duration: number
+  generated: number
+  rate: number
+  text: string
+  chunks: Chunk[]
+}
+
+/** SayIt's playback now; undefined when it cannot be read. */
+export async function status(host: Host): Promise<Playback | undefined> {
+  try {
+    const ran = await host.process.run([SAYIT_CLI, 'status', '--json'], { timeoutMs: 5_000 })
+    if (ran.exitCode !== 0) return undefined
+    return parsePlayback(ran.stdout)
+  } catch {
+    return undefined
+  }
+}
+
+export function parsePlayback(stdout: string): Playback | undefined {
+  try {
+    const all: unknown = JSON.parse(stdout)
+    const p = (all as { playback?: Record<string, unknown> } | null)?.playback
+    if (typeof p !== 'object' || p === null || typeof p.state !== 'string') return undefined
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+    const chunks = Array.isArray(p.spokenChunks) ? p.spokenChunks.filter(isChunk) : []
+    return {
+      state: p.state,
+      elapsed: num(p.elapsed),
+      duration: num(p.estimatedDuration),
+      generated: num(p.generatedDuration),
+      rate: num(p.rate) || 1,
+      text: typeof p.spokenText === 'string' ? p.spokenText : '',
+      chunks: chunks.map(c => ({ textStart: c.textStart, textEnd: c.textEnd, audioStart: c.audioStart, audioEnd: c.audioEnd })),
+    }
+  } catch {
+    return undefined
+  }
+}
+
+function isChunk(v: unknown): v is Chunk {
+  if (typeof v !== 'object' || v === null) return false
+  const c = v as Record<string, unknown>
+  return ['textStart', 'textEnd', 'audioStart', 'audioEnd'].every(k => typeof c[k] === 'number')
+}
+
+/** Pauses, resumes or seeks the active speech; false when SayIt said no. */
+export async function control(host: Host, command: 'pause' | 'resume' | 'seek', seconds?: number): Promise<boolean> {
+  const argv = [SAYIT_CLI, command]
+  if (command === 'seek') argv.push(Math.max(0, seconds ?? 0).toFixed(2))
+  try {
+    const ran = await host.process.run(argv, { timeoutMs: 5_000 })
+    return ran.exitCode === 0
+  } catch {
+    return false
+  }
 }
 
 export function parseJob(stdout: string): Job | undefined {

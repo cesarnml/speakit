@@ -6,11 +6,14 @@ export type AutoRead = boolean
 /** Whether SayIt's CLI was found when the session started. */
 export type HasSayIt = boolean
 
-/** Whether a reply this session sent to SayIt is playing now (not paused), to animate the chip. */
-export type Speaking = boolean
+/**
+ * The hint-line player while a reply this session sent to SayIt is live; null when none is.
+ * Times are audio seconds at 1×, measured from the start of the reply.
+ */
+export type Player = { state: 'playing' | 'paused'; elapsed: number; duration: number; rate: number } | null
 
 declare module 'claude-code' {
   interface PluginState {
-    'make-it-known': { autoRead: AutoRead; hasSayIt: HasSayIt; speaking: Speaking }
+    'make-it-known': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player }
   }
 }
