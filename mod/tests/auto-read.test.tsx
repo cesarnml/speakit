@@ -2038,6 +2038,37 @@ test('■ while a speed change starts a new reading stops that reading too', asy
 
 // ── Seeks, speeds and starts that overlap a re-speak ───────────────────────────────────────
 
+test('paused with a speed chosen, then resumed in SayIt itself: the label and ⏸▶ keep the real speed', async ($, on) => {
+  const { clock, s, ui } = await pausedAt3($, on)
+  await press(ui, 'speed')
+  await clock.advance(600) // 1.5×, waiting for ▶
+  s.jobs.find(j => j.id === 'job-1')!.state = 'playing' // resumed from SayIt's own controls
+  await clock.advance(2_000)
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  const spoken = s.speaks().length
+  await press(ui, 'play-pause')
+  await clock.settle()
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().length).toBe(spoken)
+  expect(s.ran.at(-1)?.argv[1]).toBe('resume')
+  await ui.unmount()
+})
+
+test('▶ with a chosen speed that SayIt refuses keeps the speed that really plays, saved and shown idle', async ($, on) => {
+  const { clock, s, ui } = await pausedAt3($, on)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  s.mode.speak = 'refuse'
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.store.get('rate') ?? 1).toBe(1)
+  await press(ui, 'stop')
+  await clock.settle()
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  await ui.unmount()
+})
+
 test('a re-speak SayIt takes late cannot cancel a newer reply', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
   s.audio.get('job-1')!.elapsed = 3

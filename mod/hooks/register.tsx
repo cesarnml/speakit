@@ -219,6 +219,13 @@ async function takeReport($: StateDollar & ClockHost, p: Playback, isPaused: boo
   session.playback = p
   session.audioRate = p.rate
   if (session.offset === 0) session.reply = p
+  if (!isPaused && (session.rateOnResume !== undefined || session.respeakOnResume)) {
+    // Resumed outside the player (SayIt's own controls): what waited for ▶ is let go, and the
+    // label shows the speed that really plays.
+    session.rateOnResume = undefined
+    session.respeakOnResume = false
+    session.pendingRate = undefined
+  }
   const held = isPaused && session.respeakOnResume ? (await read($, player))?.elapsed : undefined
   const next: NonNullable<Player> = {
     state: isPaused ? 'paused' : 'playing',
@@ -226,7 +233,8 @@ async function takeReport($: StateDollar & ClockHost, p: Playback, isPaused: boo
     // not where SayIt's paused job is.
     elapsed: held ?? session.offset + p.elapsed,
     duration: session.offset + p.duration,
-    rate: session.pendingRate ?? p.rate, // a speed being chosen shows at once
+    // A speed being chosen shows at once, and one chosen while paused shows until ▶.
+    rate: session.pendingRate ?? (isPaused ? session.rateOnResume : undefined) ?? p.rate,
   }
   // Written only when something shows a change: the state, the speed, the length, or SayIt's word
   // drifting from where the clock counted to. Steady playback writes nothing. The anchor must agree
@@ -508,6 +516,7 @@ async function applyRate($: Host & StoreHost & ClockHost & StateDollar, rate: nu
     // Paused, a speed only waits for ▶: SayIt would start a new reading at once, and a pause sent
     // while it prepares is lost, so it played by surprise. ▶ re-speaks from this word at it.
     session.rateOnResume = rate
+    session.pendingRate = undefined // settled: the label now shows rateOnResume
     return
   }
   session.rateOnResume = undefined
@@ -576,19 +585,21 @@ async function togglePause($: Host & StoreHost & StateDollar & ClockHost): Promi
     // A speed chosen, or a seek back, while paused: play on from this word, as a new reading.
     const rate = chosen ?? session.audioRate
     const at = await position($, cur)
-    if (chosen !== undefined) {
-      // Applied here, so a settle still to come has nothing left to do; saved as a settle saves it.
-      session.rateClicks++
-      await $.store.set(RATE_KEY, chosen)
-      await update($, idleShown, (q): Idle => ({ ...q, rate: chosen }))
-    }
+    // Applied here, so a settle still to come has nothing left to do.
+    if (chosen !== undefined) session.rateClicks++
     // Shown playing at once; the anchor holds here until the new job's follower sets its own.
     await update($, player, (p): Player => p && { ...p, state: 'playing', rate })
     session.pendingRate = rate
-    if (await respeakFrom($, at, rate)) return
+    const saved = (rate: number) =>
+      Promise.all([$.store.set(RATE_KEY, rate), update($, idleShown, (q): Idle => ({ ...q, rate }))])
+    if (await respeakFrom($, at, rate)) {
+      if (chosen !== undefined) await saved(chosen) // as a settle saves it
+      return
+    }
     // No new reading: play on the job SayIt holds, at its own speed, and show that, unless ⏸ was
-    // pressed meanwhile.
+    // pressed meanwhile. That speed is the one saved, too: the chosen one never played.
     session.pendingRate = undefined
+    if (chosen !== undefined) await saved(session.audioRate)
     if ((await read($, player))?.state !== 'playing') {
       await update($, player, (p): Player => p && { ...p, rate: session.audioRate })
       return
