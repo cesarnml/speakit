@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
+import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
 
 import type { Player } from '../types'
 import {
@@ -408,11 +408,28 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // Desktop: on the footer row, beside the model and permission labels. The terminal: on the
+  // hint line, as its footer row has room for labels only. Each slot passes where the other draws.
+  on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
+    if (e.surface === 'terminal') return next(e)
+    return drawChip($, $.ui.resolve(e), e.surface, () => next(e))
+  })
+
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
-    const elements = $.ui.resolve(e)
+    if (e.surface === 'desktop') return next(e)
+    return drawChip($, $.ui.resolve(e), e.surface, () => next(e))
+  })
+}
+
+/** The auto-read chip and, while a reply plays, the player; then what the app draws there. */
+// The elements differ by surface; these are the ones every surface here has, and Svg where drawn.
+type ChipElements = { Box: unknown; Button: unknown; Text: unknown; Svg?: unknown }
+
+async function drawChip($: EngineInterface, resolved: object, surface: string, drawRest: () => Promise<unknown>) {
+    const elements = resolved as ChipElements as any // eslint-disable-line @typescript-eslint/no-explicit-any
     const { Box, Button, Text } = elements
     // Every surface but the terminal draws Svg; the terminal gets the glyph instead.
-    const Svg = e.surface !== 'terminal' && 'Svg' in elements ? elements.Svg : undefined
+    const Svg = surface !== 'terminal' && 'Svg' in elements ? elements.Svg : undefined
     const isOn = await read($, autoRead)
     const found = await read($, hasSayIt)
     const p = await read($, player)
@@ -478,8 +495,7 @@ export const register: Register = on => {
             <Text>  </Text>
           </Box>
         )}
-        {await next(e)}
+        {(await drawRest()) as never}
       </Box>
     )
-  })
 }
