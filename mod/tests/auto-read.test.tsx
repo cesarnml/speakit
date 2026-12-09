@@ -1873,9 +1873,9 @@ test('a band dropped and drawn again mid-reply shows the real time', async ($, o
 test('a band held by a survey, then given back, shows the real time and bar', async ($, on) => {
   const { clock, s, ui } = await playing($, on, LONG)
   await play(clock, s, ui, 'job-1', 4)
-  await ui.redraw(band('desktop', true).props)
+  await ui.redraw((band('desktop', true) as { props: never }).props)
   await play(clock, s, ui, 'job-1', 8)
-  await ui.redraw(band('desktop', false).props)
+  await ui.redraw((band('desktop', false) as { props: never }).props)
   expect(await shown(ui)).toBe('0:12 / 0:28')
   type SvgNode = { props: { source: string; alt: string } }
   const bar = (await (ui as unknown as { findAll: (q: object) => Promise<SvgNode[]> }).findAll({ type: 'Svg' })).find(n => n.props.alt === 'Progress')!
@@ -1909,12 +1909,12 @@ test('after a reload mid-reply the time counts on', async ($, on) => {
 test('an anchor set just before a tick of the surface does not run the time a second ahead', async ($, on) => {
   const { clock, s, ui } = await playing($, on, LONG)
   s.audio.get('job-1')!.generated = 27.2
-  await (ui as Live).advance(900) // the surface's next whole second is 100 ms away
+  await (ui as unknown as Live).advance(900) // the surface's next whole second is 100 ms away
   await press(ui, 'ahead') // anchored at 10 s
   await clock.settle()
   s.audio.get('job-1')!.elapsed = 10
   await clock.advance(200)
-  await (ui as Live).advance(200)
+  await (ui as unknown as Live).advance(200)
   expect(await shown(ui)).toBe('0:10 / 0:28')
   await press(ui, 'play-pause')
   await clock.settle()
