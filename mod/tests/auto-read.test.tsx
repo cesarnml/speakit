@@ -2325,3 +2325,40 @@ test('a speed change SayIt refuses, queued behind one it took, follows the one i
   expect((await props(ui, 'stop'))?.dimColor).not.toBe(true)
   await ui.unmount()
 })
+
+test('a held seek whose re-speak SayIt refuses, after it took an earlier one, follows that one', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const first = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600) // job-2 starts; its answer is held
+  await press(ui, 'speed')
+  await clock.advance(600) // a second re-speak waits behind it
+  await scrub(ui, 0) // before job-2's part: a re-speak again
+  s.mode.speak = 'refuse'
+  first.open()
+  await clock.settle()
+  await clock.advance(2_000)
+  expect(s.jobs.find(j => j.id === 'job-2')?.state).toBe('playing')
+  expect((await props(ui, 'stop'))?.dimColor).not.toBe(true)
+  await ui.unmount()
+})
+
+test('after a reload, the job adopted first cannot end the player of the re-speak that replaced it', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const beforeStart = s.holdSpeakBeforeStart()
+  await press(ui, 'speed')
+  await clock.advance(600) // job-1 still plays; SayIt has not taken job-2
+  await $.session.start(start())
+  await clock.settle() // the reload adopts job-1
+  beforeStart.open()
+  await clock.settle() // job-2 replaces job-1 and is recorded
+  await clock.advance(2_000) // job-1's follower sees it ended
+  expect(s.jobs.find(j => j.id === 'job-2')?.state).toBe('playing')
+  expect((await props(ui, 'stop'))?.dimColor).not.toBe(true)
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
+  await ui.unmount()
+})

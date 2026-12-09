@@ -349,8 +349,26 @@ async function followPlayback(
       }
     }
   } finally {
-    if (isMine()) await endPlayer($)
+    if (isMine() && !(await followRecorded($, id))) await endPlayer($)
   }
+}
+
+/**
+ * When the followed job `id` ends: if `following` now names another job SayIt still has live (a
+ * re-speak a reload's earlier load started), follows that one instead. True when it took over.
+ */
+async function followRecorded($: Host & StateDollar & ClockHost, id: string): Promise<boolean> {
+  const generation = session.generation
+  const record = await read($, following)
+  if (!record || record.id === id) return false
+  const live = (await listJobs($))?.find(j => j.id === record.id)
+  if (session.generation !== generation || !isLive(live)) return false
+  session.generation++
+  session.offset = record.offset
+  session.charOffset = record.charOffset
+  session.reply = record.reply ?? session.reply
+  void followPlayback($, record, record.rate, live?.state === 'paused').catch(() => undefined)
+  return true
 }
 
 /** Takes the player away at once, when this session stops or loses the reply. */
@@ -522,6 +540,13 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
       if (generation === session.generation && was.id !== undefined) {
         const sought = takeSought()
         session.pendingRate = undefined
+        if (was.id !== session.watching) {
+          // The job SayIt took while this one waited is what plays: it is the one followed now.
+          session.watching = was.id
+          session.title = was.title
+          session.audioRate = was.rate
+          session.playback = undefined
+        }
         session.offset = was.offset
         session.charOffset = was.charOffset
         // Sought before the part that job holds: that part is re-spoken after all.
