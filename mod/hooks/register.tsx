@@ -102,6 +102,7 @@ const session = {
   barSeq: 0,
   drawSeq: 0, // bumped by each draw of the band: its Clients count on from that draw
   rateClicks: 0,
+  stops: 0, // bumped by each ■ and prompt: a re-speak SayIt starts after one is stopped at once
   pendingRate: undefined as number | undefined,
 }
 
@@ -205,9 +206,12 @@ async function takeReport($: StateDollar & ClockHost, p: Playback, isPaused: boo
   session.playback = p
   session.audioRate = p.rate
   if (session.offset === 0) session.reply = p
+  const held = isPaused && session.respeakOnResume ? (await read($, player))?.elapsed : undefined
   const next: NonNullable<Player> = {
     state: isPaused ? 'paused' : 'playing',
-    elapsed: session.offset + p.elapsed,
+    // Paused after a seek back that ▶ will re-speak from: the time stays where it was sought to,
+    // not where SayIt's paused job is.
+    elapsed: held ?? session.offset + p.elapsed,
     duration: session.offset + p.duration,
     rate: session.pendingRate ?? p.rate, // a speed being chosen shows at once
   }
@@ -337,6 +341,7 @@ async function endPlayer($: StateDollar): Promise<void> {
 
 /** Stops the reply being read, whichever session started it, if it is still speaking. */
 async function stopReading($: Host & StoreHost & StateDollar): Promise<void> {
+  session.stops++
   await endPlayer($)
   const { ids, version } = await readingJobs($)
   if (ids.length === 0) return
@@ -426,6 +431,7 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
   if (text.trim() === '') return false
   const was = { id: session.watching, title: session.title, rate: session.audioRate, offset: session.offset }
   const generation = ++session.generation // overtakes the follower of the job playing now
+  const stopsAtStart = session.stops
   const localAtStart = session.promptCount
   const seqAtStart = await promptSeq($)
   try {
@@ -440,12 +446,13 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
         const now = (await read($, player)) ?? cur
         const at = await position($, now)
         void followPlayback($, { id: was.id, title: was.title }, was.rate, now.state === 'paused', at).catch(() => undefined)
+        return false
       }
-      return false
+      return true // overtaken meanwhile (■, a newer re-speak or reply): that one decides
     }
     await rememberJob($, job.id) // first, so a prompt from now on stops it
-    if (session.promptCount !== localAtStart || (await promptSeq($)) !== seqAtStart) {
-      await stopIfLive($, [job.id]) // a prompt came while SayIt started it
+    if (session.stops !== stopsAtStart || session.promptCount !== localAtStart || (await promptSeq($)) !== seqAtStart) {
+      await stopIfLive($, [job.id]) // ■ or a prompt came while SayIt started it
       return true
     }
     if (generation !== session.generation) return true // a newer re-speak or reply took over; it speaks
@@ -533,11 +540,12 @@ async function skipBy($: Host & StoreHost & ClockHost & StateDollar, delta: numb
   await seekTo($, Math.max(0, Math.min((await position($, cur)) + delta, cur.duration)))
 }
 
-async function togglePause($: Host & StateDollar & ClockHost): Promise<void> {
+async function togglePause($: Host & StoreHost & StateDollar & ClockHost): Promise<void> {
   const cur = await read($, player)
   if (!cur) return
   const pausing = cur.state === 'playing'
-  const chosen = session.rateOnResume
+  // The latest speed clicked: one still settling, else one settled while paused.
+  const chosen = pausing ? undefined : (session.pendingRate ?? session.rateOnResume)
   const isSought = session.respeakOnResume
   session.rateOnResume = undefined
   session.respeakOnResume = false
@@ -545,12 +553,23 @@ async function togglePause($: Host & StateDollar & ClockHost): Promise<void> {
     // A speed chosen, or a seek back, while paused: play on from this word, as a new reading.
     const rate = chosen ?? session.audioRate
     const at = await position($, cur)
+    if (chosen !== undefined) {
+      // Applied here, so a settle still to come has nothing left to do; saved as a settle saves it.
+      session.rateClicks++
+      await $.store.set(RATE_KEY, chosen)
+      await update($, idleShown, (q): Idle => ({ ...q, rate: chosen }))
+    }
     // Shown playing at once; the anchor holds here until the new job's follower sets its own.
     await update($, player, (p): Player => p && { ...p, state: 'playing', rate })
     session.pendingRate = rate
-    if (await respeakFrom($ as Host & StoreHost & ClockHost & StateDollar, at, rate)) return
-    // No new reading: play on the job SayIt holds, at its own speed, and show that.
+    if (await respeakFrom($, at, rate)) return
+    // No new reading: play on the job SayIt holds, at its own speed, and show that, unless ⏸ was
+    // pressed meanwhile.
     session.pendingRate = undefined
+    if ((await read($, player))?.state !== 'playing') {
+      await update($, player, (p): Player => p && { ...p, rate: session.audioRate })
+      return
+    }
     const isResumed = await control($, 'resume')
     await showPlayer($, (p): Player => p && { ...p, elapsed: at, state: isResumed ? 'playing' : 'paused', rate: session.audioRate })
     return

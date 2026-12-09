@@ -56,7 +56,10 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     if (sub === 'speak') {
       if (mode.speak === 'throw') throw new Error('ENOENT')
       const held = speakGates.shift()
-      if (mode.speak === 'refuse') return out(1, '', 'Nothing to read.')
+      if (mode.speak === 'refuse') {
+        if (held) await held
+        return out(1, '', 'Nothing to read.')
+      }
       if (mode.speak === 'garbage') return out(0, 'not json')
       // SayIt accepts and starts the job at once; the CLI's answer may come back later.
       const stdin = e.init?.stdin ?? ''
@@ -1919,5 +1922,97 @@ test('an anchor set just before a tick of the surface does not run the time a se
   await press(ui, 'play-pause')
   await clock.settle()
   expect(await shown(ui)).toBe('0:10 / 0:28')
+  await ui.unmount()
+})
+
+// ── Acts that land while ▶ or a speed starts a new reading ────────────────────────────────
+
+test('paused, a seek back holds its time through the checks, and ▶ reads from there', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600) // job-2 from “here”
+  await press(ui, 'play-pause')
+  await clock.settle()
+  await scrub(ui, 0)
+  await clock.settle()
+  await clock.advance(6_000) // three checks find SayIt's job paused at its own place
+  expect(await timeText(ui)).toBe('0:00')
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
+  await ui.unmount()
+})
+
+test('⏸ while ▶ starts a new reading that SayIt refuses: it stays paused', async ($, on) => {
+  const { clock, s, ui } = await pausedAt3($, on)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  s.mode.speak = 'refuse'
+  const held = s.holdSpeak()
+  const resuming = press(ui, 'play-pause')
+  await clock.settle()
+  await press(ui, 'play-pause') // ⏸ while SayIt answers
+  held.open()
+  await resuming
+  await clock.settle()
+  expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'paused' })
+  expect(s.ran.filter(r => r.argv[1] === 'resume')).toHaveLength(0)
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  await ui.unmount()
+})
+
+test('▶ right after a speed click reads on at that speed, saved, with nothing left to settle', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600) // job-2 at 1.5×
+  await press(ui, 'play-pause')
+  await clock.settle()
+  await scrub(ui, 0)
+  await clock.settle()
+  await press(ui, 'speed') // 2×, still settling
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY })
+  const spoken = s.speaks().length
+  await clock.advance(1_000)
+  expect(s.speaks().length).toBe(spoken)
+  expect(s.store.get('rate')).toBe(2)
+  expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
+  await ui.unmount()
+})
+
+test('■ while ▶ starts a new reading stops that reading too', async ($, on) => {
+  const { clock, s, ui } = await pausedAt3($, on)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  const held = s.holdSpeak()
+  const resuming = press(ui, 'play-pause')
+  await clock.settle()
+  await press(ui, 'stop')
+  held.open()
+  await resuming
+  await clock.settle()
+  expect(s.jobs.find(j => j.id === 'job-2')?.state).toBe('canceled')
+  expect((await props(ui, 'stop'))?.dimColor).toBe(true)
+  await ui.unmount()
+})
+
+test('■ while a speed change starts a new reading stops that reading too', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600) // SayIt starts job-2; its answer is held
+  await press(ui, 'stop')
+  held.open()
+  await clock.settle()
+  expect(s.jobs.find(j => j.id === 'job-2')?.state).toBe('canceled')
+  expect((await props(ui, 'stop'))?.dimColor).toBe(true)
   await ui.unmount()
 })
