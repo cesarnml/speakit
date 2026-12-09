@@ -28,7 +28,7 @@ Checks: 119 tests pass, tsc is clean, validate passes with its usual warnings.
      - A refused ▶ re-speak saves `RATE_KEY` and `idleShown` before the refusal, then plays at the old speed.
      - ■ between `respeakFrom`'s generation check and `followPlayback` can bring the player back briefly.
      - A refused ▶ after a seek back shows the sought time for up to 2 s.
-2. **Read the Codex review** (gpt-6-luna, xhigh). Its output is at `/private/tmp/claude-501/s/765217406283/scratchpad/codex-review.out` (the end of that file holds its report). Its sandbox refused commands needing approval, `npx tsc` among them, so the report may be partial. If the file is gone or has no report, run it again (see memory: review-cycle-workflow).
+2. **Fix the Codex review's findings** (report copied at the end of this note): a delayed re-speak's `speak` accepted after a newer reply cancels that reply (High; serialize SayIt starts); after a reload at a nonzero offset, `session.reply` is missing, so a seek before the offset moves the time but sends nothing (Medium). Its `tsc` run failed for lack of network, so it type-checked nothing.
 3. **Design, Question 1 of ~2:** centre the progress bar between 10↻ and the time.
    - Today it's about 12 px from 10↻ and 21 px from the time: the 128 px drawn bar sits at the left of its 16-cell slot.
    - Recommendation: on desktop, centre the drawn bar in its slot and drop the spacer Text before it, for about 15 px / 13 px. Leave the terminal as is.
@@ -43,3 +43,68 @@ Checks: 119 tests pass, tsc is clean, validate passes with its usual warnings.
 - From the wordmark text to ↺10: about 18 px.
 - The icons are about 26 px apart, centre to centre.
 - From the time to the pill: about 22 px.
+
+## Codex review report (gpt-6-luna, xhigh), copied verbatim from its output
+
+## Confirmed bugs
+
+1. **High — a delayed re-speak can cancel a newer reply** in [register.tsx](mod/hooks/register.tsx:458). If a speed change’s `speak()` is delayed before SayIt accepts it, a newer reply can start first. When the old re-speak is accepted later, its `--interrupt` cancels the newer job; the generation check then returns without stopping the stale job. The player follows the canceled job and disappears while stale audio continues.
+
+   Serialize SayIt starts so an older request cannot be accepted after a newer one. A generation check after `speak()` returns cannot undo an interrupt that already happened.
+
+   **Scratch repro:** add a gate before the fake SayIt creates a job (`speakBeforeGates`, awaited at the start of the fake `speak` handler, plus `holdSpeakBeforeStart()`), then run:
+
+   ```ts
+   test('a delayed re-speak cannot take over after a newer reply starts', async ($, on) => {
+     const { clock, s, ui } = await playing($, on)
+     s.audio.get('job-1')!.elapsed = 3
+     await clock.advance(2_000)
+     const held = s.holdSpeakBeforeStart()
+     await press(ui, 'speed')
+     await clock.advance(600)
+     await $.turn.complete(reply('A newer reply.'))
+     await clock.settle()
+     held.open()
+     await clock.settle()
+     expect(s.jobs.find(j => j.id === 'job-2')?.state).toBe('playing')
+     await ui.unmount()
+   })
+   ```
+
+   It fails: job 2 is `canceled`.
+
+2. **Medium — seeking before the current segment stops working after reload** in [register.tsx](mod/hooks/register.tsx:208), [register.tsx](mod/hooks/register.tsx:408), and [register.tsx](mod/hooks/register.tsx:520). Reload adoption restores the segment offset, but `session.reply` is only restored when the offset is zero. A seek before that offset makes `wordIn()` return `undefined`; `seekTo()` has already moved the displayed time, then silently sends nothing to SayIt.
+
+   Preserve and restore the original reply mapping across reloads, or prevent the seek from appearing to succeed until that mapping is available.
+
+   **Scratch repro:**
+
+   ```ts
+   test('after reload, seeking before a re-spoken segment replays earlier text', async ($, on) => {
+     const { clock, s, ui } = await playing($, on)
+     s.audio.get('job-1')!.elapsed = 3
+     await clock.advance(2_000)
+     await press(ui, 'speed')
+     await clock.advance(600)
+     await clock.settle()
+     await $.session.start(start())
+     await clock.settle()
+
+     const before = s.speaks().length
+     await scrub(ui, 1)
+     await clock.settle()
+     expect(s.speaks().length).toBe(before + 1)
+     expect(speaksWith(s).at(-1)?.text).toBe(STORY)
+     await ui.unmount()
+   })
+   ```
+
+   It fails: no new `speak` is sent.
+
+## Test gaps
+
+- Cover reversed SayIt acceptance order for re-speaks versus new replies, and for two replies.
+- Cover reload adoption at a nonzero offset, including seek-back and ±10 behavior.
+- Specify what the player should do when SayIt refuses a paused seek-back.
+
+The baseline suite passes **119 tests**. I found no confirmed bug in `clock.tsx` or `scrub.tsx`. The TypeScript check could not complete: `npx` hit npm registry DNS failure (`ENOTFOUND`), and the elevated retry was rejected. Scratch edits were removed; the working tree is clean.
