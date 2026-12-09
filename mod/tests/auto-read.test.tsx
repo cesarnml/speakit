@@ -397,7 +397,7 @@ test('a prompt that lands while SayIt is starting the reply stops it as soon as 
 
   expect(s.speaks().length).toBe(1)
   expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'canceled' })
-  expect(s.store.has('readingJobs')).toBe(false)
+  // The job was recorded before the check, so a prompt from then on finds it; it was stopped.
   await replied1
 })
 
@@ -458,7 +458,7 @@ test('a prompt in another session while SayIt is starting this reply stops it', 
   await clock.settle()
 
   expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'canceled' })
-  expect(s.store.has('readingJobs')).toBe(false)
+  // The job was recorded before the check, so a prompt from then on finds it; it was stopped.
   await replied1
 })
 
@@ -513,9 +513,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'auto-read' })
     expect(s.store.get('autoRead')).toBe(true)
     expect(await chip()).toMatchObject({ label: '〰 Read aloud', dimColor: false })
-    // The band row is the mark (desktop) and the chip; the player joins it while a reply plays.
+    // The band row: the mark (desktop), the chip, and the player, idle until a reply plays.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string }[]
-    expect(row.map(c => c.type)).toEqual(surface === 'desktop' ? ['Svg', 'Text', 'Button', 'Text'] : ['Button', 'Text'])
+    expect(row.map(c => c.type)).toEqual(surface === 'desktop' ? ['Svg', 'Text', 'Button', 'Text', 'Box'] : ['Button', 'Text', 'Box'])
     await ui.unmount()
   })
 }
@@ -589,7 +589,7 @@ test('SayIt slow or failing to start (but installed): silent, and the next reply
   const clock = mock.clock(on)
   const s = fake(on, { speak: 'throw' })
   await $.session.start(start())
-  const ui = await $.ui.mount(HINT('desktop'))
+  const ui = await $.ui.mount(HINT('terminal'))
   await $.turn.complete(reply('one'))
   await clock.settle()
   s.mode.speak = 'ok'
@@ -630,7 +630,7 @@ test('the wave moves while the reply plays and stills when it ends, checking Say
   const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
-  const ui = await $.ui.mount(HINT('desktop'))
+  const ui = await $.ui.mount(HINT('terminal'))
   expect(await wave(ui)).toEqual({ label: '〰 Read aloud', isMoving: false })
 
   await $.turn.complete(reply('a reply'))
@@ -721,7 +721,7 @@ test('turning auto-read off mid-reply stops the speech and stills the wave toget
   const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
-  const ui = await $.ui.mount(HINT('desktop'))
+  const ui = await $.ui.mount(HINT('terminal'))
   await $.turn.complete(reply('a reply'))
   await clock.settle()
   await ui.press({ key: 'auto-read' })
@@ -837,14 +837,15 @@ test('a reply SayIt refuses never waves', async ($, on) => {
   await ui.unmount()
 })
 
-test('a session start (as on reload) stills a wave left moving', async ($, on) => {
+test('a session start (as on reload) stills a wave whose job SayIt no longer has', async ($, on) => {
   const clock = mock.clock(on)
-  fake(on)
+  const s = fake(on)
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   await $.turn.complete(reply('a reply'))
   await clock.settle()
   expect((await wave(ui)).isMoving).toBe(true)
+  for (const j of s.jobs) j.state = 'completed' // it ended while the mod reloaded
   await $.session.start(start())
   await clock.settle()
   expect((await wave(ui)).isMoving).toBe(false)
@@ -908,7 +909,7 @@ test('the player shows while the reply plays, with its controls, speed, bar and 
 
   s.jobs[0]!.state = 'completed'
   await clock.advance(2_000)
-  expect(await ui.find({ key: 'player' })).toBeUndefined()
+  expect(await ui.find({ key: 'speed' })).toBeUndefined() // the player is back to idle
   await ui.unmount()
 })
 
@@ -1034,7 +1035,7 @@ test('a prompt while a speed is settling cancels it: nothing is re-spoken', asyn
   await $.prompt.submit(prompt('composer'))
   await clock.advance(1_000)
   expect(s.speaks().length).toBe(1)
-  expect(await ui.find({ key: 'player' })).toBeUndefined()
+  expect(await ui.find({ key: 'speed' })).toBeUndefined() // the player is back to idle
   await ui.unmount()
 })
 
@@ -1229,7 +1230,7 @@ test('a prompt while a re-speak starts stops the re-spoken job', async ($, on) =
   held.open()
   await clock.settle()
   expect(s.jobs.find(j => j.id === 'job-2')?.state).toBe('canceled')
-  expect(await ui.find({ key: 'player' })).toBeUndefined()
+  expect(await ui.find({ key: 'speed' })).toBeUndefined() // the player is back to idle
   await ui.unmount()
 })
 
@@ -1275,17 +1276,37 @@ test('the chip sits in the band above the prompt and leaves the hint line to the
 
 // ── The mark and the accent ─────────────────────────────────────────────────────────────────
 
-test('on desktop the bubble mark sits before a teal "Read aloud", its wave moving only while a reply plays', async ($, on) => {
-  const { ui } = await playing($, on)
+test('on desktop the bubble mark leads a teal "Read aloud"; while a reply plays the words step aside and the wave moves', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
   const mark = async () => (await ui.find({ type: 'Svg' })) as unknown as { props: { source: string; alt: string } }
+  type Words = { children: { props: Record<string, unknown>; children: string[] }[] }
+  const words = async () => (await ui.find({ key: 'auto-read' })) as unknown as Words | undefined
+  expect((await mark()).props.source).not.toContain('animation')
+  expect((await words())!.children[0]!.props).toMatchObject({ color: '#13A08F', bold: true })
+  expect((await words())!.children[0]!.children.join('')).toBe('Read aloud')
+
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
   expect((await mark()).props.source).toContain('animation')
+  expect((await mark()).props.source).toContain('prefers-reduced-motion')
   expect((await mark()).props.alt).toBe('Make It Known, reading aloud')
-  const words = (await ui.find({ key: 'auto-read' })) as unknown as { children: { props: Record<string, unknown>; children: string[] }[] }
-  expect(words.children[0]!.props).toMatchObject({ color: '#13A08F', bold: true })
-  expect(words.children[0]!.children.join('')).toBe('Read aloud')
-  await press(ui, 'play-pause')
+  expect(await words()).toBeUndefined()
+
+  await press(ui, 'play-pause') // paused: the player stays, the wave stills
   expect((await mark()).props.source).not.toContain('animation')
   expect((await mark()).props.alt).toBe('Make It Known')
+  await press(ui, 'play-pause')
+  expect((await mark()).props.source).toContain('animation')
+
+  for (const j of s.jobs) j.state = 'completed'
+  await clock.advance(2_000)
+  await clock.settle()
+  expect((await mark()).props.source).not.toContain('animation')
+  expect((await words())!.children[0]!.children.join('')).toBe('Read aloud')
   await ui.unmount()
 })
 
@@ -1302,33 +1323,133 @@ test('the terminal has no Svg: the 〰 glyph leads the teal words', async ($, on
   await ui.unmount()
 })
 
-test('a reply reaches SayIt before the turn’s hook returns, so a reload at turn end cannot lose it', async ($, on) => {
-  mock.clock(on)
+test('the turn’s hook waits for SayIt to take the reply, so a reload at turn end cannot lose it', async ($, on) => {
+  const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
-  await $.turn.complete(reply('Read me before the reload.'))
+  const held = s.holdSpeak()
+  let isDone = false
+  const replied = $.turn.complete(reply('Read me before the reload.')).then(() => (isDone = true))
+  await clock.settle()
+  expect(isDone).toBe(false)
+  held.open()
+  await replied
   expect(s.speaks().length).toBe(1)
 })
 
-test('when nothing plays the bar offers the last reply again, read even with auto-read off', async ($, on) => {
+test('▶ replays the newest reply, not the first', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await ui.press({ key: 'auto-read' }) // off
+  await $.turn.complete(reply('Alpha one.'))
+  await $.turn.complete(reply('Beta two.'))
+  await clock.settle()
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('Beta two.')
+  await ui.unmount()
+})
+
+test('a prompt while SayIt starts a replay stops it, auto-read off', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await ui.press({ key: 'auto-read' }) // off
+  await $.turn.complete(reply('Once more.'))
+  await clock.settle()
+  const held = s.holdSpeak()
+  const pressed = press(ui, 'play-pause')
+  await clock.settle()
+  await $.prompt.submit(prompt('composer'))
+  await clock.settle()
+  held.open()
+  await pressed
+  await clock.settle()
+  expect(s.jobs[0]?.state).toBe('canceled')
+  expect(await ui.find({ key: 'speed' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('two quick ▶ presses leave one replay speaking', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await ui.press({ key: 'auto-read' }) // off
+  await $.turn.complete(reply('Twice pressed.'))
+  await clock.settle()
+  const held = s.holdSpeak()
+  const first = press(ui, 'play-pause')
+  await clock.settle()
+  const second = press(ui, 'play-pause') // still idle: the first has not started
+  held.open()
+  await Promise.all([first, second])
+  await clock.settle()
+  expect(s.jobs.filter(j => j.state === 'playing' || j.state === 'queued').length).toBe(1)
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  await ui.unmount()
+})
+
+test('off, the chip’s words lose the teal', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  await ui.press({ key: 'auto-read' })
+  const words = (await ui.find({ key: 'auto-read' })) as unknown as { children: { props: Record<string, unknown> }[] }
+  expect(words.children[0]!.props.color).toBeUndefined()
+  expect(words.children[0]!.props.bold).toBe(false)
+  await ui.unmount()
+})
+
+test('a survey holds the band even while a reply plays, and the reply plays on', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  const survey = await $.ui.mount(band('desktop', true))
+  await clock.settle()
+  expect(await survey.find({ key: 'play-pause' })).toBeUndefined()
+  expect(await survey.find({ type: 'Svg' })).toBeUndefined()
+  expect(s.stops().length).toBe(0)
+  await survey.unmount()
+  await ui.unmount()
+})
+
+test('idle, the player stays dim; its ▶ reads the last reply again, even with auto-read off', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   await clock.settle()
-  expect(await ui.find({ key: 'replay' })).toBeUndefined() // no reply yet
+  // Nothing read yet: every control dim, and ▶ does nothing.
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY, dimColor: true })
+  expect(await props(ui, 'previous')).toMatchObject({ dimColor: true })
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().length).toBe(0)
 
   await ui.press({ key: 'auto-read' }) // off
   await $.turn.complete(reply('**Here it is.** And more after.'))
   await clock.settle()
   expect(s.speaks().length).toBe(0)
-  expect(await ui.find({ key: 'replay' })).toBeDefined()
-  expect(await ui.find({ text: ' Here it is.' } as never)).toBeDefined()
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY, dimColor: false })
 
-  await ui.press({ key: 'replay' })
+  await press(ui, 'play-pause')
   await clock.settle()
   expect(s.speaks().length).toBe(1)
-  expect(await ui.find({ key: 'replay' })).toBeUndefined() // the player takes its place
-  expect(await ui.find({ key: 'play-pause' })).toBeDefined()
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  expect(await props(ui, 'previous')).not.toMatchObject({ dimColor: true })
+  await ui.unmount()
+})
+
+test('a reload mid-reply follows the same job again, so the player stays', async ($, on) => {
+  const { clock, ui } = await playing($, on)
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  await $.session.start(start()) // what a reload of the mod raises
+  await clock.settle()
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  expect(await ui.find({ key: 'speed' })).toBeDefined()
   await ui.unmount()
 })

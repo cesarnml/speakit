@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
 
-import type { LastReply, Player } from '../types'
+import type { Following, LastReply, Player } from '../types'
 import {
   BACK_GRACE_S,
   SEGMENTS,
@@ -10,7 +10,6 @@ import {
   litSegments,
   nextRate,
   nextTime,
-  preview,
   previousTime,
   segmentTime,
   sentenceAt,
@@ -34,6 +33,7 @@ const KEEP_JOBS = 5
 const autoRead = atom({ plugin: 'make-it-known', key: 'autoRead' } as const, true)
 const hasSayIt = atom({ plugin: 'make-it-known', key: 'hasSayIt' } as const, true)
 const player = atom({ plugin: 'make-it-known', key: 'player' } as const, null as Player)
+const following = atom({ plugin: 'make-it-known', key: 'following' } as const, null as Following)
 const lastReply = atom({ plugin: 'make-it-known', key: 'lastReply' } as const, null as LastReply)
 
 // While this session's reply plays, the player ticks its clock locally every TICK_MS and asks SayIt
@@ -96,6 +96,7 @@ const session = {
   charOffset: 0,
   audioRate: 1, // the speed the watched job really plays at; the label may show a pending one
   generation: 0,
+  starts: 0, // bumped by each readAloud: the latest start wins
   rateClicks: 0,
   pendingRate: undefined as number | undefined,
 }
@@ -163,6 +164,8 @@ async function followPlayback(
   session.title = job.title
   session.playback = undefined
   session.audioRate = rate
+  const kept: Following = { id, title: job.title, rate, offset: session.offset, charOffset: session.charOffset }
+  await update($, following, () => kept)
   await update($, player, (cur): Player => ({
     state: isPaused ? 'paused' : 'playing',
     elapsed: session.offset,
@@ -217,6 +220,7 @@ async function endPlayer($: StateDollar): Promise<void> {
   session.pendingRate = undefined
   session.offset = 0
   session.charOffset = 0
+  await update($, following, () => null)
   await update($, player, () => null)
 }
 
@@ -230,14 +234,18 @@ async function stopReading($: Host & StoreHost & StateDollar): Promise<void> {
   await stopIfLive($, ids)
 }
 
-/** Sends a finished reply to SayIt, unless auto-read is off or a prompt overtakes it. */
-/** Sends `text` to SayIt and follows it. `force` reads it with auto-read off (a replay press). */
+/**
+ * Sends `text` to SayIt and follows it, unless auto-read is off, a prompt overtakes it, or a later
+ * start does (a reply landing on a replay press, a second press). `force` reads it with auto-read
+ * off: a replay press.
+ */
 async function readAloud(
   $: Host & StoreHost & ToastHost & FsHost & ClockHost & StateDollar,
   text: string,
   force = false,
 ): Promise<void> {
   const localAtStart = session.promptCount
+  const start = ++session.starts
   const [isOn, seqAtStart, rate] = await Promise.all([isAutoReadOn($), promptSeq($), chosenRate($)])
   await update($, autoRead, () => isOn)
   if ((!isOn && !force) || !(await read($, hasSayIt))) return
@@ -256,13 +264,16 @@ async function readAloud(
   }
   if (job === undefined) return // SayIt refused, e.g. nothing left after its own markdown cleanup
 
-  // Overtaken while SayIt started: by a prompt in any session, or by the switch going off.
+  // Remembered first, so a prompt or the switch from now on stops it (as respeakFrom does).
+  await rememberJob($, job.id)
+  // Overtaken while SayIt started: by a prompt in any session, the switch going off, or a later start.
   const [stillOn, seqNow] = await Promise.all([isAutoReadOn($), promptSeq($)])
-  if (session.promptCount !== localAtStart || seqNow !== seqAtStart || (!stillOn && !force)) {
+  const overtaken = () =>
+    session.promptCount !== localAtStart || seqNow !== seqAtStart || (!stillOn && !force) || session.starts !== start
+  if (overtaken()) {
     await stopIfLive($, [job.id])
     return
   }
-  await rememberJob($, job.id)
   session.generation++ // a new reply overtakes any follower or re-speak of the last one
   session.offset = 0
   session.charOffset = 0
@@ -409,19 +420,32 @@ export const register: Register = on => {
     const [isOn, found] = await Promise.all([isAutoReadOn($), $.fs.exists(SAYIT_CLI).catch(() => true)])
     await update($, autoRead, () => isOn)
     await update($, hasSayIt, () => found)
-    // A reload starts the module over with no follower, so a player left showing would never go.
+    // A reload starts the module over with no follower: take the player down, then follow again
+    // a job the last load was following, if SayIt still has it live.
+    const kept = await read($, following)
     await endPlayer($)
+    if (kept && found) {
+      const live = (await listJobs($))?.find(j => j.id === kept.id)
+      if (isLive(live)) {
+        session.offset = kept.offset
+        session.charOffset = kept.charOffset
+        void followPlayback($, kept, kept.rate, live?.state === 'paused').catch(() => undefined)
+      }
+    }
     return started
   })
 
   on('turn.complete', async ($, e, next) => {
     // The main loop's own answer only: no subagent reports, interruptions, refusals or errors.
     if (e.agentId === undefined && e.reason === 'answer' && e.answer.trim() !== '') {
-      // Awaited up to SayIt taking the job (the follower runs on, detached): a reload at the end of
-      // a turn that changed the mod retires this environment's `$` once its hooks return, and a
-      // detached start would never reach SayIt.
-      await readAloud($, e.answer).catch(() => undefined)
-      await update($, lastReply, () => e.answer) // after: readAloud notes the prompt count first
+      // The core goes on at once; the hook still waits for SayIt to take the job (the follower runs
+      // on, detached): a reload at the end of a turn that changed the mod retires this
+      // environment's `$` once its hooks return, and a detached start would never reach SayIt.
+      const reading = readAloud($, e.answer).catch(() => undefined) // notes the prompt count now
+      const result = await next(e)
+      await update($, lastReply, () => e.answer)
+      await reading
+      return result
     }
     return next(e)
   })
@@ -474,11 +498,13 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
       if (!turnOn) await stopReading($)
     }
 
-    // The 〰 wave is Make It Known's mark; the words say what it does. (The desktop draws no Svg in
-    // the prompt's footer or hint line, so the mark is text everywhere.)
+    // The 〰 wave is Make It Known's mark (an Svg off the terminal, the glyph on it); the words say
+    // what it does.
     const label = !found ? '〰 Get SayIt' : isOn ? '〰 Read aloud' : '〰 Read aloud off'
     const isPlaying = p?.state === 'playing'
-    const last = await read($, lastReply)
+    const last = (await read($, lastReply)) ?? ''
+    const canReplay = found && last !== ''
+    const idle = () => undefined
     const lit = p ? litSegments(p.elapsed, p.duration) : 0
     return (
       <Box flexDirection="row" alignItems="center">
@@ -491,20 +517,18 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           />
         )}
         {Svg && <Text> </Text>}
-        <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
-          <Text color={found && isOn ? TEAL : undefined} bold={found && isOn}>
-            {Svg ? label.replace('〰 ', '') : label}
-          </Text>
-        </Button>
-        <Text> </Text>
-        {!p && found && last && (
-          <Box key="replay-row" flexDirection="row" alignItems="center">
-            <Text>  </Text>
-            <Button key="replay" plain label={`${PLAY} Replay`} onPress={() => readAloud($, last, true)} />
-            <Text dimColor> {preview(last)}</Text>
-          </Box>
+        {/* While a reply plays the words step aside for the player, so the band stays about as wide as
+            the footer's own labels: the moving mark says what is going on. On the terminal the
+            glyph stays, as the switch. */}
+        {(!p || !Svg) && (
+          <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
+            <Text color={found && isOn ? TEAL : undefined} bold={found && isOn}>
+              {p ? '〰' : Svg ? label.replace('〰 ', '') : label}
+            </Text>
+          </Button>
         )}
-        {p && (
+        {(!p || !Svg) && <Text> </Text>}
+        {p ? (
           <Box key="player" flexDirection="row" alignItems="center">
             <Button key="previous" plain label={PREV} onPress={() => previousSentence($)} />
             <Text> </Text>
@@ -526,6 +550,22 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
               />
             ))}
             <Text dimColor> {formatTime(p.elapsed)}</Text>
+          </Box>
+        ) : (
+          // Idle, a dim ⏮ ▶ ⏭ stays: ▶ reads the last reply again (auto-read on or off); the
+          // rest of the player (restart, speed, bar, time) comes when something plays.
+          <Box key="player" flexDirection="row" alignItems="center">
+            <Button key="previous" plain dimColor label={PREV} onPress={idle} />
+            <Text> </Text>
+            <Button
+              key="play-pause"
+              plain
+              dimColor={!canReplay}
+              label={PLAY}
+              onPress={canReplay ? () => readAloud($, last, true) : idle}
+            />
+            <Text> </Text>
+            <Button key="next" plain dimColor label={NEXT} onPress={idle} />
           </Box>
         )}
       </Box>

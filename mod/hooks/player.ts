@@ -94,15 +94,3 @@ export function litSegments(elapsed: number, duration: number): number {
 export function segmentTime(i: number, duration: number): number {
   return (Math.max(0, Math.min(SEGMENTS - 1, i)) / SEGMENTS) * duration
 }
-
-/** A reply's opening words for the idle bar: markdown marks dropped, one line, at most `max`. */
-export function preview(text: string, max = 60): string {
-  const plain = text
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[*_`#>]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const first = plain.slice(0, sentenceStarts(plain)[1] ?? plain.length).trim()
-  return first.length <= max ? first : `${first.slice(0, max - 1).trimEnd()}…`
-}
