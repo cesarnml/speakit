@@ -4,7 +4,7 @@
 
 import type { Chunk, Playback } from './sayit'
 
-export const RATES = [1, 1.25, 1.5, 2, 0.75]
+export const RATES = [1, 1.5, 2]
 export const SEGMENTS = 10
 export const BACK_GRACE_S = 1.5 // "previous" within this long of a sentence's start goes to the one before
 

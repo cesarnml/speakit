@@ -520,7 +520,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
   })
 }
 
-test('turning auto-read off stops a reply another session is reading', async ($, on) => {
+test('turning auto-read off leaves a reply another session is reading alone', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)
   s.jobs.push({ id: 'other-session-job', state: 'playing' })
@@ -530,7 +530,7 @@ test('turning auto-read off stops a reply another session is reading', async ($,
   await ui.press({ key: 'auto-read' })
   await clock.settle()
 
-  expect(s.jobs[0]).toEqual({ id: 'other-session-job', state: 'canceled' })
+  expect(s.jobs[0]).toEqual({ id: 'other-session-job', state: 'playing' }) // ■ and ⏸ are for that
   await ui.unmount()
 })
 
@@ -717,7 +717,7 @@ test('a newer reply takes over the wave with one follower, not two', async ($, o
   await ui.unmount()
 })
 
-test('turning auto-read off mid-reply stops the speech and stills the wave together', async ($, on) => {
+test('turning auto-read off mid-reply only affects the next reply: this one plays on', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
@@ -727,8 +727,11 @@ test('turning auto-read off mid-reply stops the speech and stills the wave toget
   await ui.press({ key: 'auto-read' })
   await clock.settle()
 
-  expect(s.jobs[0]?.state).toBe('canceled')
-  expect(await wave(ui)).toEqual({ label: '〰 Make It Known (off)', isMoving: false })
+  expect(s.jobs[0]?.state).toBe('playing')
+  expect(await wave(ui)).toEqual({ label: '〰 Make It Known (off)', isMoving: true })
+  await $.turn.complete(reply('the next reply'))
+  await clock.settle()
+  expect(s.jobs).toHaveLength(1) // the next one waits for ▶
   await ui.unmount()
 })
 
@@ -1004,25 +1007,23 @@ test('a speed click shows at once, then re-speaks the rest from this sentence at
   s.audio.get('job-1')!.elapsed = 3 // in the second sentence
   await clock.advance(2_000)
   await press(ui, 'speed')
-  expect(await props(ui, 'speed')).toMatchObject({ label: '1.25×' })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
   expect(s.speaks().length).toBe(1) // not yet: more clicks may come
   await clock.advance(600)
 
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY.slice(20) })
-  expect(s.store.get('rate')).toBe(1.25)
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(20) })
+  expect(s.store.get('rate')).toBe(1.5)
   expect(s.jobs.find(j => j.id === 'job-1')?.state).toBe('canceled')
-  expect(await props(ui, 'speed')).toMatchObject({ label: '1.25×' })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
   // The bar keeps the reply's own time: the new job starts 2 s in.
   expect(await timeText(ui)).toBe('0:02')
   await clock.advance(2_000)
-  expect(await props(ui, 'speed')).toMatchObject({ label: '1.25×' })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
   await ui.unmount()
 })
 
 test('quick speed clicks re-speak once, at the last speed', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
-  await press(ui, 'speed')
-  await clock.advance(200)
   await press(ui, 'speed')
   await clock.advance(200)
   await press(ui, 'speed')
@@ -1038,7 +1039,7 @@ test('the chosen speed carries to the next reply', async ($, on) => {
   await clock.advance(600)
   await $.turn.complete(reply('Another reply.'))
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: 'Another reply.' })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: 'Another reply.' })
   await ui.unmount()
 })
 
@@ -1048,10 +1049,10 @@ test('restart after a speed change speaks the whole reply again at that speed', 
   await clock.advance(2_000)
   await press(ui, 'speed')
   await clock.advance(600)
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY.slice(40) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(40) })
   await scrub(ui, 0)
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   expect(await timeText(ui)).toBe('0:00')
   await ui.unmount()
 })
@@ -1090,7 +1091,7 @@ test('the old job’s follower cannot end the player while a re-speak starts', a
   expect(s.jobs[0]).toEqual({ id: 'job-2', state: 'playing' })
   expect(s.stops().length).toBe(0)
   expect(await ui.find({ key: 'player' })).toBeDefined()
-  expect(await props(ui, 'speed')).toMatchObject({ label: '1.25×' })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
   await ui.unmount()
 })
 
@@ -1106,11 +1107,11 @@ test('two re-speaks in flight: the newer one speaks and nothing is stopped', asy
   held.open()
   await clock.settle()
 
-  expect(speaksWith(s).slice(1).map(x => x.rate)).toEqual([1.25, 1.5])
+  expect(speaksWith(s).slice(1).map(x => x.rate)).toEqual([1.5, 2])
   expect(s.stops().length).toBe(0)
   expect(s.jobs[0]).toEqual({ id: 'job-3', state: 'playing' })
   await clock.advance(2_000)
-  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
   await ui.unmount()
 })
 
@@ -1150,7 +1151,7 @@ test('two speed changes in a row keep the reply’s own time', async ($, on) => 
   expect(await timeText(ui)).toBe('0:04')
   await press(ui, 'speed')
   await clock.advance(600)
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(40) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY.slice(40) })
   expect(await timeText(ui)).toBe('0:04')
   await ui.unmount()
 })
@@ -1163,7 +1164,7 @@ test('a bar click before a re-spoken part speaks from that sentence, not from th
   await clock.advance(600)
   await scrub(ui, 3) // 2.04 s: sentence 2
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY.slice(20) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(20) })
   await ui.unmount()
 })
 
@@ -1175,7 +1176,7 @@ test('↺10 at the start of a re-spoken part reaches into the reply before it', 
   await clock.advance(600)
   await press(ui, 'back')
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
 
@@ -1272,7 +1273,7 @@ test('two speed changes, then restart: the whole reply at the last speed', async
   await clock.advance(600)
   await scrub(ui, 0)
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY })
   await ui.unmount()
 })
 

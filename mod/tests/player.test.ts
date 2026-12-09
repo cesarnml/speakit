@@ -77,9 +77,9 @@ test('previous and next sentence', () => {
 })
 
 test('speeds, times and the bar', () => {
-  expect([1, 1.25, 1.5, 2, 0.75].map(nextRate)).toEqual([1.25, 1.5, 2, 0.75, 1])
+  expect([1, 1.5, 2].map(nextRate)).toEqual([1.5, 2, 1])
   expect(nextRate(1.1)).toBe(1)
-  expect([1, 1.25, 0.75, 2].map(formatRate)).toEqual(['1×', '1.25×', '0.75×', '2×'])
+  expect([1, 1.5, 2].map(formatRate)).toEqual(['1×', '1.5×', '2×'])
   expect([0, 9.9, 61, 3600].map(formatTime)).toEqual(['0:00', '0:09', '1:01', '60:00'])
   expect(litSegments(0, 0)).toBe(0)
   expect(litSegments(5, 10)).toBe(5)

@@ -97,7 +97,20 @@ const session = {
 type StoreHost = { store: { get: StoreGetCall; set: StoreSetCall; delete: StoreDeleteCall } }
 type ToastHost = { ui: { toast: (text: string) => unknown } }
 type FsHost = { fs: { exists: (path: string) => Promise<boolean> } }
-type ClockHost = { clock: { sleep: (ms: number) => Promise<void>; now: () => Promise<number> } }
+type ClockHost = {
+  clock: { now: () => Promise<number>; after: (ms: number, fn: () => void) => { cancel: () => void } }
+}
+
+/**
+ * Waits `ms` on a timer of its own. Not `$.clock.sleep`: a sleep is the calling hook's own time,
+ * paid from its budget, and a button press's budget is short, so a follower started by ▶ or a speed
+ * change died within seconds (the player dropped to 0:00 while SayIt spoke on).
+ */
+function wait($: ClockHost, ms: number): Promise<void> {
+  return new Promise(resolve => {
+    $.clock.after(ms, resolve)
+  })
+}
 
 async function isAutoReadOn($: StoreHost): Promise<boolean> {
   return (await $.store.get(AUTO_READ_KEY)) !== false
@@ -203,7 +216,7 @@ async function followPlayback(
     if (!isMine()) return
     if (isOurs(first)) await takeReport($, first, isPaused)
     for (let tick = 1; isMine(); tick++) {
-      await $.clock.sleep(TICK_MS)
+      await wait($, TICK_MS)
       if (!isMine()) break
       if (tick % CHECK_EVERY !== 0) {
         await update($, player, (cur): Player =>
@@ -391,7 +404,7 @@ async function chooseRate($: Host & StoreHost & ClockHost & StateDollar): Promis
   const click = ++session.rateClicks
   // Not awaited: the press returns at once, and the next click may come before this settles.
   void (async () => {
-    await $.clock.sleep(RATE_SETTLE_MS)
+    await wait($, RATE_SETTLE_MS)
     if (click === session.rateClicks && session.pendingRate === rate) await applyRate($, rate)
   })().catch(() => undefined)
 }
@@ -441,7 +454,7 @@ async function togglePause($: Host & StateDollar & ClockHost): Promise<void> {
 async function adoptFollowing($: Host & StateDollar & ClockHost, kept: Following): Promise<void> {
   const generation = session.generation
   for (let attempt = 0; attempt < ADOPT_TRIES; attempt++) {
-    if (attempt > 0) await $.clock.sleep(TICK_MS)
+    if (attempt > 0) await wait($, TICK_MS)
     if (session.generation !== generation) return // this load started following something itself
     const record = (attempt === 0 ? kept : null) ?? (await read($, following))
     if (!record) continue
@@ -632,7 +645,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
       const turnOn = !(await isAutoReadOn($))
       await $.store.set(AUTO_READ_KEY, turnOn)
       await update($, autoRead, () => turnOn)
-      if (!turnOn) await stopReading($)
+      // Only what comes next: a reply already playing plays on (⏸ and ■ are for that).
     }
 
     // The name says it's on: teal when replies are read aloud, grey and struck through when not,
