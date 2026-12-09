@@ -153,15 +153,18 @@ function cleanMarkdown(input: string): string {
   let text = input.replace(/\r\n?/g, '\n')
   text = text.replace(FENCE, (_m, _fence: string, lang: string, body: string) => codeBlock(lang ?? '', body ?? ''))
   // Links and pictures read their words; URLs, their site.
-  text = text.replace(/!\[([^\]]*)\]\([^)\s]*(?:\s+"[^"]*")?\)/g, '$1')
-  text = text.replace(/\[([^\]]+)\]\([^)\s]*(?:\s+"[^"]*")?\)/g, '$1')
+  // An address may hold one level of parentheses (Wikipedia's Foo_(bar)).
+  const target = String.raw`\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"]*")?\)`
+  text = text.replace(new RegExp(String.raw`!\[([^\]]*)\]` + target, 'g'), '$1')
+  text = text.replace(new RegExp(String.raw`\[([^\]]+)\]` + target, 'g'), '$1')
   text = text.replace(/<((?:https?|ftp):\/\/[^>\s]+)>/gi, (_m, url: string) => siteOf(url))
   text = text.replace(/\b(?:https?|ftp):\/\/[^\s<>()]+[^\s<>().,;:!?'"]/gi, url => siteOf(url))
-  // Inline code: its words, without the ticks.
-  text = text.replace(/(`+)([^`\n]+?)\1/g, (_m, _t: string, code: string) => code.trim())
-  // Html: a break is a space, other known tags go.
-  text = text.replace(/<br\s*\/?>/gi, ' ')
-  text = text.replace(new RegExp(`</?(?:${HTML_TAGS})(?:\\s[^>\\n]*)?/?>`, 'gi'), '')
+  // Inline code: its words, without the ticks, kept aside so no markdown or html rule touches it.
+  const codes: string[] = []
+  text = text.replace(/(`+)([^`\n]+?)\1/g, (_m, _t: string, code: string) => `\u0001${codes.push(code.trim()) - 1}\u0001`)
+  // Html, written in lowercase as Markdown has it (so Vec<S> stays): a break is a space, other known tags go.
+  text = text.replace(/<br\s*\/?>/g, ' ')
+  text = text.replace(new RegExp(`</?(?:${HTML_TAGS})(?:\\s[^>\\n]*)?/?>`, 'g'), '')
 
   const lines = text.split('\n').flatMap(line => {
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) return [] // a rule
@@ -187,14 +190,14 @@ function cleanMarkdown(input: string): string {
     if (isItem && out.trim() !== '' && !ENDS_SENTENCE.test(out)) out += '.'
     return [out]
   })
-  return lines.join('\n')
+  return lines.join('\n').replace(/\u0001(\d+)\u0001/g, (_m, i: string) => codes[Number(i)] ?? '')
 }
 
 function stripEmphasis(s: string): string {
   return s
     .replace(/(\*\*|__)(?=\S)([^\n]*?\S)\1/g, '$2')
     .replace(/~~(?=\S)([^\n]*?\S)~~/g, '$1')
-    .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, '$1$2')
+    .replace(/(^|[^\w*/.])\*(?=\S)([^*\n]*?\S)\*(?![\w*/.])/g, '$1$2') // not a glob's star: src/*.ts
     .replace(/(^|[^\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, '$1$2')
 }
 
@@ -203,7 +206,7 @@ export function toSpeech(text: string, lexicon: Lexicon): string {
   const spoken = applyLexicon(cleanMarkdown(text), lexicon)
   return spoken
     .replace(/[ \t]{2,}/g, ' ')
-    .replace(/[ \t]+([.,;:!?])/g, '$1')
+    .replace(/[ \t]+([.,;:!?])(?=\s|$)/g, '$1') // "Command ." from a symbol's padding; .gitignore keeps its space
     .replace(/^[ \t]+|[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()

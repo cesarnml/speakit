@@ -55,7 +55,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
   const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number; generated?: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
-  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true }
+  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>() }
 
   on('process.run', async (_, e) => {
     ran.push({ argv: e.argv, stdin: e.init?.stdin })
@@ -135,7 +135,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     }
     return out(64, '', 'unknown')
   })
-  on('fs.exists', (_, e) => ({ value: (e.path === SAYIT_CLI && mode.hasCli) || (e.path.endsWith(HELPER) && mode.hasKeys) }))
+  on('fs.exists', (_, e) => ({ value: (e.path === SAYIT_CLI && mode.hasCli) || (e.path.endsWith(HELPER) && mode.hasKeys) || mode.files.has(e.path) }))
   on('store.get', async (_, e) => {
     if (storeGate) await storeGate
     const value = store.get(e.key)
@@ -1604,6 +1604,26 @@ test('opened after a restart, ▶ reads the last answer from the transcript, and
   await ui.unmount()
 })
 
+test('on open, a session that ended mid-turn offers the last finished answer, not words before a tool call', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  on('session.messages', () => ({
+    value: [
+      said('user', 'first'),
+      said('assistant', 'The finished answer.'),
+      said('user', 'second'),
+      said('assistant', 'Let me look.', [{ id: 't', name: 'Read' }]),
+    ],
+  }))
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('The finished answer.')
+  await ui.unmount()
+})
+
 test('on open, a transcript with no answer, or one that cannot be read, leaves ▶ dim', async ($, on) => {
   const clock = mock.clock(on)
   fake(on)
@@ -2834,17 +2854,20 @@ test('the key hint keeps its keycap in one place for Play and Pause', () => {
 /** The disk beneath: the mod's bundled dictionary and the person's own, by path. */
 function disk(on: TestOn, files: Record<string, string> = {}) {
   const written = new Map<string, string>()
+  const state = { written, failWrites: false, unreadable: new Set<string>() }
   on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/Users/me' : undefined }))
   on('fs.read', (_, e) => {
+    if (state.unreadable.has(e.path)) throw new Error('EACCES')
     const text = written.get(e.path) ?? Object.entries(files).find(([p]) => e.path.endsWith(p))?.[1]
     if (text === undefined) throw new Error('ENOENT')
     return { value: text }
   })
   on('fs.write', (_, e) => {
+    if (state.failWrites) throw new Error('EACCES')
     written.set(e.path, e.text)
     return { value: undefined }
   })
-  return { written }
+  return state
 }
 const MINE = '/Users/me/.config/speakit/dictionary.json'
 
@@ -2887,6 +2910,29 @@ test('/speakit say adds to your own dictionary, which the next reply uses; forge
   await $.command.run({ command: 'speakit', args: 'forget lives next to' } as never)
   expect(JSON.parse(d.written.get(MINE)!)).toEqual({ kept: 'still here' })
   expect((await $.command.run({ command: 'speakit', args: '' } as never)).text).toContain('kept → still here')
+})
+
+test('forget leaves names every object has alone, and a failed write is said, not thrown', async ($, on) => {
+  fake(on)
+  const d = disk(on, { [MINE]: JSON.stringify({ kept: 'x' }) })
+  await $.session.start(start())
+  const forgot = await $.command.run({ command: 'speakit', args: 'forget toString' } as never)
+  expect(forgot.text).toContain('not in your dictionary')
+  expect(d.written.size).toBe(0)
+  d.failWrites = true
+  const said = await $.command.run({ command: 'speakit', args: 'say nginx engine x' } as never)
+  expect(said.text).toContain('could not')
+})
+
+test('a dictionary file of yours that cannot be read is never overwritten', async ($, on) => {
+  const s = fake(on)
+  const d = disk(on)
+  s.mode.files.add(MINE) // it is there, but cannot be read
+  d.unreadable.add(MINE)
+  await $.session.start(start())
+  const said = await $.command.run({ command: 'speakit', args: 'say nginx engine x' } as never)
+  expect(said.text).toContain('could not read')
+  expect(d.written.size).toBe(0)
 })
 
 test('a broken dictionary file of yours is never overwritten', async ($, on) => {

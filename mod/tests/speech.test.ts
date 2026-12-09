@@ -99,3 +99,27 @@ test('/speakit say takes a word then its sound, or a phrase before =', () => {
   expect(parseCommandArgs('say nginx')).toEqual({ kind: 'help' })
   expect(parseCommandArgs('dance')).toEqual({ kind: 'help' })
 })
+
+// ── Review round fixes ───────────────────────────────────────────────────────────────────
+
+test('a leading dot keeps the space before it: .gitignore, ./bar', () => {
+  expect(toSpeech('Add it to .gitignore and .env, then edit ./bar and ../baz.', none)).toBe(
+    'Add it to .gitignore and .env, then edit ./bar and ../baz.',
+  )
+})
+
+test('tags inside inline code, and generics, keep their words', () => {
+  expect(toSpeech('Wrap it in a `<div>` or `<span>`; use Vec<S> or Option<I>.', none)).toBe(
+    'Wrap it in a <div> or <span>; use Vec<S> or Option<I>.',
+  )
+})
+
+test('a glob keeps its star', () => {
+  expect(toSpeech('Match src/*.ts and lib/*.ts, but *this* is emphasis.', none)).toBe(
+    'Match src/*.ts and lib/*.ts, but this is emphasis.',
+  )
+})
+
+test('a link whose address has parentheses reads its words alone', () => {
+  expect(toSpeech('See [Foo](https://en.wikipedia.org/wiki/Foo_(bar)) now.', none)).toBe('See Foo now.')
+})

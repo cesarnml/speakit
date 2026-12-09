@@ -12,7 +12,11 @@ export const SHARE_AT = 'https://github.com/cesarnml/speakit/issues'
 export type DictionaryHost = {
   plugin: { root: string }
   env: { get: (name: string) => Promise<string | undefined> }
-  fs: { read: (path: string) => Promise<unknown>; write: (path: string, text: string) => Promise<unknown> }
+  fs: {
+    read: (path: string) => Promise<unknown>
+    write: (path: string, text: string) => Promise<unknown>
+    exists: (path: string) => Promise<boolean>
+  }
 }
 
 async function readText($: DictionaryHost, path: string): Promise<string | undefined> {
@@ -58,6 +62,10 @@ export async function myEntries($: DictionaryHost): Promise<{ path: string; entr
   const path = await myDictionaryPath($)
   if (!path) return { error: 'SpeakIt could not find your home folder.' }
   const text = await readText($, path)
+  if (text === undefined && (await $.fs.exists(path).catch(() => true))) {
+    // There but unreadable: writing now would replace it with one entry.
+    return { error: `SpeakIt could not read ${tilde(path)}; check its permissions first.` }
+  }
   if (text === undefined || text.trim() === '') return { path, entries: {} }
   const entries = parse(text)
   // A file the person broke by hand is never overwritten: they would lose their entries.
@@ -89,7 +97,7 @@ export async function removeEntry($: DictionaryHost, term: string): Promise<stri
   const t = term.trim()
   const mine = await myEntries($)
   if ('error' in mine) return mine.error
-  if (!(t in mine.entries)) return `"${t}" is not in your dictionary (${tilde(mine.path)}).`
+  if (!Object.prototype.hasOwnProperty.call(mine.entries, t)) return `"${t}" is not in your dictionary (${tilde(mine.path)}).`
   const { [t]: _gone, ...rest } = mine.entries
   await save($, mine.path, rest)
   return `Removed "${t}" from your dictionary.`

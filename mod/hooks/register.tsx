@@ -467,7 +467,7 @@ async function spokenForm($: unknown, text: string): Promise<string> {
 const NO_FILES: DictionaryHost = {
   plugin: { root: '' },
   env: { get: async () => undefined },
-  fs: { read: async () => undefined, write: async () => undefined },
+  fs: { read: async () => undefined, write: async () => undefined, exists: async () => false },
 }
 
 async function readAloud(
@@ -963,7 +963,10 @@ async function lastAnswerOnRecord($: { session: { messages: (args: { last: numbe
   if (!Array.isArray(got)) return undefined
   const rows = got as { role: string; text: string; toolUses: unknown[] }[]
   let end = rows.length - 1
-  while (end >= 0 && !(rows[end]!.role === 'assistant' && rows[end]!.text.trim() !== '')) end -= 1
+  // The answer is text with no tool call after it: words before a call are mid-turn (a session
+  // that ended mid-turn offers the last finished answer instead).
+  const isAnswer = (r: (typeof rows)[number]) => r.role === 'assistant' && r.text.trim() !== '' && r.toolUses.length === 0
+  while (end >= 0 && !isAnswer(rows[end]!)) end -= 1
   if (end < 0) return undefined
   const parts: string[] = []
   for (let i = end; i >= 0; i -= 1) {
@@ -1047,7 +1050,7 @@ export const register: Register = on => {
     if (asked.kind === 'forget') return { text: await removeEntry($ as unknown as DictionaryHost, asked.term) }
     if (asked.kind === 'list') return { text: await listEntries($ as unknown as DictionaryHost) }
     return { text: HELP }
-  })
+  }).catch(() => ({ text: 'SpeakIt could not change your dictionary.' }))
 
   on('tool.run', { tool: PRONOUNCE_TOOL } as { tool: never }, async ($, e) => {
     const input = e as unknown as { term?: unknown; sounds_like?: unknown }
