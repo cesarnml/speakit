@@ -50,22 +50,28 @@ const PLAY = '\u25B6\uFE0E'
 const TEAL = '#13A08F'
 
 /**
- * The mark: the 〰 wave inside a speech bubble (brand/logo.svg). While a reply plays the wave
+ * The mark: a white 〰 wave in a teal speech bubble; off, a grey bubble gone flat. While a reply plays the wave
  * scrolls through the bubble, one period every 1.2 s, drawn by the surface's own CSS: no ticks
  * of ours. Still, it is the logo as is.
  */
-export function markSvg(isMoving: boolean, color = TEAL): string {
+export function markSvg(isMoving: boolean, isOn = true): string {
+  const bubble = 'M12 9h40a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H29l-11 9v-9h-6a8 8 0 0 1-8-8V17a8 8 0 0 1 8-8z'
+  if (!isOn) {
+    // Off: a grey bubble whose wave has gone flat, cut out of it so any background shows through.
+    return (
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><mask id="flat">' +
+      '<rect width="64" height="64" fill="#fff"/><path d="M17 28h30" stroke="#000" stroke-width="5" stroke-linecap="round"/>' +
+      `</mask></defs><path d="${bubble}" fill="${DIM_MARK}" mask="url(#flat)"/></svg>`
+    )
+  }
   const wave = isMoving
-    ? `<g clip-path="url(#in)"><path class="w" d="M-2 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/></g>`
-    : `<path d="M15 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`
+    ? `<g clip-path="url(#in)"><path class="w" d="M-2 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g>`
+    : `<path d="M15 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>`
   const motion = isMoving
     ? '<style>.w{animation:s 1.2s linear infinite}@keyframes s{from{transform:translateX(0)}to{transform:translateX(-17px)}}@media (prefers-reduced-motion:reduce){.w{animation:none}}</style><defs><clipPath id="in"><rect x="12" y="18" width="40" height="20"/></clipPath></defs>'
     : ''
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${motion}` +
-    `<path d="M12 9h40a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H29l-11 9v-9h-6a8 8 0 0 1-8-8V17a8 8 0 0 1 8-8z" fill="none" stroke="${color}" stroke-width="5" stroke-linejoin="round"/>` +
-    `${wave}</svg>`
-  )
+  // On: a teal bubble with a white wave.
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${motion}<path d="${bubble}" fill="${TEAL}"/>${wave}</svg>`
 }
 
 // Per-process memory; a hot reload starts it over. The store's PROMPTS_KEY covers other
@@ -548,8 +554,7 @@ export const register: Register = on => {
 // glyphs as the Button's text.
 const INK = '#A8AEB5' // the icons: a neutral that reads on light and dark; teal is kept for meaning
 const FADED = '#8A8F9866' // a disabled icon
-const OUTLINE = '#8A8F9888' // the name's outline while off: press to turn it back on
-const CLEAR = '#00000000'
+const DIM_MARK = '#8A8F98' // the mark while off
 const STOP = '\u25A0\uFE0E'
 const SCRUB_PX = 128 // the drawn bar, about SCRUB_COLUMNS cells wide
 const ICON_PX = 20
@@ -604,12 +609,13 @@ type IconButtonProps = {
   el: ChipElements & { Svg?: unknown }
   id: string
   label: string
+  alt?: string // what the drawing shows, when it says more than the label
   svg: string
   glyph: string
   dim?: boolean
   onPress: () => unknown
 }
-function IconButton({ el, id, label, svg, glyph, dim, onPress }: IconButtonProps) {
+function IconButton({ el, id, label, alt, svg, glyph, dim, onPress }: IconButtonProps) {
   const { Box, Button, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!Svg) {
     return (
@@ -620,7 +626,7 @@ function IconButton({ el, id, label, svg, glyph, dim, onPress }: IconButtonProps
   }
   return (
     <Box key={`${id}-icon`} width={ICON_COLUMNS} height={1} alignItems="center" justifyContent="center">
-      <Svg source={svg} alt={label} width={ICON_PX} height={ICON_PX} />
+      <Svg source={svg} alt={alt ?? label} width={ICON_PX} height={ICON_PX} />
       <Box position="absolute">
         <Button key={id} plain dimColor={dim} label={label} onPress={onPress}>
           <Text>{' '.repeat(ICON_COLUMNS)}</Text>
@@ -670,32 +676,23 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const rest = !p // idle: the same slots, disabled
     const icon = (enabled: boolean) => (enabled ? INK : FADED)
     return (
-      <Box flexDirection="row" alignItems="center">
+      <Box flexDirection="row" alignItems="center" columnGap="xs">
+        {/* The mark and the name are one switch: either press flips auto-read. Off, the bubble goes
+            grey and flat and the name grey; nothing changes width, so the controls never move. */}
         {Svg && (
-          <Svg
-            source={markSvg(isPlaying)}
+          <IconButton
+            el={el}
+            id="mark"
+            label={label}
             alt={isPlaying ? 'MakeItKnown, reading aloud' : 'MakeItKnown'}
-            width={18}
-            height={18}
+            svg={markSvg(isPlaying, !found || isOn)}
+            glyph=""
+            onPress={toggle}
           />
         )}
-        {Svg && <Text> </Text>}
-        {/* Off, the name goes grey and, off the terminal, gets an outline hugging the button itself
-            (no padding of its own), where its hover background ends: a button to press to bring
-            it back. The outline is always there (clear while on), and the name is never bold (bold is
-            wider), so on and off take the same room and the controls after it never move. */}
-        <Box
-          key="name"
-          borderStyle={Svg ? 'round' : undefined}
-          borderColor={Svg ? (found && !isOn ? OUTLINE : CLEAR) : undefined}
-        >
-          <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
-            <Text color={found && isOn ? TEAL : undefined}>
-              {Svg ? words : `〰 ${words}`}
-            </Text>
-          </Button>
-        </Box>
-        <Text>{'   '}</Text>
+        <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
+          <Text color={found && isOn ? TEAL : undefined}>{Svg ? words : `〰 ${words}`}</Text>
+        </Button>
         {/* A mini podcast player, its slots fixed: back 10, play or pause, stop, ahead 10, the bar
             (click to seek), elapsed of total, speed. Idle, every slot stays, disabled but ▶,
             which reads the last reply again. */}

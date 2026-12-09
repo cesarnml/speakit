@@ -513,9 +513,15 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'auto-read' })
     expect(s.store.get('autoRead')).toBe(true)
     expect(await chip()).toMatchObject({ label: '〰 MakeItKnown', dimColor: false })
-    // The band row: the mark (desktop), the chip, and the player, idle until a reply plays.
-    const row = (await ui.find({ type: 'Box' }))?.children as { type: string }[]
-    expect(row.map(c => c.type)).toEqual(surface === 'desktop' ? ['Svg', 'Text', 'Box', 'Text', 'Box'] : ['Box', 'Text', 'Box']) // desktop: mark, gap, the name's slot, gap, player
+    // The band row: the mark (desktop), the name, and the player; no spacers, one even gap.
+    const row = (await ui.find({ type: 'Box' }))?.children as { type: string; key?: string }[]
+    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['mark-icon', 'auto-read', 'player'] : ['auto-read', 'player'])
+    if (surface === 'desktop') {
+      await ui.press({ key: 'mark' }) // the bubble is the same switch
+      expect(s.store.get('autoRead')).toBe(false)
+      await ui.press({ key: 'mark' })
+      expect(s.store.get('autoRead')).toBe(true)
+    }
     await ui.unmount()
   })
 }
@@ -1513,7 +1519,7 @@ test('■ stops the reading at once and the player goes idle, keeping the reply�
   await ui.unmount()
 })
 
-test('off, the name goes grey inside an outline that is there, clear, while on', async ($, on) => {
+test('off, the bubble goes grey and flat and the name grey; on, a teal bubble with a white wave', async ($, on) => {
   const clock = mock.clock(on)
   fake(on)
   await $.session.start(start())
@@ -1524,32 +1530,18 @@ test('off, the name goes grey inside an outline that is there, clear, while on',
     const c = ((await ui.find({ key: 'auto-read' })) as unknown as { children: (T | string)[] }).children[0]!
     return typeof c === 'string' ? { props: {}, children: [c] } : { ...c, props: c.props ?? {} } // a Text with no style has no props
   }
-  const slot = async () => (await ui.find({ key: 'name' }))?.props
+  const mark = async () => ((await ui.find({ type: 'Svg' })) as unknown as { props: { source: string } }).props.source
   expect((await words()).props).toMatchObject({ color: '#13A08F' })
   expect((await words()).props.bold).toBeUndefined() // bold is wider: the controls would move
-  const onSlot = await slot()
-  expect(onSlot).toMatchObject({ borderStyle: 'round', borderColor: '#00000000' })
+  expect(await mark()).toContain('fill="#13A08F"')
+  expect(await mark()).toContain('stroke="#fff"')
   await ui.press({ key: 'auto-read' })
-  expect((await words()).props.bold).toBeUndefined()
   expect((await words()).props.color).toBeUndefined()
-  expect({ ...(await slot()), borderColor: undefined }).toEqual({ ...onSlot, borderColor: undefined }) // only the colour changes
-  expect((await words()).props.strikethrough).toBeUndefined()
   expect((await ui.find({ key: 'auto-read' }))?.props.dimColor).toBe(true)
-  expect(await slot()).toMatchObject({ borderStyle: 'round', borderColor: '#8A8F9888' })
-  expect((await slot())?.paddingX).toBeUndefined() // tight to the button: nothing of its own
+  expect(await mark()).toContain('fill="#8A8F98"')
+  expect(await mark()).toContain('M17 28h30') // the wave gone flat
   expect((await words()).children.join('')).toBe('MakeItKnown')
-  await ui.unmount()
-})
-
-test('the terminal shows off as grey, with no border to cost it rows', async ($, on) => {
-  const clock = mock.clock(on)
-  fake(on)
-  await $.session.start(start('terminal'))
-  const ui = await $.ui.mount(HINT('terminal'))
-  await clock.settle()
-  await ui.press({ key: 'auto-read' })
-  expect((await ui.find({ key: 'auto-read' }))?.props.dimColor).toBe(true)
-  expect((await ui.find({ key: 'name' }))?.props.borderStyle).toBeUndefined()
+  expect(await ui.find({ key: 'name' })).toBeUndefined() // no outline box: nothing to fatten the band
   await ui.unmount()
 })
 
