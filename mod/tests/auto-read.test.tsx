@@ -2362,3 +2362,40 @@ test('after a reload, the job adopted first cannot end the player of the re-spea
   expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
   await ui.unmount()
 })
+
+test('a re-speak dropped for a reply SayIt then refuses: the job SayIt took is still followed', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const first = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600) // 1.5× in flight
+  await press(ui, 'speed')
+  await clock.advance(600) // 2× waits its turn
+  const replied = $.turn.complete(reply('Another one.')) // drops the 2×, then SayIt refuses it
+  await clock.settle()
+  s.mode.speak = 'refuse'
+  first.open()
+  await replied
+  await clock.settle()
+  expect(s.jobs.find(j => j.state === 'playing')?.id).toBe('job-2')
+  expect((await props(ui, 'stop'))?.dimColor).not.toBe(true)
+  s.jobs[0]!.state = 'completed'
+  await clock.advance(3_000)
+  expect((await props(ui, 'stop'))?.dimColor).toBe(true) // followed, so its end is seen
+  await ui.unmount()
+})
+
+test('a bar click while a re-speak checks for prompts lands where it was clicked', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  const store = s.holdStore()
+  await clock.advance(600) // the settle starts the re-speak, which waits on the store
+  await scrub(ui, 0)
+  store.open()
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
+  await ui.unmount()
+})

@@ -112,6 +112,7 @@ const session = {
   // goes on with this one, not the job that played when it was asked for.
   taken: undefined as (NonNullable<Following> & { seq: number }) | undefined,
   takenSeq: 0,
+  followed: -1, // the generation the newest follower started at: unequal to `generation`, none follows
 }
 
 type StoreHost = { store: { get: StoreGetCall; set: StoreSetCall; delete: StoreDeleteCall } }
@@ -299,6 +300,7 @@ async function followPlayback(
   const generation = session.generation
   const id = job.id
   const isMine = () => session.watching === id && session.generation === generation
+  session.followed = generation
   session.watching = id
   session.title = job.title
   session.playback = undefined
@@ -351,6 +353,36 @@ async function followPlayback(
   } finally {
     if (isMine() && !(await followRecorded($, id))) await endPlayer($)
   }
+}
+
+/**
+ * After a start that ended speaking nothing (refused, failed, overtaken): if it had overtaken the
+ * reading's follower meanwhile (a re-speak it dropped from the line had), and the player still
+ * shows, follows the job SayIt last took, else the one watched, while SayIt has it live.
+ */
+async function followIfOrphaned($: Host & StateDollar & ClockHost): Promise<void> {
+  const generation = session.generation
+  if (session.followed === generation || !(await read($, player))) return
+  const jobs = await listJobs($)
+  if (session.generation !== generation || session.followed === generation) return
+  const t = session.taken
+  const watched = session.watching
+  const pick: NonNullable<Following> | undefined =
+    t && isLive(jobs?.find(j => j.id === t.id))
+      ? t
+      : watched && isLive(jobs?.find(j => j.id === watched))
+        ? { id: watched, title: session.title, rate: session.audioRate, offset: session.offset, charOffset: session.charOffset }
+        : undefined
+  if (!pick) {
+    await endPlayer($)
+    return
+  }
+  session.generation++
+  session.offset = pick.offset
+  session.charOffset = pick.charOffset
+  session.reply = pick.reply ?? session.reply
+  const isPaused = jobs?.find(j => j.id === pick.id)?.state === 'paused'
+  void followPlayback($, pick, pick.rate, isPaused).catch(() => undefined)
 }
 
 /**
@@ -440,9 +472,14 @@ async function readAloud(
       await update($, hasSayIt, () => false)
       $.ui.toast(GET_SAYIT)
     }
+    await followIfOrphaned($) // a re-speak this start dropped from the line left a reading unfollowed
     return
   }
-  if (job === undefined) return // SayIt refused, e.g. nothing left after its own markdown cleanup
+  if (job === undefined) {
+    // SayIt refused, e.g. nothing left after its own markdown cleanup.
+    await followIfOrphaned($)
+    return
+  }
 
   // Remembered first, so a prompt or the switch from now on stops it (as respeakFrom does).
   await rememberJob($, job.id)
@@ -491,22 +528,36 @@ function wordIn(t: number): { char: number; time: number } | undefined {
  * goes on, followed again).
  */
 async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: number, rate: number): Promise<boolean> {
+  // Seeks are held from the first step on (seekTo): one made while this looks things up becomes
+  // where it speaks from, and one made later waits until SayIt has answered.
+  const holding = session.generation
+  session.respeaking = holding
+  const letGo = () => {
+    if (session.respeaking === holding && session.generation === holding) session.respeaking = undefined
+  }
+  const cur = await read($, player)
+  const seqAtStart = await promptSeq($)
+  if (session.generation !== holding) return true // ■, a reply or another re-speak came first: it decides
+  if (session.seekAfter !== undefined) {
+    t = session.seekAfter
+    session.seekAfter = undefined
+  }
   const reply = session.reply
   const at = wordIn(t)
-  const cur = await read($, player)
-  if (!reply || !at || !cur) return false
-  const text = reply.text.slice(at.char)
-  if (text.trim() === '') return false
+  const text = reply && at ? reply.text.slice(at.char) : ''
+  if (!reply || !at || !cur || text.trim() === '') {
+    letGo()
+    return false
+  }
   let was: { id?: string; title?: string; rate: number; offset: number; charOffset: number } = { id: session.watching, title: session.title, rate: session.audioRate, offset: session.offset, charOffset: session.charOffset }
   const takenAtStart = session.takenSeq
   const generation = ++session.generation // overtakes the follower of the job playing now
-  const stopsAtStart = session.stops
-  const localAtStart = session.promptCount
-  const seqAtStart = await promptSeq($)
-  const startsAtStart = session.starts
   // Until this re-speak's reading is followed, a seek waits for it (seekTo): where it lands
   // depends on which job SayIt took.
   session.respeaking = generation
+  const stopsAtStart = session.stops
+  const localAtStart = session.promptCount
+  const startsAtStart = session.starts
   /** The seek held meanwhile, if this re-speak still leads; seeks from now on go straight through. */
   const takeSought = (): number | undefined => {
     if (generation !== session.generation) return undefined
@@ -550,7 +601,10 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
         session.offset = was.offset
         session.charOffset = was.charOffset
         // Sought before the part that job holds: that part is re-spoken after all.
-        if (sought !== undefined && sought < was.offset - 0.05) return await respeakFrom($, sought, was.rate)
+        if (sought !== undefined && sought < was.offset - 0.05) {
+          session.respeaking = session.generation // seeks wait on through the retry's first steps
+          return await respeakFrom($, sought, was.rate)
+        }
         session.generation++
         // Where the clock had counted to on the job that goes on, or where it was sought to; its
         // next report corrects any drift.
@@ -589,6 +643,7 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
       // Sought while SayIt answered: speak from there instead, in place of the job just started.
       // It is the job playing now, so a refusal goes on with it.
       const before = session.generation
+      session.respeaking = before // seeks wait on through the retry's first steps
       if (await respeakFrom($, sought, rate)) return true
       if (session.generation !== before) return false // refused: the job just started is followed
       // Nothing to speak from there: follow the job just started after all.
@@ -596,7 +651,11 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
     void followPlayback($, job, rate, isPaused).catch(() => undefined)
     return true
   } finally {
-    if (session.respeaking === generation) session.respeaking = undefined
+    if (session.respeaking === generation) {
+      // Held for this re-speak, which ended without following anything: let it go with it.
+      session.respeaking = undefined
+      session.seekAfter = undefined
+    }
     if (generation === session.generation) session.pendingRate = undefined
   }
 }
