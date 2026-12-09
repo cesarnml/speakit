@@ -351,7 +351,8 @@ async function followPlayback(
       }
     }
   } finally {
-    if (isMine() && !(await followRecorded($, id))) await endPlayer($)
+    // Checked again after the handover's look: a newer reply may have taken over meanwhile.
+    if (isMine() && !(await followRecorded($, id)) && isMine()) await endPlayer($)
   }
 }
 
@@ -531,6 +532,7 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
   // Seeks are held from the first step on (seekTo): one made while this looks things up becomes
   // where it speaks from, and one made later waits until SayIt has answered.
   const holding = session.generation
+  const startsAtStart = session.starts // before any await: a reply started from here on wins
   session.respeaking = holding
   const letGo = () => {
     if (session.respeaking === holding && session.generation === holding) session.respeaking = undefined
@@ -557,7 +559,6 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
   session.respeaking = generation
   const stopsAtStart = session.stops
   const localAtStart = session.promptCount
-  const startsAtStart = session.starts
   /** The seek held meanwhile, if this re-speak still leads; seeks from now on go straight through. */
   const takeSought = (): number | undefined => {
     if (generation !== session.generation) return undefined

@@ -2399,3 +2399,23 @@ test('a bar click while a re-speak checks for prompts lands where it was clicked
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
+
+test('a speed change that waits on the store cannot take over from a newer reply', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(400)
+  const store = s.holdStore()
+  await clock.advance(200) // the settle starts the re-speak, which waits on the store
+  const replied = $.turn.complete(reply('A newer reply.'))
+  await clock.settle()
+  store.open()
+  await replied
+  await clock.settle()
+  const live = s.jobs.filter(j => j.state === 'playing' || j.state === 'paused')
+  expect(live).toHaveLength(1)
+  expect(s.audio.get(live[0]!.id)?.text).toBe('A newer reply.') // the newer reply wins
+  expect(s.speaks().at(-1)?.stdin).toBe('A newer reply.')
+  await ui.unmount()
+})
