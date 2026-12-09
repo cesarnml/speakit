@@ -1,0 +1,5 @@
+{
+  "name": "make-it-known",
+  "owner": { "name": "CesarNML" },
+  "plugins": [{ "name": "make-it-known", "source": "./mod" }]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "make-it-known",
+  "version": "0.0.1",
+  "description": "Claude Code reads its replies aloud, with developer terms pronounced right. Speech by SayIt.",
+  "license": "MIT"
+}
