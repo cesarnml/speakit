@@ -24,7 +24,10 @@ function surface() {
 type Node = { children: unknown[] }
 const shown = (node: unknown) => ((node as Node).children.flat(9) as unknown[]).join('')
 const draw = (props: ClockProps, s: ReturnType<typeof surface>) => shown(Clock(props, s as never))
-const tick = (s: ReturnType<typeof surface>) => s.timers.forEach(f => f())
+// A second of the frame clock: the clock's timer fires every quarter second.
+const tick = (s: ReturnType<typeof surface>) => {
+  for (let i = 0; i < 4; i++) s.timers.forEach(f => f())
+}
 
 test('the clock counts on from its anchor each second, at the playing speed, up to the end', () => {
   const s = surface()
@@ -84,4 +87,31 @@ test('a new elapsed with the same seq keeps the old count: every new position ne
   // The plugin never does this (the band takes the clock's props from the anchor alone); this is why.
   expect(draw({ elapsed: 30, duration: 60, rate: 1, isPlaying: true, seq: 1 }, s)).toBe('0:33 / 1:00')
   expect(draw({ elapsed: 30, duration: 60, rate: 1, isPlaying: true, seq: 2 }, s)).toBe('0:30 / 1:00')
+})
+
+// A quarter second of the frame clock.
+const quarter = (s: ReturnType<typeof surface>) => s.timers.forEach(f => f())
+
+test('playing, the clock asks for a redraw once a second, not each quarter', async () => {
+  const s = surface()
+  const props: ClockProps = { elapsed: 0, duration: 60, rate: 1, isPlaying: true, seq: 1 }
+  draw(props, s)
+  const sets = s.sets
+  tick(s)
+  expect(s.sets).toBe(sets + 1)
+  expect(draw(props, s)).toBe('0:01 / 1:00')
+})
+
+test('an anchor set late in a second is at most a quarter second behind, never a second ahead', async () => {
+  const s = surface()
+  draw({ elapsed: 0, duration: 60, rate: 2, isPlaying: true, seq: 1 }, s)
+  quarter(s)
+  quarter(s)
+  quarter(s)
+  const next: ClockProps = { elapsed: 10, duration: 60, rate: 2, isPlaying: true, seq: 2 }
+  expect(draw(next, s)).toBe('0:10 / 1:00')
+  quarter(s) // the old second's last quarter: half a second at 2×
+  expect(draw(next, s)).toBe('0:10 / 1:00')
+  quarter(s)
+  expect(draw(next, s)).toBe('0:11 / 1:00')
 })

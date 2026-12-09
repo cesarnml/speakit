@@ -1855,3 +1855,69 @@ test('a pause pressed while a re-speak starts holds for the new reading', async 
   expect(((await props(ui, 'clock')) as { props: { isPlaying: boolean } }).props.isPlaying).toBe(false)
   await ui.unmount()
 })
+
+// ── A band drawn anew mid-reply ───────────────────────────────────────────────────────────
+
+test('a band dropped and drawn again mid-reply shows the real time', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  await play(clock, s, ui, 'job-1', 10)
+  expect(await shown(ui)).toBe('0:10 / 0:28')
+  await ui.unmount()
+  const again = await $.ui.mount(HINT('desktop'))
+  expect(await shown(again)).toBe('0:10 / 0:28')
+  await play(clock, s, again, 'job-1', 4)
+  expect(await shown(again)).toBe('0:14 / 0:28')
+  await again.unmount()
+})
+
+test('a band held by a survey, then given back, shows the real time and bar', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  await play(clock, s, ui, 'job-1', 4)
+  await ui.redraw(band('desktop', true).props)
+  await play(clock, s, ui, 'job-1', 8)
+  await ui.redraw(band('desktop', false).props)
+  expect(await shown(ui)).toBe('0:12 / 0:28')
+  type SvgNode = { props: { source: string; alt: string } }
+  const bar = (await (ui as unknown as { findAll: (q: object) => Promise<SvgNode[]> }).findAll({ type: 'Svg' })).find(n => n.props.alt === 'Progress')!
+  expect(bar.props.source).toMatch(/translateX\(-71\.[0-9]px\)/) // 12 of 27.2 s filled: 56% of 128 px
+  await play(clock, s, ui, 'job-1', 6)
+  expect(await shown(ui)).toBe('0:18 / 0:28')
+  await ui.unmount()
+})
+
+test('a terminal bar drawn anew mid-reply shows where the reply is', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG, 'terminal')
+  await play(clock, s, ui, 'job-1', 14)
+  await ui.unmount()
+  const again = await $.ui.mount(HINT('terminal'))
+  await acts(again).resize({ columns: 16, rows: 1, in: 'scrub' })
+  const cells = await (again as unknown as { findAll: (q: object) => Promise<{ props: { width: number; backgroundColor?: string } }[]> }).findAll({ type: 'Box', in: 'scrub' })
+  expect(cells.find(c => c.props.backgroundColor === '#13A08F')?.props.width ?? 0).toBe(8)
+  await again.unmount()
+})
+
+test('after a reload mid-reply the time counts on', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  await play(clock, s, ui, 'job-1', 4)
+  await $.session.start(start())
+  await clock.settle()
+  await play(clock, s, ui, 'job-1', 4)
+  expect(await shown(ui)).toBe('0:08 / 0:28')
+  await ui.unmount()
+})
+
+test('an anchor set just before a tick of the surface does not run the time a second ahead', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  s.audio.get('job-1')!.generated = 27.2
+  await (ui as Live).advance(900) // the surface's next whole second is 100 ms away
+  await press(ui, 'ahead') // anchored at 10 s
+  await clock.settle()
+  s.audio.get('job-1')!.elapsed = 10
+  await clock.advance(200)
+  await (ui as Live).advance(200)
+  expect(await shown(ui)).toBe('0:10 / 0:28')
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(await shown(ui)).toBe('0:10 / 0:28')
+  await ui.unmount()
+})

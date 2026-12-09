@@ -22,7 +22,12 @@ export type Anchor = {
   seq: number // the anchor: a new one restarts the count
 }
 
-export type CountState = { seq: number; count: number; base: number; isPlaying: boolean }
+/**
+ * A counter's memory. `run` is shared by every state the counter sets and moved on by its timer in
+ * place: the timer counts every quarter second but asks for a redraw only when what is shown
+ * changes. `base` is where `run.ms` stood when the anchor was set.
+ */
+export type CountState = { seq: number; isPlaying: boolean; base: number; run: { ms: number; props: Anchor; shows: (elapsed: number) => number; shown: number } }
 
 type CountSurface = {
   state: CountState | undefined
@@ -30,24 +35,39 @@ type CountSurface = {
   every: (ms: number, fn: () => void) => unknown
 }
 
+const TICK_MS = 250 // an anchor lands anywhere in a tick, so the time is at most this late (times the speed)
+
+function countedAt(s: CountState): number {
+  const p = s.run.props
+  const run = s.isPlaying ? ((s.run.ms - s.base) / 1000) * p.rate : 0
+  return Math.min(p.duration, Math.max(0, p.elapsed + run))
+}
+
 /**
- * Where the reply is now: the anchor counted on a second at a time, at the playing speed, up to
- * its end. Ticks only while playing; a paused or idle counter asks for no redraw.
+ * Where the reply is now: the anchor counted on at the playing speed, up to its end. `shows` turns
+ * a time into what is drawn of it (a whole second, a filled cell); a redraw is asked for only when
+ * that changes, and only while playing, so a paused or idle counter asks for none.
  */
-export function countOn(props: Anchor, surface: CountSurface): number {
-  const s = surface.state
+export function countOn(props: Anchor, surface: CountSurface, shows: (elapsed: number) => number = Math.floor): number {
+  let s = surface.state
   if (s === undefined) {
-    surface.setState({ seq: props.seq, count: 0, base: 0, isPlaying: props.isPlaying })
-    surface.every(1000, () => {
+    s = { seq: props.seq, isPlaying: props.isPlaying, base: 0, run: { ms: 0, props, shows, shown: Number.NaN } }
+    surface.setState(s)
+    surface.every(TICK_MS, () => {
       const cur = surface.state
-      if (cur?.isPlaying) surface.setState({ ...cur, count: cur.count + 1 })
+      if (!cur?.isPlaying) return
+      cur.run.ms += TICK_MS
+      if (cur.run.shows(countedAt(cur)) !== cur.run.shown) surface.setState({ ...cur })
     })
   } else if (s.seq !== props.seq || s.isPlaying !== props.isPlaying) {
-    surface.setState({ seq: props.seq, count: s.count, base: s.count, isPlaying: props.isPlaying }) // anchored anew
+    s = { seq: props.seq, isPlaying: props.isPlaying, base: s.run.ms, run: s.run } // anchored anew
+    surface.setState(s)
   }
-  const ticks = s && s.seq === props.seq && s.isPlaying === props.isPlaying ? s.count - s.base : 0
-  const run = props.isPlaying ? ticks * props.rate : 0
-  return Math.min(props.duration, Math.max(0, props.elapsed + run))
+  s.run.props = props // the timer reads the latest draw's, as a resized bar's cells
+  s.run.shows = shows
+  const elapsed = countedAt(s)
+  s.run.shown = shows(elapsed)
+  return elapsed
 }
 
 export const CLOCK_COLUMNS = 12

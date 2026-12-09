@@ -100,6 +100,7 @@ const session = {
   respeakOnResume: false, // paused, a seek moved before the part SayIt holds: ▶ re-speaks from there
   anchor: undefined as { elapsed: number; at: number; isPlaying: boolean; rate: number; duration: number } | undefined,
   barSeq: 0,
+  drawSeq: 0, // bumped by each draw of the band: its Clients count on from that draw
   rateClicks: 0,
   pendingRate: undefined as number | undefined,
 }
@@ -178,6 +179,21 @@ async function syncBar($: StateDollar & ClockHost): Promise<void> {
   }))
 }
 
+/** Where the reply is at `now` (ms), counted on from anchor `a`, up to its end. */
+function countedFrom(a: NonNullable<typeof session.anchor>, now: number): number {
+  const run = a.isPlaying ? ((now - a.at) / 1000) * a.rate : 0
+  return Math.max(0, Math.min(a.duration, a.elapsed + run))
+}
+
+/** The drawn bar from reply time `t`: its fill now, and how long it glides from there. */
+function barFrom(t: number, b: NonNullable<Bar>): Bar {
+  return {
+    ...b,
+    fraction: b.duration > 0 ? Math.min(1, t / b.duration) : 0,
+    seconds: b.isPlaying ? Math.max(0, (b.duration - t) / Math.max(0.1, b.rate)) : 0,
+  }
+}
+
 /** Writes the player and anchors its clock there: the one way the player's time or state changes. */
 async function showPlayer($: StateDollar & ClockHost, next: (cur: Player) => Player): Promise<void> {
   await update($, player, next)
@@ -222,8 +238,7 @@ async function position($: StateDollar & ClockHost, cur: NonNullable<Player>): P
   if (!a) return cur.elapsed
   if (!a.isPlaying) return a.elapsed // held there, however long ago it was set
   if (cur.state !== 'playing') return cur.elapsed
-  const counted = a.elapsed + (((await $.clock.now()) - a.at) / 1000) * a.rate
-  return Math.max(0, Math.min(cur.duration, counted))
+  return Math.min(cur.duration, countedFrom(a, await $.clock.now()))
 }
 
 /** Whether `p` reports the watched job, not one it interrupted or one waiting before it. */
@@ -815,11 +830,16 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const idleShow = await read($, idleShown)
     const drawn = await read($, bar)
     const idle = () => undefined
-    // The time counts on from the anchor alone, never from `player`, so the two cannot part: each
-    // anchor brings its own seq (see clock.tsx).
+    // The time counts on from the anchor alone, never from `player`, so the two cannot part. Each
+    // draw hands it the anchor counted on to now, with a seq of its own (see clock.tsx): a Client
+    // the surface built anew (a survey gave the band back, a view came back) starts at the right
+    // time, not at the anchor's.
+    const a = session.anchor
+    const now = drawn && a ? countedFrom(a, await $.clock.now()) : 0
     const clockProps: ClockProps = drawn
-      ? { elapsed: drawn.elapsed, duration: drawn.duration, rate: drawn.rate, isPlaying: drawn.isPlaying, seq: drawn.seq }
-      : { elapsed: p ? p.elapsed : 0, duration: p ? p.duration : idleShow.duration, rate: 1, isPlaying: false, seq: 0 }
+      ? { elapsed: a ? now : drawn.elapsed, duration: drawn.duration, rate: drawn.rate, isPlaying: drawn.isPlaying, seq: (session.drawSeq += 1) }
+      : { elapsed: p ? p.elapsed : 0, duration: p ? p.duration : idleShow.duration, rate: 1, isPlaying: false, seq: (session.drawSeq += 1) }
+    const shownBar: Bar = drawn && a ? barFrom(now, drawn) : drawn
     const rest = !p // idle: the same slots, disabled
     const icon = (enabled: boolean) => (enabled ? INK : FADED)
     return (
@@ -886,7 +906,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           />
           <Text>{'  '}</Text>
           <Box key="bar" width={SCRUB_COLUMNS} height={1} alignItems="center">
-            {Svg && <Svg source={barSvg(drawn)} alt="Progress" width={SCRUB_PX} height={ICON_PX} />}
+            {Svg && <Svg source={barSvg(shownBar)} alt="Progress" width={SCRUB_PX} height={ICON_PX} />}
             <Box key="bar-hit" position="absolute">
               <Client
                 key="scrub"
