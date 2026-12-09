@@ -2420,7 +2420,7 @@ test('a speed change that waits on the store cannot take over from a newer reply
   await ui.unmount()
 })
 
-// ── The ⌥⌘R key ────────────────────────────────────────────────────────────────────────────
+// ── The ⌥⌘F key ────────────────────────────────────────────────────────────────────────────
 
 const RAW = '\u0000raw:'
 
@@ -2461,7 +2461,7 @@ test('the session on screen starts the key helper once, from the mod’s own fol
   await ui.unmount()
 })
 
-test('⌥⌘R pauses the reply playing, and resumes it', async ($, on) => {
+test('⌥⌘F pauses the reply playing, and resumes it', async ($, on) => {
   const keys = keyHelper(on)
   const { clock, s, ui } = await playing($, on)
   await onScreen(ui)
@@ -2478,7 +2478,7 @@ test('⌥⌘R pauses the reply playing, and resumes it', async ($, on) => {
   await ui.unmount()
 })
 
-test('⌥⌘R with nothing playing reads the last reply, even with auto-read off', async ($, on) => {
+test('⌥⌘F with nothing playing reads the last reply, even with auto-read off', async ($, on) => {
   const keys = keyHelper(on)
   const clock = mock.clock(on)
   const s = fake(on)
@@ -2497,7 +2497,7 @@ test('⌥⌘R with nothing playing reads the last reply, even with auto-read off
   await ui.unmount()
 })
 
-test('⌥⌘R before any reply does nothing', async ($, on) => {
+test('⌥⌘F before any reply does nothing', async ($, on) => {
   const keys = keyHelper(on)
   const clock = mock.clock(on)
   const s = fake(on)
@@ -2512,7 +2512,7 @@ test('⌥⌘R before any reply does nothing', async ($, on) => {
   await ui.unmount()
 })
 
-test('another app holding ⌥⌘R gets one quiet notice', async ($, on) => {
+test('another app holding ⌥⌘F gets one quiet notice', async ($, on) => {
   const keys = keyHelper(on)
   const { clock, s, ui } = await playing($, on)
   await onScreen(ui)
@@ -2521,7 +2521,7 @@ test('another app holding ⌥⌘R gets one quiet notice', async ($, on) => {
   keys.say('taken')
   await clock.settle()
   expect(s.toasts).toHaveLength(1)
-  expect(s.toasts[0]).toContain('⌥⌘R')
+  expect(s.toasts[0]).toContain('⌥⌘F')
   await ui.unmount()
 })
 
@@ -2616,7 +2616,7 @@ test('a press split across two reads still counts, and two in one read count twi
   await ui.unmount()
 })
 
-test('⌥⌘R while a new reply is still starting pauses it once it plays, and replays nothing', async ($, on) => {
+test('⌥⌘F while a new reply is still starting pauses it once it plays, and replays nothing', async ($, on) => {
   const keys = keyHelper(on)
   const clock = mock.clock(on)
   const s = fake(on)

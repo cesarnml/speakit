@@ -743,12 +743,12 @@ function heldTarget(local: number): number {
   return p && p.generated > 0 ? Math.min(t, Math.max(0, p.generated - 0.25)) : t
 }
 
-// ── The ⌥⌘R key ───────────────────────────────────────────────────────────────────────────────
+// ── The ⌥⌘F key ───────────────────────────────────────────────────────────────────────────────
 // A small helper (helper/speakit-keys.swift, built into bin/) holds the key while Claude is the app
 // in front and prints `press` on each press. The session on screen starts it (its bar says so);
 // a newer helper retires the last one, so the key acts on the session you are looking at.
 
-const KEYS = '⌥⌘R'
+const KEYS = '⌥⌘F'
 const keys = { isRunning: false, saidTaken: false }
 
 /** Starts this session's key helper, unless it runs already or the mod has none built. */
@@ -954,7 +954,7 @@ export const register: Register = on => {
   })
 
   // A click on the bar: `seek` is the fraction of the reply to move to. Its `shown`: this session
-  // is on screen, so it takes the ⌥⌘R key (desktop only, for now).
+  // is on screen, so it takes the ⌥⌘F key (desktop only, for now).
   on('ui.message', async ($, e, next) => {
     if (e.element === 'scrub' && (e.data as { shown?: unknown } | null)?.shown === true && e.surface === 'desktop') {
       void holdKeys($).catch(() => undefined) // runs for the helper's life
