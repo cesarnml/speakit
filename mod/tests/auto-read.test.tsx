@@ -45,7 +45,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   let deleteGate: Promise<void> | undefined
   let n = 0
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
-  const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number }>()
+  const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number; generated?: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
   const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false }
 
@@ -93,7 +93,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
           currentTitle: a.title,
           elapsed: a.elapsed,
           estimatedDuration: duration,
-          generatedDuration: duration,
+          generatedDuration: a.generated ?? duration,
           rate: a.rate,
           spokenText: a.text,
           spokenChunks: chunks,
@@ -1146,5 +1146,102 @@ test('a report on another job is not taken as ours', async ($, on) => {
   s.audio.get('job-1')!.elapsed = 6
   await clock.advance(1_000)
   expect(await timeText(ui)).toBe('0:01') // its own clock (a check tick holds it), not the other job's 0:06
+  await ui.unmount()
+})
+
+// ── The player: gaps the mutation round found ─────────────────────────────────────────────
+
+test('the clock runs at the speed SayIt plays at', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.put('rate', 2)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
+  await clock.advance(1_000)
+  expect(await timeText(ui)).toBe('0:02')
+  await ui.unmount()
+})
+
+test('a pause SayIt refuses leaves the button as it was', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.jobs[0]!.state = 'queued' // nothing active: SayIt answers "Nothing is playing."
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  await ui.unmount()
+})
+
+test('after a re-speak, the bar and its clicks count in the reply’s own time', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600) // the new job starts 2 s into the 6.8 s reply
+  expect(await lit(ui)).toBe(3)
+  await press(ui, 'seek-5') // 3.4 s into the reply: 1.4 s into the new job
+  await clock.settle()
+  expect(r1(seeks(s).at(-1))).toBe(1.4)
+  await ui.unmount()
+})
+
+test('the clock stops at the end of the reply', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 6.5
+  await clock.advance(2_000)
+  await clock.advance(1_000)
+  expect(await timeText(ui)).toBe('0:06')
+  expect(await lit(ui)).toBe(10)
+  await ui.unmount()
+})
+
+test('a prompt during the speed settle saves no speed', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  await press(ui, 'speed')
+  await $.prompt.submit(prompt('composer'))
+  await clock.advance(1_000)
+  expect(s.store.has('rate')).toBe(false)
+  await ui.unmount()
+})
+
+test('a prompt while a re-speak starts stops the re-spoken job', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await $.prompt.submit(prompt('composer'))
+  await clock.settle()
+  held.open()
+  await clock.settle()
+  expect(s.jobs.find(j => j.id === 'job-2')?.state).toBe('canceled')
+  expect(await ui.find({ key: 'player' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('two speed changes, then restart: the whole reply at the last speed', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await press(ui, 'restart')
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
+  await ui.unmount()
+})
+
+test('a seek stops short of audio SayIt has not made yet', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.generated = 3
+  await clock.advance(2_000)
+  await press(ui, 'seek-9')
+  await clock.settle()
+  expect(seeks(s).at(-1)).toBe(2.75)
   await ui.unmount()
 })

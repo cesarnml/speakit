@@ -42,7 +42,7 @@ test('reads SayIt’s status report', () => {
   expect(real()).toMatchObject({ state: 'playing', elapsed: 1.27, duration: 10.242, rate: 1 })
   expect(real().chunks.length).toBe(2)
   expect(parsePlayback('nope')).toBeUndefined()
-  expect(parsePlayback('{"playback":{"state":"idle"}}')).toMatchObject({ state: 'idle', chunks: [], text: '' })
+  expect(parsePlayback('{"playback":{"state":"idle"}}')).toMatchObject({ state: 'idle', chunks: [], text: '', rate: 1 })
 })
 
 test('finds sentence starts, after punctuation and line breaks', () => {
@@ -70,6 +70,8 @@ test('previous and next sentence', () => {
   expect(r1(previousTime(p, 3.5))).toBe(1.6) // well into "Second one…": its start
   expect(previousTime(p, 1.7)).toBe(0) // just past its start: the one before
   expect(previousTime(p, 0.5)).toBe(0)
+  expect(previousTime(p, 2.6)).toBe(0) // 1 s past its start, inside the 1.5 s grace
+  expect(r1(previousTime(p, 3.2))).toBe(1.6) // 1.6 s past: outside it
   expect(sentenceAt(p, 3.5).char).toBe(24)
   expect(r1(sentenceAt(p, 3.5).time)).toBe(1.6)
 })
@@ -81,6 +83,7 @@ test('speeds, times and the bar', () => {
   expect([0, 9.9, 61, 3600].map(formatTime)).toEqual(['0:00', '0:09', '1:01', '60:00'])
   expect(litSegments(0, 0)).toBe(0)
   expect(litSegments(5, 10)).toBe(5)
+  expect(litSegments(3.6, 10)).toBe(4)
   expect(litSegments(20, 10)).toBe(10)
   expect(segmentTime(0, 10)).toBe(0)
   expect(segmentTime(9, 10)).toBe(9)
