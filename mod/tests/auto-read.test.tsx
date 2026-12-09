@@ -2420,7 +2420,7 @@ test('a speed change that waits on the store cannot take over from a newer reply
   await ui.unmount()
 })
 
-// ── The ⌃⌥F key ────────────────────────────────────────────────────────────────────────────
+// ── The ⌃⌥P key ────────────────────────────────────────────────────────────────────────────
 
 const RAW = '\u0000raw:'
 
@@ -2461,7 +2461,7 @@ test('the session on screen starts the key helper once, from the mod’s own fol
   await ui.unmount()
 })
 
-test('⌃⌥F pauses the reply playing, and resumes it', async ($, on) => {
+test('⌃⌥P pauses the reply playing, and resumes it', async ($, on) => {
   const keys = keyHelper(on)
   const { clock, s, ui } = await playing($, on)
   await onScreen(ui)
@@ -2478,7 +2478,7 @@ test('⌃⌥F pauses the reply playing, and resumes it', async ($, on) => {
   await ui.unmount()
 })
 
-test('⌃⌥F with nothing playing reads the last reply, even with auto-read off', async ($, on) => {
+test('⌃⌥P with nothing playing reads the last reply, even with auto-read off', async ($, on) => {
   const keys = keyHelper(on)
   const clock = mock.clock(on)
   const s = fake(on)
@@ -2497,7 +2497,7 @@ test('⌃⌥F with nothing playing reads the last reply, even with auto-read off
   await ui.unmount()
 })
 
-test('⌃⌥F before any reply does nothing', async ($, on) => {
+test('⌃⌥P before any reply does nothing', async ($, on) => {
   const keys = keyHelper(on)
   const clock = mock.clock(on)
   const s = fake(on)
@@ -2512,7 +2512,7 @@ test('⌃⌥F before any reply does nothing', async ($, on) => {
   await ui.unmount()
 })
 
-test('another app holding ⌃⌥F gets one quiet notice', async ($, on) => {
+test('another app holding ⌃⌥P gets one quiet notice', async ($, on) => {
   const keys = keyHelper(on)
   const { clock, s, ui } = await playing($, on)
   await onScreen(ui)
@@ -2521,7 +2521,7 @@ test('another app holding ⌃⌥F gets one quiet notice', async ($, on) => {
   keys.say('taken')
   await clock.settle()
   expect(s.toasts).toHaveLength(1)
-  expect(s.toasts[0]).toContain('⌃⌥F')
+  expect(s.toasts[0]).toContain('⌃⌥P')
   await ui.unmount()
 })
 
@@ -2616,7 +2616,7 @@ test('a press split across two reads still counts, and two in one read count twi
   await ui.unmount()
 })
 
-test('⌃⌥F while a new reply is still starting pauses it once it plays, and replays nothing', async ($, on) => {
+test('⌃⌥P while a new reply is still starting pauses it once it plays, and replays nothing', async ($, on) => {
   const keys = keyHelper(on)
   const clock = mock.clock(on)
   const s = fake(on)
@@ -2663,5 +2663,33 @@ test('two presses while a reply starts leave it playing', async ($, on) => {
   await clock.advance(1_000)
   expect(s.speaks()).toHaveLength(1)
   expect(s.jobs[0]?.state).toBe('playing')
+  await ui.unmount()
+})
+
+test('on the desktop, hovering ▶ shows a tooltip with its action and ⌃⌥P; at rest it is invisible', async ($, on) => {
+  const { ui } = await playing($, on)
+  const tip = await ui.find({ key: 'play-pause-tip' })
+  expect(tip?.text).toContain('Pause')
+  expect(tip?.text).toContain('⌃⌥P')
+  type Hovered = { props: { color?: string }; hover?: { scope?: string; color?: string } }
+  const button = (await ui.find({ key: 'play-pause' })) as unknown as { children: Hovered[] }
+  const scope = button.children[0]?.hover?.scope // the button's spaces, its hover
+  expect(scope).toBeTruthy()
+  type Run = Hovered & { children?: unknown[] }
+  const outer = (tip as unknown as { children: Run[] }).children[0]
+  const inner = (outer?.children ?? []).find((c): c is Run => typeof c === 'object' && c !== null)
+  const tipRuns = [outer, inner].filter((r): r is Run => r !== undefined)
+  expect(tipRuns.every(r => r.hover?.scope === scope)).toBe(true)
+  expect(tipRuns.length).toBeGreaterThan(0)
+  for (const r of tipRuns) {
+    expect(r.props.color).toBe('#00000000') // invisible at rest
+    expect(r.hover?.color).toBeTruthy() // shown on hover
+  }
+  await ui.unmount()
+})
+
+test('the terminal has no tooltip', async ($, on) => {
+  const { ui } = await playing($, on, STORY, 'terminal')
+  expect(await ui.find({ key: 'play-pause-tip' })).toBeUndefined()
   await ui.unmount()
 })

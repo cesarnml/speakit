@@ -1,4 +1,4 @@
-// SpeakIt's key helper: holds ⌃⌥F while Claude is the app in front, and prints `press` on each
+// SpeakIt's key helper: holds ⌃⌥P while Claude is the app in front, and prints `press` on each
 // press for the mod that started it. The mod reads its output; nothing else talks to it.
 //
 // - A plain hotkey (Carbon's RegisterEventHotKey) needs no Accessibility or Input Monitoring grant.
@@ -19,7 +19,7 @@ import Darwin
 
 let claudeBundleID = "com.anthropic.claudefordesktop"
 let helperName = "speakit-keys"
-let keyCode = UInt32(kVK_ANSI_F)
+let keyCode = UInt32(kVK_ANSI_P)
 let modifiers = UInt32(controlKey | optionKey)
 
 func say(_ word: String) {

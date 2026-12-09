@@ -743,12 +743,12 @@ function heldTarget(local: number): number {
   return p && p.generated > 0 ? Math.min(t, Math.max(0, p.generated - 0.25)) : t
 }
 
-// ── The ⌃⌥F key ───────────────────────────────────────────────────────────────────────────────
+// ── The ⌃⌥P key ───────────────────────────────────────────────────────────────────────────────
 // A small helper (helper/speakit-keys.swift, built into bin/) holds the key while Claude is the app
 // in front and prints `press` on each press. The session on screen starts it (its bar says so);
 // a newer helper retires the last one, so the key acts on the session you are looking at.
 
-const KEYS = '⌃⌥F'
+const KEYS = '⌃⌥P'
 const keys = { isRunning: false, saidTaken: false }
 
 /** Starts this session's key helper, unless it runs already or the mod has none built. */
@@ -954,7 +954,7 @@ export const register: Register = on => {
   })
 
   // A click on the bar: `seek` is the fraction of the reply to move to. Its `shown`: this session
-  // is on screen, so it takes the ⌃⌥F key (desktop only, for now).
+  // is on screen, so it takes the ⌃⌥P key (desktop only, for now).
   on('ui.message', async ($, e, next) => {
     if (e.element === 'scrub' && (e.data as { shown?: unknown } | null)?.shown === true && e.surface === 'desktop') {
       void holdKeys($).catch(() => undefined) // runs for the helper's life
@@ -1100,9 +1100,17 @@ type IconButtonProps = {
   columns?: number // the slot's width in cells; the drawing is centred in it
   px?: [number, number] // the drawing's width and height
   hoverSpaces?: number // how many spaces wide the hover is, when the slot's cells fall short
+  tip?: { text: string; keys: string } // a tooltip above it on hover: what it does, and its key
 }
+
+// The tooltip: drawn always, invisible at rest, lit with its button's hover group.
+const CLEAR = '#00000000'
+const TIP_BG = '#2C2C2AF2'
+const TIP_INK = '#F2F1EC'
+const TIP_KEY = '#A3A199'
+const TIP_COLUMNS = 12 // ' Pause  ⌃⌥P ', the longer of the two
 /** A drawing with a Button laid over it, centred on it; the Button's spaces are its hover. */
-function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = ICON_COLUMNS, px = [ICON_PX, ICON_PX], hoverSpaces }: IconButtonProps) {
+function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = ICON_COLUMNS, px = [ICON_PX, ICON_PX], hoverSpaces, tip }: IconButtonProps) {
   const { Box, Button, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!Svg) {
     return (
@@ -1118,9 +1126,21 @@ function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = IC
           hover rather than building it anew, which made every hover flicker. */}
       <Box key={`${id}-hit`} position="absolute">
         <Button key={id} plain dimColor={dim ?? false} label={label} onPress={onPress}>
-          <Text>{' '.repeat(hoverSpaces ?? columns)}</Text>
+          {/* Its spaces are the hover; with a tooltip, they light the tooltip's group too. */}
+          <Text {...(tip ? { hover: { scope: `speakit-${id}`, bold: false } } : {})}>{' '.repeat(hoverSpaces ?? columns)}</Text>
         </Button>
       </Box>
+      {tip && (
+        <Box key={`${id}-tip`} position="absolute" top={-1.4} left={(columns - TIP_COLUMNS) / 2} width={TIP_COLUMNS} height={1}>
+          <Text color={CLEAR} backgroundColor={CLEAR} hover={{ scope: `speakit-${id}`, color: TIP_INK, backgroundColor: TIP_BG }}>
+            {` ${tip.text}  `}
+            <Text color={CLEAR} hover={{ scope: `speakit-${id}`, color: TIP_KEY, backgroundColor: TIP_BG }}>
+              {tip.keys}
+            </Text>
+            {' '.repeat(Math.max(1, TIP_COLUMNS - tip.text.length - tip.keys.length - 3))}
+          </Text>
+        </Box>
+      )}
     </Box>
   )
 }
@@ -1216,6 +1236,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             label={isPlaying ? PAUSE : PLAY}
             svg={playIconSvg(isPlaying, icon(!rest || canReplay))}
             glyph={isPlaying ? PAUSE : PLAY}
+            tip={{ text: isPlaying ? 'Pause' : 'Play', keys: KEYS }}
             dim={rest && !canReplay}
             onPress={rest ? (canReplay ? () => readAloud($, last, true) : idle) : () => togglePause($)}
           />
