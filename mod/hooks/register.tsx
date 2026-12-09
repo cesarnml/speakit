@@ -1100,15 +1100,30 @@ type IconButtonProps = {
   columns?: number // the slot's width in cells; the drawing is centred in it
   px?: [number, number] // the drawing's width and height
   hoverSpaces?: number // how many spaces wide the hover is, when the slot's cells fall short
-  tip?: { text: string; keys: string } // a tooltip above it on hover: what it does, and its key
+  tip?: boolean // its hover also shows the band's key hint (KeyHint)
 }
 
-// The tooltip: drawn always, invisible at rest, lit with its button's hover group.
+// The key hint at the band's end: drawn always, invisible at rest, lit by ▶/⏸'s hover. A band
+// clips what is drawn outside it, and an overlay would take the clicks of what it covers.
 const CLEAR = '#00000000'
-const TIP_BG = '#2C2C2AF2'
-const TIP_INK = '#F2F1EC'
-const TIP_KEY = '#A3A199'
-const TIP_COLUMNS = 12 // ' Pause  ⌃⌥P ', the longer of the two
+const HINT_INK = '#8A8F98'
+const HINT_KEY = '#8A8F98AA'
+const PLAY_SCOPE = 'speakit-play-pause'
+
+function KeyHint({ el, action }: { el: ChipElements; action: string }) {
+  const { Box, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  return (
+    <Box key="play-pause-tip" flexDirection="row" alignItems="center" marginLeft={2}>
+      <Text size="footnote" color={CLEAR} hover={{ scope: PLAY_SCOPE, color: HINT_INK }}>
+        {`${action}  `}
+        <Text color={CLEAR} hover={{ scope: PLAY_SCOPE, color: HINT_KEY }}>
+          {KEYS}
+        </Text>
+      </Text>
+    </Box>
+  )
+}
+
 /** A drawing with a Button laid over it, centred on it; the Button's spaces are its hover. */
 function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = ICON_COLUMNS, px = [ICON_PX, ICON_PX], hoverSpaces, tip }: IconButtonProps) {
   const { Box, Button, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -1126,21 +1141,10 @@ function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = IC
           hover rather than building it anew, which made every hover flicker. */}
       <Box key={`${id}-hit`} position="absolute">
         <Button key={id} plain dimColor={dim ?? false} label={label} onPress={onPress}>
-          {/* Its spaces are the hover; with a tooltip, they light the tooltip's group too. */}
-          <Text {...(tip ? { hover: { scope: `speakit-${id}`, bold: false } } : {})}>{' '.repeat(hoverSpaces ?? columns)}</Text>
+          {/* Its spaces are the hover; with a key hint, they light the hint too. */}
+          <Text {...(tip ? { hover: { scope: PLAY_SCOPE, bold: false } } : {})}>{' '.repeat(hoverSpaces ?? columns)}</Text>
         </Button>
       </Box>
-      {tip && (
-        <Box key={`${id}-tip`} position="absolute" top={-1.4} left={(columns - TIP_COLUMNS) / 2} width={TIP_COLUMNS} height={1}>
-          <Text color={CLEAR} backgroundColor={CLEAR} hover={{ scope: `speakit-${id}`, color: TIP_INK, backgroundColor: TIP_BG }}>
-            {` ${tip.text}  `}
-            <Text color={CLEAR} hover={{ scope: `speakit-${id}`, color: TIP_KEY, backgroundColor: TIP_BG }}>
-              {tip.keys}
-            </Text>
-            {' '.repeat(Math.max(1, TIP_COLUMNS - tip.text.length - tip.keys.length - 3))}
-          </Text>
-        </Box>
-      )}
     </Box>
   )
 }
@@ -1236,7 +1240,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             label={isPlaying ? PAUSE : PLAY}
             svg={playIconSvg(isPlaying, icon(!rest || canReplay))}
             glyph={isPlaying ? PAUSE : PLAY}
-            tip={{ text: isPlaying ? 'Pause' : 'Play', keys: KEYS }}
+            tip
             dim={rest && !canReplay}
             onPress={rest ? (canReplay ? () => readAloud($, last, true) : idle) : () => togglePause($)}
           />
@@ -1304,6 +1308,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
               <Text size="footnote" weight="semibold">{formatRate(p ? p.rate : idleShow.rate)}</Text>
             </Button>
           )}
+          {Svg && <KeyHint el={el} action={isPlaying ? 'Pause' : 'Play'} />}
         </Box>
       </Box>
     )

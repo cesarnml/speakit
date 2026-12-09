@@ -2666,24 +2666,22 @@ test('two presses while a reply starts leave it playing', async ($, on) => {
   await ui.unmount()
 })
 
-test('on the desktop, hovering ▶ shows a tooltip with its action and ⌃⌥P; at rest it is invisible', async ($, on) => {
+test('on the desktop, hovering ▶ shows its action and ⌃⌥P at the band’s end; at rest the hint is invisible', async ($, on) => {
   const { ui } = await playing($, on)
   const tip = await ui.find({ key: 'play-pause-tip' })
   expect(tip?.text).toContain('Pause')
   expect(tip?.text).toContain('⌃⌥P')
-  type Hovered = { props: { color?: string }; hover?: { scope?: string; color?: string } }
-  const button = (await ui.find({ key: 'play-pause' })) as unknown as { children: Hovered[] }
+  expect(JSON.stringify(tip)).not.toContain('"position":"absolute"') // in the row: a band clips what is outside it
+  type Run = { props: { color?: string }; hover?: { scope?: string; color?: string }; children?: unknown[] }
+  const button = (await ui.find({ key: 'play-pause' })) as unknown as { children: Run[] }
   const scope = button.children[0]?.hover?.scope // the button's spaces, its hover
   expect(scope).toBeTruthy()
-  type Run = Hovered & { children?: unknown[] }
   const outer = (tip as unknown as { children: Run[] }).children[0]
   const inner = (outer?.children ?? []).find((c): c is Run => typeof c === 'object' && c !== null)
-  const tipRuns = [outer, inner].filter((r): r is Run => r !== undefined)
-  expect(tipRuns.every(r => r.hover?.scope === scope)).toBe(true)
-  expect(tipRuns.length).toBeGreaterThan(0)
-  for (const r of tipRuns) {
-    expect(r.props.color).toBe('#00000000') // invisible at rest
-    expect(r.hover?.color).toBeTruthy() // shown on hover
+  for (const r of [outer, inner]) {
+    expect(r?.hover?.scope).toBe(scope)
+    expect(r?.props.color).toBe('#00000000') // invisible at rest
+    expect(r?.hover?.color).toBeTruthy() // shown on hover
   }
   await ui.unmount()
 })
