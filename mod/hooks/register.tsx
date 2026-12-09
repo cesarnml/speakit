@@ -581,9 +581,9 @@ function playIconSvg(isPlaying: boolean, color: string): string {
 }
 
 const WORDMARK_PX: [number, number] = [74, 24] // the bubble and "SpeakIt", one drawing
-const WORDMARK_COLUMNS = 10
+const WORDMARK_COLUMNS = 17 // the slot is the hover: the drawing plus an icon's padding each side
 const SPEED_PX: [number, number] = [34, 20]
-const SPEED_COLUMNS = 5
+const SPEED_COLUMNS = 6 // likewise: the pill with room around it, outlined or filled
 
 /**
  * The bubble and the name drawn as one: "Speak" light in the text colour, "It" heavy in teal, so
@@ -743,7 +743,6 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             onPress={toggle}
             columns={WORDMARK_COLUMNS}
             px={WORDMARK_PX}
-            hoverSpaces={15} // fewer stop short of the bubble's edge and "It"
           />
         ) : (
           <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
@@ -823,7 +822,6 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
               onPress={rest ? () => chooseIdleRate($) : () => chooseRate($)}
               columns={SPEED_COLUMNS}
               px={SPEED_PX}
-              hoverSpaces={4} // five sits loose around the pill
             />
           ) : (
             <Button key="speed" plain label={formatRate(p ? p.rate : idleShow.rate)} onPress={rest ? () => chooseIdleRate($) : () => chooseRate($)}>
