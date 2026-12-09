@@ -60,8 +60,8 @@ func retirePrevious() {
         let old = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
         isHelper(old) else { return }
   kill(old, SIGTERM)
-  // Wait briefly for it to let go of the key, so ours can take it.
-  for _ in 0..<50 where kill(old, 0) == 0 { usleep(10_000) }
+  // Wait for it to let go of the key, so ours can take it: up to 2 s, for a busy Mac.
+  for _ in 0..<200 where kill(old, 0) == 0 { usleep(10_000) }
 }
 
 func claimPidFile() {

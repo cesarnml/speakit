@@ -27,7 +27,13 @@ if [[ -n "${SIGN_ID:-}" ]]; then
   echo "signed"
   if [[ -n "${NOTARY_PROFILE:-}" ]]; then
     ditto -c -k "$out" "$work/speakit-keys.zip"
-    xcrun notarytool submit "$work/speakit-keys.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+    result=$(xcrun notarytool submit "$work/speakit-keys.zip" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json)
+    echo "$result"
+    # `--wait` ends without an error when Apple rejects the file: only "Accepted" is notarized.
+    if ! /usr/bin/plutil -extract status raw -o - - <<<"$result" | grep -qx Accepted; then
+      echo "not notarized: see the log with xcrun notarytool log <id> --keychain-profile $NOTARY_PROFILE" >&2
+      exit 1
+    fi
     echo "notarized (a bare helper cannot be stapled: macOS checks the ticket online on first run)"
   fi
 fi
