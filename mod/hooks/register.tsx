@@ -714,6 +714,44 @@ function heldTarget(local: number): number {
   return p && p.generated > 0 ? Math.min(t, Math.max(0, p.generated - 0.25)) : t
 }
 
+// ── The ⌃⌥⌘R key ───────────────────────────────────────────────────────────────────────────────
+// A small helper (helper/speakit-keys.swift, built into bin/) holds the key while Claude is the app
+// in front and prints `press` on each press. The session on screen starts it (its bar says so);
+// a newer helper retires the last one, so the key acts on the session you are looking at.
+
+const KEYS = '⌃⌥⌘R'
+const keys = { isRunning: false, saidTaken: false }
+
+/** Starts this session's key helper, unless it runs already or the mod has none built. */
+type KeysHost = Host & StoreHost & ToastHost & FsHost & ClockHost & StateDollar
+async function holdKeys($: KeysHost & { plugin: { root: string }; process: EngineInterface['process'] }): Promise<void> {
+  if (keys.isRunning) return
+  const helper = `${$.plugin.root}/bin/speakit-keys`
+  keys.isRunning = true
+  try {
+    if (!(await $.fs.exists(helper))) return
+    for await (const { stream, text } of $.process.spawn({ argv: [helper] })) {
+      if (stream !== 'stdout') continue
+      for (const word of text.split('\n')) {
+        if (word === 'press') await pressKeys($)
+        if (word === 'taken' && !keys.saidTaken) {
+          keys.saidTaken = true
+          $.ui.toast(`SpeakIt: another app holds ${KEYS}, so it reads nothing here`)
+        }
+      }
+    }
+  } finally {
+    keys.isRunning = false // ended: another session took the key, or it failed; shown again, it restarts
+  }
+}
+
+/** The key does what the band's ▶/⏸ does: idle, it reads the last reply; else it pauses or resumes. */
+async function pressKeys($: KeysHost): Promise<void> {
+  if (await read($, player)) return togglePause($)
+  const last = await read($, lastReply)
+  if (last && (await read($, hasSayIt))) await readAloud($, last, true)
+}
+
 /** Moves to reply time `t`; before the part the job playing now starts at, that part is re-spoken. */
 async function seekTo($: Host & StoreHost & ClockHost & StateDollar, t: number): Promise<void> {
   const cur = await read($, player)
@@ -870,8 +908,13 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // A click on the bar: `seek` is the fraction of the reply to move to.
+  // A click on the bar: `seek` is the fraction of the reply to move to. Its `shown`: this session
+  // is on screen, so it takes the ⌃⌥⌘R key (desktop only, for now).
   on('ui.message', async ($, e, next) => {
+    if (e.element === 'scrub' && (e.data as { shown?: unknown } | null)?.shown === true && e.surface === 'desktop') {
+      void holdKeys($).catch(() => undefined) // runs for the helper's life
+      return next(e)
+    }
     const seek = (e.data as { seek?: unknown } | null)?.seek
     if (e.element === 'scrub' && typeof seek === 'number' && Number.isFinite(seek)) {
       const cur = await read($, player)

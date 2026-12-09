@@ -1,0 +1,124 @@
+// SpeakIt's key helper: holds ⌃⌥⌘R while Claude is the app in front, and prints `press` on each
+// press for the mod that started it. The mod reads its output; nothing else talks to it.
+//
+// - A plain hotkey (Carbon's RegisterEventHotKey) needs no Accessibility or Input Monitoring grant.
+// - The key is held only while Claude is frontmost, so in any other app it does what it always did.
+// - One helper holds the key: a new one (the session just shown) retires the last one, by the pid
+//   it left in ~/.claude/speakit/keys.pid.
+// - It quits when the session that started it ends, or when a newer helper takes over.
+//
+// Output, one word per line: `ready`, `press`, `taken` (another app holds the key).
+
+import AppKit
+import Carbon
+import Darwin
+
+let claudeBundleID = "com.anthropic.claudefordesktop"
+let helperName = "speakit-keys"
+let keyCode = UInt32(kVK_ANSI_R)
+let modifiers = UInt32(controlKey | optionKey | cmdKey)
+
+func say(_ word: String) {
+  FileHandle.standardOutput.write((word + "\n").data(using: .utf8)!)
+}
+
+// ── One helper at a time ────────────────────────────────────────────────────────────────────
+
+let stateDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/speakit")
+let pidFile = stateDir.appendingPathComponent("keys.pid")
+
+/** Whether `pid` is a running SpeakIt key helper (not some other process that reused the pid). */
+func isHelper(_ pid: pid_t) -> Bool {
+  guard pid > 0, pid != getpid(), kill(pid, 0) == 0 else { return false }
+  var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+  guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return false }
+  return (String(cString: path) as NSString).lastPathComponent == helperName
+}
+
+func retirePrevious() {
+  guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
+        let old = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+        isHelper(old) else { return }
+  kill(old, SIGTERM)
+  // Wait briefly for it to let go of the key, so ours can take it.
+  for _ in 0..<50 where kill(old, 0) == 0 { usleep(10_000) }
+}
+
+func claimPidFile() {
+  try? FileManager.default.createDirectory(at: stateDir, withIntermediateDirectories: true)
+  try? "\(getpid())\n".write(to: pidFile, atomically: true, encoding: .utf8)
+}
+
+func releasePidFile() {
+  if let text = try? String(contentsOf: pidFile, encoding: .utf8),
+     pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) == getpid() {
+    try? FileManager.default.removeItem(at: pidFile)
+  }
+}
+
+func quit() -> Never {
+  releasePidFile()
+  exit(0)
+}
+
+// ── The key ──────────────────────────────────────────────────────────────────────────────────
+
+var hotKey: EventHotKeyRef?
+var saidTaken = false
+
+func holdKey() {
+  guard hotKey == nil else { return }
+  let id = EventHotKeyID(signature: OSType(0x5350_4B49), id: 1) // "SPKI"
+  let status = RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &hotKey)
+  if status != noErr {
+    hotKey = nil
+    if !saidTaken { say("taken") } // once: it is checked again each time Claude comes to the front
+    saidTaken = true
+  }
+}
+
+func releaseKey() {
+  if let key = hotKey { UnregisterEventHotKey(key) }
+  hotKey = nil
+}
+
+var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+  say("press")
+  return noErr
+}, 1, &pressed, nil, nil)
+
+func follow(_ app: NSRunningApplication?) {
+  if app?.bundleIdentifier == claudeBundleID { holdKey() } else { releaseKey() }
+}
+
+// ── Start ─────────────────────────────────────────────────────────────────────────────────────
+
+let parent = getppid()
+if parent == 1 { exit(0) } // started by nobody, or the session already ended
+
+retirePrevious()
+claimPidFile()
+
+// The session that started us ends: so do we. Waiting on it costs nothing.
+let parentWatch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
+parentWatch.setEventHandler { quit() }
+parentWatch.resume()
+
+// A newer helper took over, or the mod stopped us.
+signal(SIGTERM, SIG_IGN)
+let termWatch = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+termWatch.setEventHandler { releaseKey(); quit() }
+termWatch.resume()
+
+NSWorkspace.shared.notificationCenter.addObserver(
+  forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+) { note in
+  follow(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+}
+follow(NSWorkspace.shared.frontmostApplication)
+say("ready")
+
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited) // no Dock icon, no menu bar
+app.run()

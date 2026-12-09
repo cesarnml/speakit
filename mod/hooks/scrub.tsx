@@ -9,6 +9,9 @@ import type { Anchor, CountState } from './clock'
  */
 export type ScrubProps = Anchor & { color: string; isDrawn?: boolean }
 
+/** Off the terminal the bar only remembers whether its window had the focus at its last draw. */
+type FocusState = { isFocused: boolean }
+
 /** The bar's width when the surface has not laid it out yet. */
 export const SCRUB_COLUMNS = 16
 
@@ -20,7 +23,7 @@ const TRACK = '#8A8F9855'
  * the rest a quiet track. Cells, not line glyphs, so it keeps its width and never wraps. A click
  * anywhere on it posts `{ seek }`, the fraction of the reply to move to.
  */
-const Scrub: ClientModule<ScrubProps, CountState> = (props, surface) => {
+const Scrub: ClientModule<ScrubProps, CountState | FocusState> = (props, surface) => {
   const { Box } = surface.elements
   const columns = surface.columns > 0 ? surface.columns : SCRUB_COLUMNS
   surface.onPointer(e => {
@@ -29,10 +32,19 @@ const Scrub: ClientModule<ScrubProps, CountState> = (props, surface) => {
     surface.post({ seek: Math.min(1, Math.max(0, x / columns)) })
   })
   // Off the terminal an Svg beneath draws the bar and glides it; this only takes the clicks, and
-  // counts nothing, so it never asks for a redraw.
-  if (props.isDrawn === false) return <Box width={columns} height={1} />
+  // counts nothing. It also says when its session is on screen (drawn, or its window focused
+  // again), so that session holds the ⌃⌥⌘R key.
+  if (props.isDrawn === false) {
+    const was = surface.state as FocusState | undefined
+    if (was?.isFocused !== surface.isWindowFocused) {
+      if (surface.isWindowFocused) surface.post({ shown: true })
+      surface.setState({ isFocused: surface.isWindowFocused })
+    }
+    return <Box width={columns} height={1} />
+  }
   const cells = (t: number) => (props.duration > 0 && Number.isFinite(t) ? Math.round(Math.min(1, Math.max(0, t / props.duration)) * columns) : 0)
-  const played = cells(countOn(props, surface, cells)) // redrawn only when a cell fills
+  const counting = surface as Parameters<typeof countOn>[1] // the terminal's state is always a count
+  const played = cells(countOn(props, counting, cells)) // redrawn only when a cell fills
   return (
     <Box mono flexDirection="row" width={columns} height={1}>
       {played > 0 && <Box width={played} height={1} backgroundColor={props.color} />}

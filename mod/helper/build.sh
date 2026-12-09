@@ -1,0 +1,33 @@
+#!/bin/zsh
+# Builds SpeakIt's key helper into ../bin/speakit-keys: one file for Apple Silicon and Intel Macs.
+#
+#   ./build.sh                    build only (unsigned: runs on this Mac, not for sharing)
+#   SIGN_ID="Developer ID Application: Name (TEAMID)" NOTARY_PROFILE=speakit ./build.sh
+#                                 build, sign with the hardened runtime, and notarize
+#
+# NOTARY_PROFILE names credentials saved once with:
+#   xcrun notarytool store-credentials speakit --apple-id <you> --team-id <TEAMID>
+set -euo pipefail
+
+here=${0:A:h}
+out=$here/../bin/speakit-keys
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+mkdir -p "${out:h}"
+for arch in arm64 x86_64; do
+  swiftc -O -target "$arch-apple-macos12" -o "$work/$arch" "$here/speakit-keys.swift"
+done
+lipo -create -output "$out" "$work/arm64" "$work/x86_64"
+echo "built $out ($(lipo -archs "$out"))"
+
+if [[ -n "${SIGN_ID:-}" ]]; then
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$out"
+  codesign --verify --strict --verbose=2 "$out"
+  echo "signed"
+  if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    ditto -c -k "$out" "$work/speakit-keys.zip"
+    xcrun notarytool submit "$work/speakit-keys.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+    echo "notarized (a bare helper cannot be stapled: macOS checks the ticket online on first run)"
+  fi
+fi

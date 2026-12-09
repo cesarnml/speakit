@@ -49,7 +49,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
   const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number; generated?: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
-  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false }
+  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true }
 
   on('process.run', async (_, e) => {
     ran.push({ argv: e.argv, stdin: e.init?.stdin })
@@ -126,7 +126,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     }
     return out(64, '', 'unknown')
   })
-  on('fs.exists', (_, e) => ({ value: e.path === SAYIT_CLI && mode.hasCli }))
+  on('fs.exists', (_, e) => ({ value: (e.path === SAYIT_CLI && mode.hasCli) || (e.path.endsWith('/bin/speakit-keys') && mode.hasKeys) }))
   on('store.get', async (_, e) => {
     if (storeGate) await storeGate
     const value = store.get(e.key)
@@ -2418,4 +2418,136 @@ test('a speed change that waits on the store cannot take over from a newer reply
   expect(s.audio.get(live[0]!.id)?.text).toBe('A newer reply.') // the newer reply wins
   expect(s.speaks().at(-1)?.stdin).toBe('A newer reply.')
   await ui.unmount()
+})
+
+// ── The ⌃⌥⌘R key ────────────────────────────────────────────────────────────────────────────
+
+/** The key helper the mod starts: the test makes it say `ready`, `press`, `taken`, or end. */
+function keyHelper(on: TestOn) {
+  const spawns: (readonly string[])[] = []
+  const queue: (string | null)[] = []
+  let wake: (() => void) | undefined
+  on('process.spawn', async function* (_, e) {
+    spawns.push(e.argv)
+    for (;;) {
+      if (queue.length === 0) await new Promise<void>(r => (wake = r))
+      const word = queue.shift()
+      if (word === null || word === undefined) return { value: { code: 0, signal: null } }
+      yield { stream: 'stdout' as const, text: `${word}\n` }
+    }
+  })
+  const send = (word: string | null) => {
+    queue.push(word)
+    wake?.()
+    wake = undefined
+  }
+  return { spawns, say: (word: string) => send(word), end: () => send(null) }
+}
+
+/** The bar says its session is on screen, as its Client does when drawn or its window is focused. */
+const onScreen = (ui: unknown) => acts(ui).post({ shown: true }, { in: 'scrub' })
+
+test('the session on screen starts the key helper once, from the mod’s own folder', async ($, on) => {
+  const keys = keyHelper(on)
+  const { clock, ui } = await playing($, on)
+  await onScreen(ui)
+  await clock.settle()
+  await onScreen(ui) // its window focused again: the helper still runs
+  await clock.settle()
+  expect(keys.spawns).toHaveLength(1)
+  expect(keys.spawns[0]?.[0]).toMatch(/\/bin\/speakit-keys$/)
+  await ui.unmount()
+})
+
+test('⌃⌥⌘R pauses the reply playing, and resumes it', async ($, on) => {
+  const keys = keyHelper(on)
+  const { clock, s, ui } = await playing($, on)
+  await onScreen(ui)
+  await clock.settle()
+  keys.say('ready')
+  keys.say('press')
+  await clock.settle()
+  expect(s.jobs[0]?.state).toBe('paused')
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  keys.say('press')
+  await clock.settle()
+  expect(s.jobs[0]?.state).toBe('playing')
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  await ui.unmount()
+})
+
+test('⌃⌥⌘R with nothing playing reads the last reply, even with auto-read off', async ($, on) => {
+  const keys = keyHelper(on)
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.put('autoRead', false)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(0)
+  await onScreen(ui)
+  await clock.settle()
+  keys.say('press')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  await ui.unmount()
+})
+
+test('⌃⌥⌘R before any reply does nothing', async ($, on) => {
+  const keys = keyHelper(on)
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await onScreen(ui)
+  await clock.settle()
+  keys.say('press')
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(0)
+  expect(s.toasts).toEqual([])
+  await ui.unmount()
+})
+
+test('another app holding ⌃⌥⌘R gets one quiet notice', async ($, on) => {
+  const keys = keyHelper(on)
+  const { clock, s, ui } = await playing($, on)
+  await onScreen(ui)
+  await clock.settle()
+  keys.say('taken')
+  keys.say('taken')
+  await clock.settle()
+  expect(s.toasts).toHaveLength(1)
+  expect(s.toasts[0]).toContain('⌃⌥⌘R')
+  await ui.unmount()
+})
+
+test('a helper that ended (another session took the key) starts again when this session is shown', async ($, on) => {
+  const keys = keyHelper(on)
+  const { clock, ui } = await playing($, on)
+  await onScreen(ui)
+  await clock.settle()
+  keys.end()
+  await clock.settle()
+  await onScreen(ui)
+  await clock.settle()
+  expect(keys.spawns).toHaveLength(2)
+  await ui.unmount()
+})
+
+test('no helper on the terminal, or when the mod has no built helper', async ($, on) => {
+  const keys = keyHelper(on)
+  const { clock, s, ui } = await playing($, on, STORY, 'terminal')
+  await onScreen(ui)
+  await clock.settle()
+  expect(keys.spawns).toHaveLength(0)
+  await ui.unmount()
+  s.mode.hasKeys = false
+  const desk = await $.ui.mount(HINT('desktop'))
+  await onScreen(desk)
+  await clock.settle()
+  expect(keys.spawns).toHaveLength(0)
+  expect(s.toasts).toEqual([])
+  await desk.unmount()
 })
