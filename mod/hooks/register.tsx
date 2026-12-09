@@ -679,7 +679,9 @@ function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = IC
   return (
     <Box key={`${id}-icon`} width={columns} height={1} alignItems="center" justifyContent="center">
       <Svg source={svg} alt={alt ?? label} width={px[0]} height={px[1]} />
-      <Box position="absolute">
+      {/* Keyed, so a redraw (the clock ticks each second while playing) keeps this node and its
+          hover rather than building it anew, which made every hover flicker. */}
+      <Box key={`${id}-hit`} position="absolute">
         <Button key={id} plain dimColor={dim ?? false} label={label} onPress={onPress}>
           <Text>{' '.repeat(hoverSpaces ?? columns)}</Text>
         </Button>
@@ -792,7 +794,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           <Text>{'  '}</Text>
           <Box key="bar" width={SCRUB_COLUMNS} height={1} alignItems="center">
             {Svg && <Svg source={barSvg(drawn)} alt="Progress" width={SCRUB_PX} height={ICON_PX} />}
-            <Box position="absolute">
+            <Box key="bar-hit" position="absolute">
               <Client
                 key="scrub"
                 module="./scrub.tsx"
