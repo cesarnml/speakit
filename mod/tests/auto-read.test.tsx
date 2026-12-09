@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { SAYIT_CLI } from '../hooks/sayit'
+import { keyHintSvg } from '../hooks/register'
 
 // Each test plays the engine and SayIt beneath the mod. The fake SayIt behaves like the 0.4 CLI:
 // `speak` answers a `queued` job that then plays and interrupts what was playing (queued jobs
@@ -2684,4 +2685,12 @@ test('the terminal has no tooltip', async ($, on) => {
   const { ui } = await playing($, on, STORY, 'terminal')
   expect(await ui.find({ key: 'play-pause-tip' })).toBeUndefined()
   await ui.unmount()
+})
+
+test('the key hint keeps its keycap in one place for Play and Pause', () => {
+  const at = (svg: string) => svg.match(/<rect x="([\d.]+)"/)?.[1]
+  const play = keyHintSvg('Play', '⌃⌥P')
+  const pause = keyHintSvg('Pause', '⌃⌥P')
+  expect(at(play.svg)).toBe(at(pause.svg))
+  expect(play.width).toBe(pause.width)
 })

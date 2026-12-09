@@ -1113,10 +1113,11 @@ const KEYCAP_W = 38
 
 /**
  * The hint as one drawing: the action, then the key as a keycap (a thin outline, a faint inset, a
- * heavier bottom edge) close after it.
+ * heavier bottom edge) at one place for either action.
  */
 export function keyHintSvg(action: string, keys: string): { svg: string; width: number } {
-  const x = (HINT_TEXT_PX[action] ?? action.length * 7) + HINT_GAP_PX
+  // One place for the keycap, after the longer word: toggling Play and Pause moves nothing.
+  const x = Math.max(HINT_TEXT_PX.Pause ?? 0, HINT_TEXT_PX[action] ?? action.length * 7) + HINT_GAP_PX
   const width = Math.ceil(x + KEYCAP_W + 1)
   const mid = x + KEYCAP_W / 2
   return {
