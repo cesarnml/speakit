@@ -209,15 +209,21 @@ const prompt = (kind: string, extra: Record<string, unknown> = {}) =>
 
 const start = (surface: 'terminal' | 'desktop' = 'desktop') => ({ cwd: '/', surface, isInteractive: true })
 
-// Where the chip draws: the hint line under the prompt, bottom left.
-const HINT = (surface: 'terminal' | 'desktop') =>
+// Where the chip draws: the band above the prompt, top left, on every surface.
+const band = (surface: 'terminal' | 'desktop', hasSurvey = false) =>
   ({
     plugin: 'make-it-known',
     surface,
-    component: 'PromptHint',
-    props: { isDraft: false, isWorking: false, hint: '? for shortcuts' },
+    component: 'AbovePrompt',
+    props: { hasSurvey, isCollapsed: false, isWorking: false, maxRows: 10, maxColumns: 100 },
   }) as never
-const FOOTER_DESKTOP = { plugin: 'make-it-known', surface: 'desktop', component: 'SessionMode', props: { modes: [] } } as never
+const HINT = (surface: 'terminal' | 'desktop') => band(surface)
+const HINT_LINE_DESKTOP = {
+  plugin: 'make-it-known',
+  surface: 'desktop',
+  component: 'PromptHint',
+  props: { isDraft: false, isWorking: false, hint: '? for shortcuts' },
+} as never
 
 // ── Reading a reply ─────────────────────────────────────────────────────────────────────────
 
@@ -501,9 +507,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'auto-read' })
     expect(s.store.get('autoRead')).toBe(true)
     expect(await chip()).toMatchObject({ label: '〰 Read aloud', dimColor: false })
-    // The app's own hint still draws, after the chip.
+    // The band row is the chip alone; the player joins it while a reply plays.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string }[]
-    expect(row.map(c => c.type)).toEqual(['Button', 'Text', 'engine'])
+    expect(row.map(c => c.type)).toEqual(['Button', 'Text'])
     await ui.unmount()
   })
 }
@@ -1244,15 +1250,18 @@ test('a seek stops short of audio SayIt has not made yet', async ($, on) => {
   await ui.unmount()
 })
 
-test('on desktop the chip sits on the hint line and leaves the footer row to the app', async ($, on) => {
+test('the chip sits in the band above the prompt and leaves the hint line to the app; a survey takes the band', async ($, on) => {
   const clock = mock.clock(on)
   fake(on)
   await $.session.start(start())
-  const footer = await $.ui.mount(FOOTER_DESKTOP)
+  const line = await $.ui.mount(HINT_LINE_DESKTOP)
   await clock.settle()
-  expect(await footer.find({ key: 'auto-read' })).toBeUndefined()
-  const line = await $.ui.mount(HINT('desktop'))
-  expect(await line.find({ key: 'auto-read' })).toBeDefined()
+  expect(await line.find({ key: 'auto-read' })).toBeUndefined()
+  const survey = await $.ui.mount(band('desktop', true))
+  expect(await survey.find({ key: 'auto-read' })).toBeUndefined()
+  const top = await $.ui.mount(band('desktop'))
+  expect(await top.find({ key: 'auto-read' })).toBeDefined()
   await line.unmount()
-  await footer.unmount()
+  await survey.unmount()
+  await top.unmount()
 })

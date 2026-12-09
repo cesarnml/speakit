@@ -406,18 +406,20 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Bottom left, on the hint line under the prompt, on every surface. (The desktop's footer row
-  // beside the model also takes buttons, through 'SessionMode', but it is crowded when narrow.)
-  on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
-    return drawChip($, $.ui.resolve(e), () => next(e))
+  // Top left, in the band above the prompt, on every surface: out of the way of the footer's
+  // model and permission labels at any width. (The desktop's footer row also takes buttons, via
+  // 'SessionMode', and the hint line via 'PromptHint', if it ever moves back.)
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e) // a survey holds the band
+    return drawChip($, $.ui.resolve(e))
   })
 }
 
-/** The auto-read chip and, while a reply plays, the player; then what the app draws there. */
+/** The auto-read chip and, while a reply plays, the player. */
 // The elements differ by surface; these are the ones every surface here has.
 type ChipElements = { Box: unknown; Button: unknown; Text: unknown }
 
-async function drawChip($: EngineInterface, resolved: object, drawRest: () => Promise<unknown>) {
+async function drawChip($: EngineInterface, resolved: object) {
     const elements = resolved as ChipElements as any // eslint-disable-line @typescript-eslint/no-explicit-any
     const { Box, Button, Text } = elements
     const isOn = await read($, autoRead)
@@ -468,10 +470,8 @@ async function drawChip($: EngineInterface, resolved: object, drawRest: () => Pr
               />
             ))}
             <Text dimColor> {formatTime(p.elapsed)}</Text>
-            <Text>  </Text>
           </Box>
         )}
-        {(await drawRest()) as never}
       </Box>
     )
 }
