@@ -743,7 +743,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             onPress={toggle}
             columns={WORDMARK_COLUMNS}
             px={WORDMARK_PX}
-            hoverSpaces={13} // ten stopped short of "It"
+            hoverSpaces={15} // fewer stop short of the bubble's edge and "It"
           />
         ) : (
           <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
@@ -823,6 +823,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
               onPress={rest ? () => chooseIdleRate($) : () => chooseRate($)}
               columns={SPEED_COLUMNS}
               px={SPEED_PX}
+              hoverSpaces={4} // five sits loose around the pill
             />
           ) : (
             <Button key="speed" plain label={formatRate(p ? p.rate : idleShow.rate)} onPress={rest ? () => chooseIdleRate($) : () => chooseRate($)}>
