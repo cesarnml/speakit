@@ -1282,7 +1282,8 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             dim={rest}
             onPress={rest ? idle : () => skipBy($, SKIP_S)}
           />
-          <Text>{'  '}</Text>
+          {/* The terminal's spacer; elsewhere the centred bar's own slot is the gap (even with the time's). */}
+          {!Svg && <Text>{'  '}</Text>}
           <Box key="bar" width={SCRUB_COLUMNS} height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
             {Svg && <Svg source={barSvg(shownBar)} alt="Progress" width={SCRUB_PX} height={ICON_PX} />}
             <Box key="bar-hit" position="absolute">
