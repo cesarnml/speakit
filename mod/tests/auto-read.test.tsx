@@ -1028,7 +1028,20 @@ test('the bar turns a click into a seek message at that share of its width', asy
   await acts(ui).resize({ columns: 16, rows: 1, in: 'scrub' })
   await acts(ui).pointer({ type: 'down', x: 4, y: 0, button: 'left', in: 'scrub' }) // the middle of cell 4: 4.5 of 16
   await clock.settle()
-  expect(r1(seeks(s).at(-1))).toBe(1.9) // 4.5 / 16 of 6.8 s
+  // The drawn bar (128 px) is centred in the 16 cells (about 144 px): 8/9 of a cell short each end.
+  expect(r1(seeks(s).at(-1))).toBe(1.7) // (4.5 − 0.89) / (16 − 1.78) of 6.8 s
+  await ui.unmount()
+})
+
+test('clicks count along the drawn bar, not its slot: its start is 0, and near its end is near the end', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  await acts(ui).resize({ columns: 16, rows: 1, in: 'scrub' })
+  await acts(ui).pointer({ type: 'down', x: 0, y: 0, button: 'left', in: 'scrub' }) // left of the drawn bar
+  await clock.settle()
+  expect(r1(seeks(s).at(-1))).toBe(0) // counted along the slot: 0.2
+  await acts(ui).pointer({ type: 'down', x: 14, y: 0, button: 'left', in: 'scrub' })
+  await clock.settle()
+  expect(seeks(s).at(-1)).toBeGreaterThan(6.3) // along the slot: 6.2
   await ui.unmount()
 })
 

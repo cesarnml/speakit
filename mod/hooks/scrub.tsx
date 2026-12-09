@@ -7,7 +7,7 @@ import type { Anchor, CountState } from './clock'
  * played, and whether this draws the bar at all. On the terminal it counts on by itself between
  * anchors, as the clock does, so steady playback needs no redraw of the band.
  */
-export type ScrubProps = Anchor & { color: string; isDrawn?: boolean }
+export type ScrubProps = Anchor & { color: string; isDrawn?: boolean; inset?: number }
 
 /** Off the terminal the bar only remembers whether its window had the focus at its last draw. */
 type FocusState = { isFocused: boolean }
@@ -29,7 +29,9 @@ const Scrub: ClientModule<ScrubProps, CountState | FocusState> = (props, surface
   surface.onPointer(e => {
     if (e.type !== 'down' || (e.button !== undefined && e.button !== 'left')) return
     const x = e.fine?.x ?? e.x + 0.5
-    surface.post({ seek: Math.min(1, Math.max(0, x / columns)) })
+    // Off the terminal the drawn bar is centred in the slot, `inset` cells short of each end.
+    const inset = Math.min(columns / 4, Math.max(0, props.inset ?? 0))
+    surface.post({ seek: Math.min(1, Math.max(0, (x - inset) / (columns - 2 * inset))) })
   })
   // Off the terminal an Svg beneath draws the bar and glides it; this only takes the clicks, and
   // counts nothing. It also says when its session is on screen (drawn, or its window focused

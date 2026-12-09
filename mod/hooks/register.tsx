@@ -985,7 +985,9 @@ const INK = '#A8AEB5' // the icons: a neutral that reads on light and dark; teal
 const FADED = '#8A8F9866' // a disabled icon
 const DIM_MARK = '#8A8F98' // the mark while off
 const STOP = '\u25A0\uFE0E'
-const SCRUB_PX = 128 // the drawn bar, about SCRUB_COLUMNS cells wide
+const SCRUB_PX = 128 // the drawn bar, centred in its SCRUB_COLUMNS cells: even gaps either side
+const CELL_PX = 9 // a desktop cell, about
+const SCRUB_INSET = Math.max(0, (SCRUB_COLUMNS * CELL_PX - SCRUB_PX) / 2 / CELL_PX) // cells left of the drawn bar
 const ICON_PX = 20
 const ICON_COLUMNS = 3
 const FONT = '-apple-system,BlinkMacSystemFont,system-ui,sans-serif'
@@ -1281,7 +1283,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             onPress={rest ? idle : () => skipBy($, SKIP_S)}
           />
           <Text>{'  '}</Text>
-          <Box key="bar" width={SCRUB_COLUMNS} height={1} alignItems="center">
+          <Box key="bar" width={SCRUB_COLUMNS} height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
             {Svg && <Svg source={barSvg(shownBar)} alt="Progress" width={SCRUB_PX} height={ICON_PX} />}
             <Box key="bar-hit" position="absolute">
               <Client
@@ -1293,6 +1295,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
                   ...clockProps, // on the terminal it counts on from the anchor, as the time does
                   color: TEAL,
                   isDrawn: !Svg, // off the terminal the Svg beneath draws the bar
+                  inset: Svg ? SCRUB_INSET : 0, // clicks count along the drawn bar, not its slot
                 }}
               />
             </Box>
