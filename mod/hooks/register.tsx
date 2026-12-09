@@ -1066,7 +1066,7 @@ export function speedSvg(rate: number): string {
 }
 
 function stopIconSvg(color: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="${color}"/></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.2" fill="${color}"/></svg>`
 }
 
 /**
