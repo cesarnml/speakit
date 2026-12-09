@@ -98,6 +98,7 @@ const session = {
   starts: 0, // bumped by each readAloud: the latest start wins
   rateOnResume: undefined as number | undefined, // a speed chosen while paused, applied by ▶
   respeakOnResume: false, // paused, a seek moved before the part SayIt holds: ▶ re-speaks from there
+  heldAt: 0, // with respeakOnResume, where SayIt holds the paused job, in reply time
   anchor: undefined as { elapsed: number; at: number; isPlaying: boolean; rate: number; duration: number } | undefined,
   barSeq: 0,
   drawSeq: 0, // bumped by each draw of the band: its Clients count on from that draw
@@ -521,6 +522,8 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
     // Read again: a pause pressed while SayIt started the job holds for it too.
     const isPaused = (await read($, player))?.state === 'paused'
     if (isPaused) await control($, 'pause')
+    // ■ or a newer start while that pause went out: the player stays down (stopReading stopped the job).
+    if (generation !== session.generation || session.stops !== stopsAtStart) return true
     session.offset = at.time
     session.charOffset = at.char
     void followPlayback($, job, rate, isPaused).catch(() => undefined)
@@ -595,6 +598,7 @@ async function seekTo($: Host & StoreHost & ClockHost & StateDollar, t: number):
     return
   }
   if (t < session.offset - 0.05) {
+    if (cur.state === 'paused' && !session.respeakOnResume) session.heldAt = await position($, cur) // before this seek
     await showPlayer($, (q): Player => q && { ...q, elapsed: Math.max(0, t) })
     // Paused, nothing is sent: a new reading would start at once (as with a speed), so ▶ re-speaks
     // from here, at the speed chosen meanwhile, if any.
@@ -622,6 +626,8 @@ async function togglePause($: Host & StoreHost & StateDollar & ClockHost): Promi
   // The latest speed clicked: one still settling, else one settled while paused.
   const chosen = pausing ? undefined : (session.pendingRate ?? session.rateOnResume)
   const isSought = session.respeakOnResume
+  // Where SayIt holds the paused job: a refused re-speak resumes there, not at a time sought before it.
+  const held = session.heldAt
   session.rateOnResume = undefined
   session.respeakOnResume = false
   if (!pausing && (isSought || (chosen !== undefined && Math.abs(chosen - session.audioRate) >= 0.01))) {
@@ -648,7 +654,8 @@ async function togglePause($: Host & StoreHost & StateDollar & ClockHost): Promi
       return
     }
     const isResumed = await control($, 'resume')
-    await showPlayer($, (p): Player => p && { ...p, elapsed: at, state: isResumed ? 'playing' : 'paused', rate: session.audioRate })
+    const resumedAt = isSought ? held : at
+    await showPlayer($, (p): Player => p && { ...p, elapsed: resumedAt, state: isResumed ? 'playing' : 'paused', rate: session.audioRate })
     return
   }
   const at = await position($, cur) // where the clock has counted to: the pause holds it there

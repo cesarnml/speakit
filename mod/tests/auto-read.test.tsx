@@ -2100,6 +2100,51 @@ test('▶ with a chosen speed that SayIt refuses keeps the speed that really pla
   await ui.unmount()
 })
 
+test('■ while a re-speak pauses its new reading: the player does not come back', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await press(ui, 'play-pause') // ⏸ while SayIt starts job-2: it must be paused once taken
+  const pausing = s.holdCommand('pause')
+  held.open()
+  await clock.settle()
+  await press(ui, 'stop')
+  const checks = s.ran.length
+  pausing.open()
+  await clock.settle()
+  expect(s.ran.slice(checks).filter(r => r.argv[1] === 'status')).toEqual([])
+  expect((await props(ui, 'stop'))?.dimColor).toBe(true)
+  await ui.unmount()
+})
+
+test('paused after a seek back, a ▶ SayIt refuses shows where the reading really resumes', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600) // job-2 from “here”, 3.4 s into the reply
+  s.audio.get('job-2')!.elapsed = 1
+  await clock.advance(1_000) // 1 s into job-2: about 4.4 s into the reply
+  await press(ui, 'play-pause')
+  await clock.settle()
+  const pausedAt = await timeText(ui)
+  await scrub(ui, 0)
+  await clock.settle()
+  expect(await timeText(ui)).toBe('0:00')
+  s.mode.speak = 'refuse'
+  const report = s.holdCommand('status') // until SayIt's next report, the player's own write shows
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(await timeText(ui)).toBe(pausedAt) // SayIt resumes job-2 where it was paused
+  report.open()
+  await clock.settle()
+  expect(await timeText(ui)).toBe('0:04') // SayIt's own report: 1 s into job-2, 3.4 s in
+  await ui.unmount()
+})
+
 test('a re-speak SayIt takes late cannot cancel a newer reply', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
   s.audio.get('job-1')!.elapsed = 3
