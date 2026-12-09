@@ -6,7 +6,7 @@ import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { CLOCK_COLUMNS } from './clock'
 import type { ClockProps } from './clock'
 import { SCRUB_COLUMNS } from './scrub'
-import { SAYIT_CLI, control, isLive, listJobs, speak, status, stopIfLive } from './sayit'
+import { SAYIT_CLI, control, isLive, listJobs, speak, status, stopIfLive, useVoice } from './sayit'
 import type { Host, Playback } from './sayit'
 import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
 import type { DictionaryHost } from './dictionary'
@@ -481,6 +481,7 @@ async function readAloud(
   if ((!isOn && !force) || !(await read($, hasSayIt))) return
   // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
   text = await spokenForm($, text)
+  void tellMacVoiceOnce($).catch(() => undefined)
   if (session.promptCount !== localAtStart) return // overtaken before SayIt heard of it
   const start = ++session.starts // only a start that will speak overtakes one waiting its turn
   session.startingRead = start
@@ -514,7 +515,7 @@ async function startReading(
     job = taken
   } catch {
     // The CLI could not start, or SayIt took too long. Only a missing CLI changes the chip.
-    if (!(await $.fs.exists(SAYIT_CLI))) {
+    if ((await findVoice($ as unknown as FsHost & { plugin: { root: string } })) === undefined) {
       await update($, hasSayIt, () => false)
       $.ui.toast(GET_SAYIT)
     }
@@ -763,9 +764,36 @@ function heldTarget(local: number): number {
 }
 
 // ── The ⌃⌥P key ───────────────────────────────────────────────────────────────────────────────
-// A small helper (helper/speakit-keys.swift, built into bin/) holds the key while Claude is the app
+// A small helper (helper/keys.swift, built into helper/speakit-helper) holds the key while Claude is the app
 // in front and prints `press` on each press. The session on screen starts it (its bar says so);
 // a newer helper retires the last one, so the key acts on the session you are looking at.
+
+// ── The voice ───────────────────────────────────────────────────────────────────────────────
+// SayIt when it is installed; else the Mac's own voices, through the mod's helper.
+
+const MAC_VOICE_KEY = 'toldMacVoice' // shared: the Mac-voice notice is shown once, ever
+const MAC_VOICE = 'SpeakIt is reading with the Mac’s own voice. For natural voices, get SayIt: github.com/callebtc/sayit'
+let voice: 'sayit' | 'mac' | undefined
+
+const helperPath = ($: { plugin: { root: string } }) => `${$.plugin.root}/helper/speakit-helper`
+
+/** Picks the voice to read with, and points the SayIt commands at it; undefined when there is none. */
+async function findVoice($: FsHost & { plugin: { root: string } }): Promise<'sayit' | 'mac' | undefined> {
+  const [hasSayIt, hasHelper] = await Promise.all([
+    $.fs.exists(SAYIT_CLI).catch(() => true), // unsure: keep to SayIt, as before
+    $.fs.exists(helperPath($)).catch(() => false),
+  ])
+  voice = hasSayIt ? 'sayit' : hasHelper ? 'mac' : undefined
+  useVoice(voice === 'mac' ? [helperPath($), 'voice'] : [SAYIT_CLI])
+  return voice
+}
+
+/** The first reading with the Mac's voice says so, once ever, pointing to SayIt. */
+async function tellMacVoiceOnce($: StoreHost & ToastHost): Promise<void> {
+  if (voice !== 'mac' || (await $.store.get(MAC_VOICE_KEY)) === true) return
+  await $.store.set(MAC_VOICE_KEY, true)
+  $.ui.toast(MAC_VOICE)
+}
 
 const KEYS = '⌃⌥P'
 const keys = { isRunning: false, saidTaken: false }
@@ -774,7 +802,7 @@ const keys = { isRunning: false, saidTaken: false }
 type KeysHost = Host & StoreHost & ToastHost & FsHost & ClockHost & StateDollar
 async function holdKeys($: KeysHost & { plugin: { root: string }; process: EngineInterface['process'] }, resume?: number): Promise<void> {
   if (keys.isRunning) return
-  const helper = `${$.plugin.root}/bin/speakit-keys`
+  const helper = helperPath($)
   keys.isRunning = true
   try {
     if (!(await $.fs.exists(helper))) return
@@ -989,7 +1017,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     void registerDictionaryTools($).catch(() => undefined)
-    const [isOn, found] = await Promise.all([isAutoReadOn($), $.fs.exists(SAYIT_CLI).catch(() => true)])
+    const [isOn, found] = await Promise.all([isAutoReadOn($), findVoice($).then(v => v !== undefined)])
     await update($, autoRead, () => isOn)
     await update($, hasSayIt, () => found)
     // A reload starts the module over with no follower: take the player down, then follow again
@@ -1290,7 +1318,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const toggle = async () => {
       if (!found) {
         // Look again: SayIt may have been installed since.
-        if (await $.fs.exists(SAYIT_CLI)) await update($, hasSayIt, () => true)
+        if ((await findVoice($)) !== undefined) await update($, hasSayIt, () => true)
         else $.ui.toast(GET_SAYIT)
         return
       }

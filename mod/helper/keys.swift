@@ -1,4 +1,4 @@
-// SpeakIt's key helper: holds ⌃⌥P while Claude is the app in front, and prints `press` on each
+// The helper's key mode: holds ⌃⌥P while Claude is the app in front, and prints `press` on each
 // press for the mod that started it. The mod reads its output; nothing else talks to it.
 //
 // - A plain hotkey (Carbon's RegisterEventHotKey) needs no Accessibility or Input Monitoring grant.
@@ -18,7 +18,6 @@ import Carbon
 import Darwin
 
 let claudeBundleID = "com.anthropic.claudefordesktop"
-let helperName = "speakit-keys"
 let keyCode = UInt32(kVK_ANSI_P)
 let modifiers = UInt32(controlKey | optionKey)
 
@@ -27,24 +26,8 @@ func say(_ word: String) {
   note(word)
 }
 
-/** A line in ~/.claude/speakit/keys.log, kept short (it starts over past 64 KB), to see what happened. */
-func note(_ line: String) {
-  let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/speakit/keys.log")
-  try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
-  let size = (try? FileManager.default.attributesOfItem(atPath: log.path)[.size] as? Int) ?? 0
-  if size > 65_536 { try? FileManager.default.removeItem(at: log) }
-  let stamp = ISO8601DateFormatter().string(from: Date())
-  let text = "\(stamp) [\(getpid())] \(line)\n"
-  if let h = try? FileHandle(forWritingTo: log) {
-    h.seekToEndOfFile(); h.write(text.data(using: .utf8)!); try? h.close()
-  } else {
-    try? text.write(to: log, atomically: false, encoding: .utf8)
-  }
-}
-
 // ── One helper at a time ────────────────────────────────────────────────────────────────────
 
-let stateDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/speakit")
 let pidFile = stateDir.appendingPathComponent("keys.pid")
 
 /** Whether `pid` is a running SpeakIt key helper (not some other process that reused the pid). */
@@ -104,10 +87,6 @@ func releaseKey() {
 }
 
 var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-  say("press")
-  return noErr
-}, 1, &pressed, nil, nil)
 
 func follow(_ app: NSRunningApplication?) {
   if app?.bundleIdentifier == claudeBundleID { holdKey() } else { releaseKey() }
@@ -116,43 +95,53 @@ func follow(_ app: NSRunningApplication?) {
 
 // ── Start ─────────────────────────────────────────────────────────────────────────────────────
 
-let parent = getppid()
-note("start: \(CommandLine.arguments.dropFirst().joined(separator: " ")) parent \(parent)")
-if parent == 1 { note("quit: no parent"); exit(0) } // started by nobody, or the session already ended
+/** The key mode: `speakit-helper [--resume <pid>]`. */
+func runKeys(_ args: [String]) -> Never {
+  logName = "keys.log"
+  InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+    say("press")
+    return noErr
+  }, 1, &pressed, nil, nil)
 
-let args = CommandLine.arguments
-if let i = args.firstIndex(of: "--resume"), i + 1 < args.count {
-  let mine = pid_t(args[i + 1])
-  if let text = try? String(contentsOf: pidFile, encoding: .utf8),
-     let holder = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-     holder != mine, isHelper(holder) {
-    say("busy")
-    exit(0)
+
+  let parent = getppid()
+  note("start: \(CommandLine.arguments.dropFirst().joined(separator: " ")) parent \(parent)")
+  if parent == 1 { note("quit: no parent"); exit(0) } // started by nobody, or the session already ended
+
+  if let i = args.firstIndex(of: "--resume"), i + 1 < args.count {
+    let mine = pid_t(args[i + 1])
+    if let text = try? String(contentsOf: pidFile, encoding: .utf8),
+       let holder = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+       holder != mine, isHelper(holder) {
+      say("busy")
+      exit(0)
+    }
   }
+
+  retirePrevious()
+  claimPidFile()
+
+  // The session that started us ends: so do we. Waiting on it costs nothing.
+  let parentWatch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
+  parentWatch.setEventHandler { quit("its session ended") }
+  parentWatch.resume()
+
+  // A newer helper took over, or the mod stopped us.
+  signal(SIGTERM, SIG_IGN)
+  let termWatch = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+  termWatch.setEventHandler { releaseKey(); quit("stopped (a newer helper took over, or the mod)") }
+  termWatch.resume()
+
+  NSWorkspace.shared.notificationCenter.addObserver(
+    forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+  ) { note in
+    follow(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+  }
+  follow(NSWorkspace.shared.frontmostApplication)
+  say("ready \(getpid())")
+
+  let app = NSApplication.shared
+  app.setActivationPolicy(.prohibited) // no Dock icon, no menu bar
+  app.run()
+  exit(0)
 }
-
-retirePrevious()
-claimPidFile()
-
-// The session that started us ends: so do we. Waiting on it costs nothing.
-let parentWatch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
-parentWatch.setEventHandler { quit("its session ended") }
-parentWatch.resume()
-
-// A newer helper took over, or the mod stopped us.
-signal(SIGTERM, SIG_IGN)
-let termWatch = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-termWatch.setEventHandler { releaseKey(); quit("stopped (a newer helper took over, or the mod)") }
-termWatch.resume()
-
-NSWorkspace.shared.notificationCenter.addObserver(
-  forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-) { note in
-  follow(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
-}
-follow(NSWorkspace.shared.frontmostApplication)
-say("ready \(getpid())")
-
-let app = NSApplication.shared
-app.setActivationPolicy(.prohibited) // no Dock icon, no menu bar
-app.run()

@@ -9,6 +9,11 @@ import { keyHintSvg } from '../hooks/register'
 // one; `status` reports the active job's audio (0.1 s per character, one chunk per sentence pair);
 // `pause`, `resume` and `seek` act on it. `store.*` is the versioned store all sessions share.
 
+/** The mod's built helper: the ⌃⌥P key, and the Mac voice when SayIt is not installed. */
+const HELPER = '/helper/speakit-helper'
+/** The command a run gave SayIt or the Mac voice. */
+const sub = (r: { argv: readonly string[] }) => (r.argv[1] === 'voice' ? r.argv[2] : r.argv[1])
+
 type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
 type Job = { id: string; state: string }
 type Ran = { argv: readonly string[]; stdin?: string }
@@ -54,8 +59,11 @@ function fake(on: TestOn, options: FakeOptions = {}) {
 
   on('process.run', async (_, e) => {
     ran.push({ argv: e.argv, stdin: e.init?.stdin })
-    const [cmd, sub] = e.argv
-    if (cmd !== SAYIT_CLI) return out(127, '', 'not found')
+    // SayIt's CLI, or the helper's Mac voice answering the same commands (`helper voice <sub>`).
+    const isMac = e.argv[0]?.endsWith(HELPER) === true && e.argv[1] === 'voice'
+    if (e.argv[0] !== SAYIT_CLI && !(isMac && mode.hasKeys)) return out(127, '', 'not found')
+    const args = isMac ? e.argv.slice(2) : e.argv.slice(1)
+    const [sub] = args
     const before = commandGates.get(sub ?? '')?.shift()
     if (before) await before
     if (sub === 'speak') {
@@ -115,7 +123,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
       if (!job) return out(1, '', 'Nothing is playing.')
       if (sub === 'pause') job.state = 'paused'
       if (sub === 'resume') job.state = 'playing'
-      if (sub === 'seek') audio.get(job.id)!.elapsed = Number(e.argv[2])
+      if (sub === 'seek') audio.get(job.id)!.elapsed = Number(args[1])
       return out(0)
     }
     if (sub === 'stop') {
@@ -127,7 +135,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     }
     return out(64, '', 'unknown')
   })
-  on('fs.exists', (_, e) => ({ value: (e.path === SAYIT_CLI && mode.hasCli) || (e.path.endsWith('/bin/speakit-keys') && mode.hasKeys) }))
+  on('fs.exists', (_, e) => ({ value: (e.path === SAYIT_CLI && mode.hasCli) || (e.path.endsWith(HELPER) && mode.hasKeys) }))
   on('store.get', async (_, e) => {
     if (storeGate) await storeGate
     const value = store.get(e.key)
@@ -161,8 +169,8 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     store,
     toasts,
     mode,
-    speaks: () => ran.filter(r => r.argv[1] === 'speak'),
-    stops: () => ran.filter(r => r.argv[1] === 'stop'),
+    speaks: () => ran.filter(r => sub(r) === 'speak'),
+    stops: () => ran.filter(r => sub(r) === 'stop'),
     /** Holds the next `speak` until the returned gate opens. */
     holdSpeak: () => {
       const g = gate()
@@ -574,9 +582,10 @@ test('the switch flipped in another session shows here by the next prompt, witho
 
 // ── Without SayIt ───────────────────────────────────────────────────────────────────────────
 
-test('without SayIt installed: the chip says so, replies start no process, a click explains', async ($, on) => {
+test('without SayIt or the helper: the chip says so, replies start no process, a click explains', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on, { hasCli: false })
+  s.mode.hasKeys = false // no helper built, so no Mac voice either
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   expect((await ui.find({ key: 'auto-read' }))?.props).toMatchObject({ label: '〰 Get SayIt', dimColor: true })
@@ -597,6 +606,7 @@ test('SayIt removed mid-session: one toast, the chip updates, and later replies 
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   s.mode.hasCli = false
+  s.mode.hasKeys = false
   await $.turn.complete(reply('one'))
   await clock.settle()
   await $.turn.complete(reply('two'))
@@ -628,6 +638,7 @@ test('SayIt slow or failing to start (but installed): silent, and the next reply
 
 test('installing SayIt later: a click on the chip finds it', async ($, on) => {
   const s = fake(on, { hasCli: false })
+  s.mode.hasKeys = false
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   s.mode.hasCli = true
@@ -638,6 +649,40 @@ test('installing SayIt later: a click on the chip finds it', async ($, on) => {
   await ui.unmount()
 })
 
+
+test('without SayIt, replies are read with the Mac’s own voice through the helper, and the player works', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on, { hasCli: false })
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 SpeakIt') // a voice is there
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.speaks().at(-1)?.argv).toEqual([expect.stringMatching(/\/helper\/speakit-helper$/), 'voice', 'speak', '--detach', '--json', '--allow-long-text'])
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.ran.at(-1)?.argv.slice(1)).toEqual(['voice', 'pause'])
+  expect(s.ran.some(r => r.argv[0] === SAYIT_CLI)).toBe(false)
+  // Said once, ever: the Mac voice is a fallback, SayIt the better voice.
+  expect(s.toasts).toEqual([expect.stringContaining('github.com/callebtc/sayit')])
+  await $.turn.complete(reply('Another one.'))
+  await clock.settle()
+  expect(s.toasts).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('with SayIt installed, the Mac voice is never used', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.ran.every(r => r.argv[0] === SAYIT_CLI)).toBe(true)
+  expect(s.toasts).toEqual([])
+})
 
 // ── The wave while a reply plays ────────────────────────────────────────────────────────────
 
@@ -891,7 +936,7 @@ const STORY = 'The first sentence. The second is here. Third one now. And the en
 type Node = { type: string; props?: Record<string, unknown>; children?: (Node & string)[] }
 const props = async (ui: Mounted, key: string) => (await ui.find({ key }))?.props
 const press = (ui: { press: (q: { key: string }) => Promise<unknown> }, key: string) => ui.press({ key })
-const seeks = (s: ReturnType<typeof fake>) => s.ran.filter(r => r.argv[1] === 'seek').map(r => Number(r.argv[2]))
+const seeks = (s: ReturnType<typeof fake>) => s.ran.filter(r => sub(r) === 'seek').map(r => Number(r.argv.at(-1)))
 const speaksWith = (s: ReturnType<typeof fake>) =>
   s.speaks().map(r => ({ rate: r.argv.includes('--rate') ? Number(r.argv[r.argv.indexOf('--rate') + 1]) : undefined, text: r.stdin }))
 // The time reads "elapsed / total": the clock is handed both at each anchor and counts on itself
@@ -2547,7 +2592,7 @@ test('the session on screen starts the key helper once, from the mod’s own fol
   await onScreen(ui) // its window focused again: the helper still runs
   await clock.settle()
   expect(keys.spawns).toHaveLength(1)
-  expect(keys.spawns[0]?.[0]).toMatch(/\/bin\/speakit-keys$/)
+  expect(keys.spawns[0]?.[0]).toMatch(/\/helper\/speakit-helper$/)
   await ui.unmount()
 })
 

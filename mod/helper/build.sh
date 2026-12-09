@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Builds SpeakIt's key helper into ../bin/speakit-keys: one file for Apple Silicon and Intel Macs.
+# Builds SpeakIt's helper (the ⌃⌥P key and the Mac-voice fallback) into ./speakit-helper: one file
+# for Apple Silicon and Intel Macs.
 #
 #   ./build.sh                    build only (unsigned: runs on this Mac, not for sharing)
 #   SIGN_ID="Developer ID Application: Name (TEAMID)" NOTARY_PROFILE=speakit ./build.sh
@@ -10,13 +11,12 @@
 set -euo pipefail
 
 here=${0:A:h}
-out=$here/../bin/speakit-keys
+out=$here/speakit-helper
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "${out:h}"
 for arch in arm64 x86_64; do
-  swiftc -O -target "$arch-apple-macos12" -o "$work/$arch" "$here/speakit-keys.swift"
+  swiftc -O -target "$arch-apple-macos12" -o "$work/$arch" "$here"/*.swift
 done
 lipo -create -output "$out" "$work/arm64" "$work/x86_64"
 echo "built $out ($(lipo -archs "$out"))"
@@ -26,8 +26,8 @@ if [[ -n "${SIGN_ID:-}" ]]; then
   codesign --verify --strict --verbose=2 "$out"
   echo "signed"
   if [[ -n "${NOTARY_PROFILE:-}" ]]; then
-    ditto -c -k "$out" "$work/speakit-keys.zip"
-    result=$(xcrun notarytool submit "$work/speakit-keys.zip" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json)
+    ditto -c -k "$out" "$work/speakit-helper.zip"
+    result=$(xcrun notarytool submit "$work/speakit-helper.zip" --keychain-profile "$NOTARY_PROFILE" --wait --output-format json)
     echo "$result"
     # `--wait` ends without an error when Apple rejects the file: only "Accepted" is notarized.
     if ! /usr/bin/plutil -extract status raw -o - - <<<"$result" | grep -qx Accepted; then
