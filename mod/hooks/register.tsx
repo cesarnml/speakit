@@ -680,14 +680,14 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           />
         )}
         {Svg && <Text> </Text>}
-        {/* Off, the name goes grey and, off the terminal, gets an outline: a button to press to bring
+        {/* Off, the name goes grey and, off the terminal, gets an outline hugging the button itself
+            (no padding of its own), where its hover background ends: a button to press to bring
             it back. The outline is always there (clear while on), and the name is never bold (bold is
             wider), so on and off take the same room and the controls after it never move. */}
         <Box
           key="name"
           borderStyle={Svg ? 'round' : undefined}
           borderColor={Svg ? (found && !isOn ? OUTLINE : CLEAR) : undefined}
-          paddingX={Svg ? 'xs' : undefined}
         >
           <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
             <Text color={found && isOn ? TEAL : undefined}>

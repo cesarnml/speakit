@@ -1536,6 +1536,7 @@ test('off, the name goes grey inside an outline that is there, clear, while on',
   expect((await words()).props.strikethrough).toBeUndefined()
   expect((await ui.find({ key: 'auto-read' }))?.props.dimColor).toBe(true)
   expect(await slot()).toMatchObject({ borderStyle: 'round', borderColor: '#8A8F9888' })
+  expect((await slot())?.paddingX).toBeUndefined() // tight to the button: nothing of its own
   expect((await words()).children.join('')).toBe('MakeItKnown')
   await ui.unmount()
 })
