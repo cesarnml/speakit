@@ -53,6 +53,28 @@ const PAUSE = '\u23F8\uFE0E'
 const PLAY = '\u25B6\uFE0E'
 const RESTART = '\u21BA'
 
+// Make It Known's signal teal (brand/README.md): the chip's words and its mark.
+const TEAL = '#13A08F'
+
+/**
+ * The mark: the 〰 wave inside a speech bubble (brand/logo.svg). While a reply plays the wave
+ * scrolls through the bubble, one period every 1.2 s, drawn by the surface's own CSS: no ticks
+ * of ours. Still, it is the logo as is.
+ */
+export function markSvg(isMoving: boolean, color = TEAL): string {
+  const wave = isMoving
+    ? `<g clip-path="url(#in)"><path class="w" d="M-2 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/></g>`
+    : `<path d="M15 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`
+  const motion = isMoving
+    ? '<style>.w{animation:s 1.2s linear infinite}@keyframes s{from{transform:translateX(0)}to{transform:translateX(-17px)}}@media (prefers-reduced-motion:reduce){.w{animation:none}}</style><defs><clipPath id="in"><rect x="12" y="18" width="40" height="20"/></clipPath></defs>'
+    : ''
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${motion}` +
+    `<path d="M12 9h40a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H29l-11 9v-9h-6a8 8 0 0 1-8-8V17a8 8 0 0 1 8-8z" fill="none" stroke="${color}" stroke-width="5" stroke-linejoin="round"/>` +
+    `${wave}</svg>`
+  )
+}
+
 // Per-process memory; a hot reload starts it over. The store's PROMPTS_KEY covers other
 // sessions; promptCount covers a prompt in this session before its store write lands.
 //
@@ -388,7 +410,10 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     // The main loop's own answer only: no subagent reports, interruptions, refusals or errors.
     if (e.agentId === undefined && e.reason === 'answer' && e.answer.trim() !== '') {
-      void readAloud($, e.answer).catch(() => undefined)
+      // Awaited up to SayIt taking the job (the follower runs on, detached): a reload at the end of
+      // a turn that changed the mod retires this environment's `$` once its hooks return, and a
+      // detached start would never reach SayIt.
+      await readAloud($, e.answer).catch(() => undefined)
     }
     return next(e)
   })
@@ -411,17 +436,19 @@ export const register: Register = on => {
   // 'SessionMode', and the hint line via 'PromptHint', if it ever moves back.)
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e) // a survey holds the band
-    return drawChip($, $.ui.resolve(e))
+    return drawChip($, $.ui.resolve(e), e.surface)
   })
 }
 
 /** The auto-read chip and, while a reply plays, the player. */
 // The elements differ by surface; these are the ones every surface here has.
-type ChipElements = { Box: unknown; Button: unknown; Text: unknown }
+type ChipElements = { Box: unknown; Button: unknown; Text: unknown; Svg?: unknown }
 
-async function drawChip($: EngineInterface, resolved: object) {
+async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const elements = resolved as ChipElements as any // eslint-disable-line @typescript-eslint/no-explicit-any
     const { Box, Button, Text } = elements
+    // The terminal draws characters only: there the 〰 glyph stands in for the mark.
+    const Svg = surface === 'terminal' ? undefined : elements.Svg
     const isOn = await read($, autoRead)
     const found = await read($, hasSayIt)
     const p = await read($, player)
@@ -446,7 +473,20 @@ async function drawChip($: EngineInterface, resolved: object) {
     const lit = p ? litSegments(p.elapsed, p.duration) : 0
     return (
       <Box flexDirection="row" alignItems="center">
-        <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle} />
+        {Svg && (
+          <Svg
+            source={markSvg(isPlaying)}
+            alt={isPlaying ? 'Make It Known, reading aloud' : 'Make It Known'}
+            width={18}
+            height={18}
+          />
+        )}
+        {Svg && <Text> </Text>}
+        <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
+          <Text color={found && isOn ? TEAL : undefined} bold={found && isOn}>
+            {Svg ? label.replace('〰 ', '') : label}
+          </Text>
+        </Button>
         <Text> </Text>
         {p && (
           <Box key="player" flexDirection="row" alignItems="center">

@@ -374,12 +374,13 @@ test('a prompt that lands before SayIt hears of the reply means no speech at all
   const s = fake(on)
   await $.session.start(start())
   const held = s.holdStore() // the reply is still checking the switch
-  await $.turn.complete(reply('too late'))
+  const replied1 = $.turn.complete(reply('too late'))
   await $.prompt.submit(prompt('composer'))
   held.open()
   await clock.settle()
 
   expect(s.speaks().length).toBe(0)
+  await replied1
 })
 
 test('a prompt that lands while SayIt is starting the reply stops it as soon as it starts', async ($, on) => {
@@ -387,7 +388,7 @@ test('a prompt that lands while SayIt is starting the reply stops it as soon as 
   const s = fake(on)
   await $.session.start(start())
   const held = s.holdSpeak()
-  await $.turn.complete(reply('starting'))
+  const replied1 = $.turn.complete(reply('starting'))
   await clock.settle()
   await $.prompt.submit(prompt('composer'))
   await clock.settle()
@@ -397,6 +398,7 @@ test('a prompt that lands while SayIt is starting the reply stops it as soon as 
   expect(s.speaks().length).toBe(1)
   expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'canceled' })
   expect(s.store.has('readingJobs')).toBe(false)
+  await replied1
 })
 
 test('turning auto-read off while SayIt is starting the reply stops it', async ($, on) => {
@@ -405,7 +407,7 @@ test('turning auto-read off while SayIt is starting the reply stops it', async (
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   const held = s.holdSpeak()
-  await $.turn.complete(reply('starting'))
+  const replied1 = $.turn.complete(reply('starting'))
   await clock.settle()
   await ui.press({ key: 'auto-read' })
   held.open()
@@ -414,6 +416,7 @@ test('turning auto-read off while SayIt is starting the reply stops it', async (
   expect(s.store.get('autoRead')).toBe(false)
   expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'canceled' })
   await ui.unmount()
+  await replied1
 })
 
 test('two replies back to back, answered out of order: a prompt still stops the one speaking', async ($, on) => {
@@ -422,9 +425,9 @@ test('two replies back to back, answered out of order: a prompt still stops the 
   await $.session.start(start())
   const first = s.holdSpeak()
   const second = s.holdSpeak()
-  await $.turn.complete(reply('first'))
+  const replied1 = $.turn.complete(reply('first'))
   await clock.settle()
-  await $.turn.complete(reply('second'))
+  const replied2 = $.turn.complete(reply('second'))
   await clock.settle()
   second.open() // the CLI answers the second reply's speak first…
   await clock.settle()
@@ -439,6 +442,8 @@ test('two replies back to back, answered out of order: a prompt still stops the 
   await $.prompt.submit(prompt('composer'))
   await clock.settle()
   expect(s.jobs.filter(j => j.state === 'playing')).toEqual([])
+  await replied1
+  await replied2
 })
 
 test('a prompt in another session while SayIt is starting this reply stops it', async ($, on) => {
@@ -446,7 +451,7 @@ test('a prompt in another session while SayIt is starting this reply stops it', 
   const s = fake(on)
   await $.session.start(start())
   const held = s.holdSpeak()
-  await $.turn.complete(reply('starting'))
+  const replied1 = $.turn.complete(reply('starting'))
   await clock.settle()
   s.put('promptSeq', 1) // the other session's prompt
   held.open()
@@ -454,6 +459,7 @@ test('a prompt in another session while SayIt is starting this reply stops it', 
 
   expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'canceled' })
   expect(s.store.has('readingJobs')).toBe(false)
+  await replied1
 })
 
 test('a job recorded by another session mid-stop is not forgotten', async ($, on) => {
@@ -507,9 +513,9 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.press({ key: 'auto-read' })
     expect(s.store.get('autoRead')).toBe(true)
     expect(await chip()).toMatchObject({ label: '〰 Read aloud', dimColor: false })
-    // The band row is the chip alone; the player joins it while a reply plays.
+    // The band row is the mark (desktop) and the chip; the player joins it while a reply plays.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string }[]
-    expect(row.map(c => c.type)).toEqual(['Button', 'Text'])
+    expect(row.map(c => c.type)).toEqual(surface === 'desktop' ? ['Svg', 'Text', 'Button', 'Text'] : ['Button', 'Text'])
     await ui.unmount()
   })
 }
@@ -802,7 +808,7 @@ test('a reply stopped while SayIt was starting it never waves', async ($, on) =>
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   const held = s.holdSpeak()
-  await $.turn.complete(reply('starting'))
+  const replied1 = $.turn.complete(reply('starting'))
   await clock.settle()
   await $.prompt.submit(prompt('composer'))
   await clock.settle()
@@ -814,6 +820,7 @@ test('a reply stopped while SayIt was starting it never waves', async ($, on) =>
   await clock.advance(10_000)
   expect(jobChecks(s)).toBe(before)
   await ui.unmount()
+  await replied1
 })
 
 test('a reply SayIt refuses never waves', async ($, on) => {
@@ -1264,4 +1271,41 @@ test('the chip sits in the band above the prompt and leaves the hint line to the
   await line.unmount()
   await survey.unmount()
   await top.unmount()
+})
+
+// ── The mark and the accent ─────────────────────────────────────────────────────────────────
+
+test('on desktop the bubble mark sits before a teal "Read aloud", its wave moving only while a reply plays', async ($, on) => {
+  const { ui } = await playing($, on)
+  const mark = async () => (await ui.find({ type: 'Svg' })) as unknown as { props: { source: string; alt: string } }
+  expect((await mark()).props.source).toContain('animation')
+  expect((await mark()).props.alt).toBe('Make It Known, reading aloud')
+  const words = (await ui.find({ key: 'auto-read' })) as unknown as { children: { props: Record<string, unknown>; children: string[] }[] }
+  expect(words.children[0]!.props).toMatchObject({ color: '#13A08F', bold: true })
+  expect(words.children[0]!.children.join('')).toBe('Read aloud')
+  await press(ui, 'play-pause')
+  expect((await mark()).props.source).not.toContain('animation')
+  expect((await mark()).props.alt).toBe('Make It Known')
+  await ui.unmount()
+})
+
+test('the terminal has no Svg: the 〰 glyph leads the teal words', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('terminal'))
+  await clock.settle()
+  expect(await ui.find({ type: 'Svg' })).toBeUndefined()
+  const words = (await ui.find({ key: 'auto-read' })) as unknown as { children: { props: Record<string, unknown>; children: string[] }[] }
+  expect(words.children[0]!.children.join('')).toBe('〰 Read aloud')
+  expect(words.children[0]!.props.color).toBe('#13A08F')
+  await ui.unmount()
+})
+
+test('a reply reaches SayIt before the turn’s hook returns, so a reload at turn end cannot lose it', async ($, on) => {
+  mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  await $.turn.complete(reply('Read me before the reload.'))
+  expect(s.speaks().length).toBe(1)
 })
