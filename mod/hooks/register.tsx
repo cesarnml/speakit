@@ -29,6 +29,8 @@ const following = atom({ plugin: 'make-it-known', key: 'following' } as const, n
 const bar = atom({ plugin: 'make-it-known', key: 'bar' } as const, null as Bar)
 const idleShown = atom({ plugin: 'make-it-known', key: 'idle' } as const, { duration: 0, rate: 1 } as Idle)
 const lastReply = atom({ plugin: 'make-it-known', key: 'lastReply' } as const, null as LastReply)
+/** The pid of this session's key helper, kept across a reload so the next load can start it again. */
+const keysHelper = atom({ plugin: 'make-it-known', key: 'keysHelper' } as const, null as number | null)
 
 // While this session's reply plays, the player ticks its clock locally every TICK_MS and asks SayIt
 // only every CHECK_EVERY ticks (one `jobs` and one `status` call), and nothing at all when idle.
@@ -87,6 +89,9 @@ export function markSvg(isMoving: boolean, isOn = true): string {
 // older follower or re-speak learns it was overtaken and bows out.
 const session = {
   promptCount: 0,
+  startingRead: undefined as number | undefined, // the start (of `starts`) not yet playing
+  pauseOnPlay: undefined as number | undefined, // the key pressed while that start was on its way
+  pauseGen: undefined as number | undefined, // the reading (generation) to pause once it plays
   watching: undefined as string | undefined,
   title: undefined as string | undefined, // SayIt's title for the watched job, to know its reports
   playback: undefined as Playback | undefined, // SayIt's last report on the watched job
@@ -224,7 +229,7 @@ async function showPlayer($: StateDollar & ClockHost, next: (cur: Player) => Pla
 }
 
 /** Takes SayIt's report on the watched job into the player, in the reply's own time. */
-async function takeReport($: StateDollar & ClockHost, p: Playback, isPaused: boolean): Promise<void> {
+async function takeReport($: Host & StoreHost & StateDollar & ClockHost, p: Playback, isPaused: boolean): Promise<void> {
   session.playback = p
   session.audioRate = p.rate
   if (session.offset === 0 && (session.reply?.text !== p.text || session.reply.chunks.length !== p.chunks.length)) {
@@ -270,6 +275,10 @@ async function takeReport($: StateDollar & ClockHost, p: Playback, isPaused: boo
     if (Math.abs(counted - next.elapsed) < BAR_DRIFT_S) return
   }
   await showPlayer($, (): Player => next)
+  if (!isPaused && session.pauseGen !== undefined && session.pauseGen === session.generation) {
+    session.pauseGen = undefined
+    await togglePause($)
+  }
 }
 
 /** Where the reply is now: the player's anchor, counted on at the playing speed. */
@@ -291,7 +300,7 @@ function isOurs(p: Playback | undefined): p is Playback {
  * The player starts at `at` in the reply (the job's start, unless said), anchored there at `rate`.
  */
 async function followPlayback(
-  $: Host & StateDollar & ClockHost,
+  $: Host & StoreHost & StateDollar & ClockHost,
   job: { id: string; title?: string },
   rate: number,
   isPaused = false,
@@ -361,7 +370,7 @@ async function followPlayback(
  * reading's follower meanwhile (a re-speak it dropped from the line had), and the player still
  * shows, follows the job SayIt last took, else the one watched, while SayIt has it live.
  */
-async function followIfOrphaned($: Host & StateDollar & ClockHost): Promise<void> {
+async function followIfOrphaned($: Host & StoreHost & StateDollar & ClockHost): Promise<void> {
   const generation = session.generation
   if (session.followed === generation || !(await read($, player))) return
   const jobs = await listJobs($)
@@ -390,7 +399,7 @@ async function followIfOrphaned($: Host & StateDollar & ClockHost): Promise<void
  * When the followed job `id` ends: if `following` now names another job SayIt still has live (a
  * re-speak a reload's earlier load started), follows that one instead. True when it took over.
  */
-async function followRecorded($: Host & StateDollar & ClockHost, id: string): Promise<boolean> {
+async function followRecorded($: Host & StoreHost & StateDollar & ClockHost, id: string): Promise<boolean> {
   const generation = session.generation
   const record = await read($, following)
   if (!record || record.id === id) return false
@@ -455,6 +464,23 @@ async function readAloud(
   if ((!isOn && !force) || !(await read($, hasSayIt))) return
   if (session.promptCount !== localAtStart) return // overtaken before SayIt heard of it
   const start = ++session.starts // only a start that will speak overtakes one waiting its turn
+  session.startingRead = start
+  try {
+    await startReading($, text, rate, start, localAtStart, seqAtStart, force)
+  } finally {
+    if (session.startingRead === start) session.startingRead = undefined
+  }
+}
+
+async function startReading(
+  $: Host & StoreHost & ToastHost & FsHost & ClockHost & StateDollar,
+  text: string,
+  rate: number | undefined,
+  start: number,
+  localAtStart: number,
+  seqAtStart: number | undefined,
+  force: boolean,
+): Promise<void> {
 
   let job
   try {
@@ -501,6 +527,9 @@ async function readAloud(
   session.respeakOnResume = false
   session.respeaking = undefined
   session.seekAfter = undefined
+  // The key was pressed while this start was on its way: it pauses the reading as it begins.
+  session.pauseGen = session.pauseOnPlay === start ? session.generation : undefined
+  session.pauseOnPlay = undefined
   await update($, idleShown, (cur): Idle => ({ ...cur, rate: rate ?? 1 }))
   // Kept now, while the turn's hook still waits: a reload at turn end retires this `$` (and so the
   // follower) once that hook returns, and the next load picks the job up from here.
@@ -714,26 +743,33 @@ function heldTarget(local: number): number {
   return p && p.generated > 0 ? Math.min(t, Math.max(0, p.generated - 0.25)) : t
 }
 
-// ── The ⌥⌘P key ───────────────────────────────────────────────────────────────────────────────
+// ── The ⌥⌘R key ───────────────────────────────────────────────────────────────────────────────
 // A small helper (helper/speakit-keys.swift, built into bin/) holds the key while Claude is the app
 // in front and prints `press` on each press. The session on screen starts it (its bar says so);
 // a newer helper retires the last one, so the key acts on the session you are looking at.
 
-const KEYS = '⌥⌘P'
+const KEYS = '⌥⌘R'
 const keys = { isRunning: false, saidTaken: false }
 
 /** Starts this session's key helper, unless it runs already or the mod has none built. */
 type KeysHost = Host & StoreHost & ToastHost & FsHost & ClockHost & StateDollar
-async function holdKeys($: KeysHost & { plugin: { root: string }; process: EngineInterface['process'] }): Promise<void> {
+async function holdKeys($: KeysHost & { plugin: { root: string }; process: EngineInterface['process'] }, resume?: number): Promise<void> {
   if (keys.isRunning) return
   const helper = `${$.plugin.root}/bin/speakit-keys`
   keys.isRunning = true
   try {
     if (!(await $.fs.exists(helper))) return
-    for await (const { stream, text } of $.process.spawn({ argv: [helper] })) {
+    const argv = resume === undefined ? [helper] : [helper, '--resume', String(resume)]
+    let rest = '' // a line the last read cut short
+    for await (const { stream, text } of $.process.spawn({ argv })) {
       if (stream !== 'stdout') continue
-      for (const word of text.split('\n')) {
-        if (word === 'press') await pressKeys($)
+      const lines = (rest + text).split('\n')
+      rest = lines.pop() ?? ''
+      for (const line of lines) {
+        const [word, arg] = line.trim().split(' ')
+        if (word === 'ready' && arg !== undefined && Number.isInteger(Number(arg))) await update($, keysHelper, () => Number(arg))
+        if (word === 'busy') await update($, keysHelper, () => null) // another session holds the key
+        if (word === 'press') await pressKeys($).catch(() => undefined) // a failed press keeps the key
         if (word === 'taken' && !keys.saidTaken) {
           keys.saidTaken = true
           $.ui.toast(`SpeakIt: another app holds ${KEYS}, so it reads nothing here`)
@@ -748,6 +784,12 @@ async function holdKeys($: KeysHost & { plugin: { root: string }; process: Engin
 /** The key does what the band's ▶/⏸ does: idle, it reads the last reply; else it pauses or resumes. */
 async function pressKeys($: KeysHost): Promise<void> {
   if (await read($, player)) return togglePause($)
+  if (session.startingRead !== undefined) {
+    // A reply is on its way to SayIt: the press pauses it as it starts (a second one takes that back).
+    const s = session.startingRead
+    session.pauseOnPlay = session.pauseOnPlay === s ? undefined : s
+    return
+  }
   const last = await read($, lastReply)
   if (last && (await read($, hasSayIt))) await readAloud($, last, true)
 }
@@ -840,7 +882,7 @@ async function togglePause($: Host & StoreHost & StateDollar & ClockHost): Promi
  * The last load's turn may still be handing a reply to SayIt as this one starts, so the record is
  * looked for a few times, a second apart.
  */
-async function adoptFollowing($: Host & StateDollar & ClockHost, kept: Following): Promise<void> {
+async function adoptFollowing($: Host & StoreHost & StateDollar & ClockHost, kept: Following): Promise<void> {
   const generation = session.generation
   for (let attempt = 0; attempt < ADOPT_TRIES; attempt++) {
     if (attempt > 0) await wait($, TICK_MS)
@@ -877,6 +919,9 @@ export const register: Register = on => {
     const rate = await chosenRate($)
     await update($, idleShown, (cur): Idle => ({ ...cur, rate: rate ?? 1 }))
     if (found) void adoptFollowing($, kept).catch(() => undefined)
+    // A reload ended this session's key helper: start it again, unless another session took the key.
+    const helperPid = await read($, keysHelper)
+    if (helperPid !== null) void holdKeys($, helperPid).catch(() => undefined)
     return started
   })
 
@@ -909,7 +954,7 @@ export const register: Register = on => {
   })
 
   // A click on the bar: `seek` is the fraction of the reply to move to. Its `shown`: this session
-  // is on screen, so it takes the ⌥⌘P key (desktop only, for now).
+  // is on screen, so it takes the ⌥⌘R key (desktop only, for now).
   on('ui.message', async ($, e, next) => {
     if (e.element === 'scrub' && (e.data as { shown?: unknown } | null)?.shown === true && e.surface === 'desktop') {
       void holdKeys($).catch(() => undefined) // runs for the helper's life

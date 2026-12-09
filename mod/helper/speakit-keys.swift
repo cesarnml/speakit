@@ -1,4 +1,4 @@
-// SpeakIt's key helper: holds ⌥⌘P while Claude is the app in front, and prints `press` on each
+// SpeakIt's key helper: holds ⌥⌘R while Claude is the app in front, and prints `press` on each
 // press for the mod that started it. The mod reads its output; nothing else talks to it.
 //
 // - A plain hotkey (Carbon's RegisterEventHotKey) needs no Accessibility or Input Monitoring grant.
@@ -7,7 +7,11 @@
 //   it left in ~/.claude/speakit/keys.pid.
 // - It quits when the session that started it ends, or when a newer helper takes over.
 //
-// Output, one word per line: `ready`, `press`, `taken` (another app holds the key).
+// Output, one word per line: `ready <pid>`, `press`, `taken` (another app holds the key), `busy`.
+//
+// `--resume <pid>`: started again after the mod reloaded. Goes on only if the key is free or was
+// held by helper <pid> (this session's last one); else says `busy` and quits, so a reload in a
+// session not on screen takes no key from the one that is.
 
 import AppKit
 import Carbon
@@ -15,7 +19,7 @@ import Darwin
 
 let claudeBundleID = "com.anthropic.claudefordesktop"
 let helperName = "speakit-keys"
-let keyCode = UInt32(kVK_ANSI_P)
+let keyCode = UInt32(kVK_ANSI_R)
 let modifiers = UInt32(optionKey | cmdKey)
 
 func say(_ word: String) {
@@ -97,6 +101,17 @@ func follow(_ app: NSRunningApplication?) {
 let parent = getppid()
 if parent == 1 { exit(0) } // started by nobody, or the session already ended
 
+let args = CommandLine.arguments
+if let i = args.firstIndex(of: "--resume"), i + 1 < args.count {
+  let mine = pid_t(args[i + 1])
+  if let text = try? String(contentsOf: pidFile, encoding: .utf8),
+     let holder = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+     holder != mine, isHelper(holder) {
+    say("busy")
+    exit(0)
+  }
+}
+
 retirePrevious()
 claimPidFile()
 
@@ -117,7 +132,7 @@ NSWorkspace.shared.notificationCenter.addObserver(
   follow(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
 }
 follow(NSWorkspace.shared.frontmostApplication)
-say("ready")
+say("ready \(getpid())")
 
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited) // no Dock icon, no menu bar
