@@ -1,0 +1,250 @@
+// What a reply sounds like: markdown read as speech, code blocks summed up, links read as their
+// words or site, identifiers split into words, and the pronunciation dictionary applied. Pure: the
+// dictionary's files are read in dictionary.ts.
+//
+// The rewrite is done once, on the reply as Claude wrote it, before SayIt hears it. Re-speaks
+// (seeks, a new speed) slice the text SayIt reports it spoke, which is already rewritten, so they
+// never pass through here again; still, running it twice gives what once gives.
+
+/** A dictionary entry: a sound-alike spelling, or `{ say }`; `{ phonemes }` waits until SayIt takes phonemes. */
+export type Entry = string | { say?: string; phonemes?: string }
+export type Dictionary = Record<string, Entry>
+
+/** A dictionary compiled for one pass over a text. */
+export type Lexicon = { pattern: RegExp; terms: Map<string, string>; anyCase: Map<string, string>; size: number }
+
+// ── Languages ──────────────────────────────────────────────────────────────────────────────
+
+/** A code block's tag → [pack name, the name read aloud: one word each, so no identifier split]. */
+const LANGUAGES: Record<string, [string, string]> = {}
+for (const [pack, spoken, tags] of [
+  ['typescript', 'Typescript', 'ts tsx typescript mts cts'],
+  ['javascript', 'Javascript', 'js jsx javascript mjs cjs node'],
+  ['python', 'Python', 'py python python3 ipython'],
+  ['shell', 'shell', 'sh bash zsh shell console fish powershell ps1'],
+  ['swift', 'Swift', 'swift'],
+  ['rust', 'Rust', 'rs rust'],
+  ['go', 'Go', 'go golang'],
+  ['java', 'Java', 'java'],
+  ['kotlin', 'Kotlin', 'kt kotlin'],
+  ['ruby', 'Ruby', 'rb ruby'],
+  ['c', 'C', 'c h'],
+  ['cpp', 'C plus plus', 'cpp c++ cc hpp cxx'],
+  ['csharp', 'C sharp', 'cs csharp c#'],
+  ['php', 'P H P', 'php'],
+  ['sql', 'S Q L', 'sql'],
+  ['html', 'H T M L', 'html xml svg'],
+  ['css', 'C S S', 'css scss sass less'],
+  ['json', 'jay son', 'json jsonc json5'],
+  ['yaml', 'yammel', 'yaml yml'],
+  ['toml', 'tom ul', 'toml'],
+  ['markdown', 'markdown', 'md markdown mdx'],
+  ['diff', 'diff', 'diff patch'],
+] as const) {
+  for (const tag of tags.split(' ')) LANGUAGES[tag] = [pack, spoken]
+}
+
+const FENCE = /^[ \t]*(`{3,}|~{3,})[ \t]*([^\s`]*)[^\n]*\n([\s\S]*?)(?:^[ \t]*\1[ \t]*$|(?![\s\S]))/gm
+
+/** The packs a reply turns on: the languages of its code blocks, in order, once each. */
+export function languagesIn(text: string): string[] {
+  const found: string[] = []
+  for (const m of text.matchAll(FENCE)) {
+    const pack = LANGUAGES[(m[2] ?? '').toLowerCase()]?.[0]
+    if (pack && !found.includes(pack)) found.push(pack)
+  }
+  return found
+}
+
+// ── The dictionary ─────────────────────────────────────────────────────────────────────────
+
+const WORDISH = /^[A-Za-z0-9].*[A-Za-z0-9]$|^[A-Za-z0-9]$/s
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** A lowercase entry matches any case: each letter a class of both. */
+const anyCasePattern = (s: string) =>
+  [...s].map(ch => (/[a-z]/.test(ch) ? `[${ch}${ch.toUpperCase()}]` : escape(ch))).join('')
+const isLower = (s: string) => s === s.toLowerCase()
+
+function soundOf(entry: unknown): string | undefined {
+  if (typeof entry === 'string') return entry.trim() || undefined
+  if (entry && typeof entry === 'object' && typeof (entry as { say?: unknown }).say === 'string') {
+    return (entry as { say: string }).say.trim() || undefined
+  }
+  return undefined // phonemes alone: SayIt has no way to take them yet
+}
+
+/** Any run of letters, digits and underscores that starts with a letter: an identifier, maybe. */
+const IDENTIFIER = '(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?![A-Za-z0-9_])'
+
+/**
+ * Compiles dictionary layers, the first lowest: base, then packs, then the person's own, which
+ * wins. Longer entries come first in the pattern, so a phrase beats its own words.
+ */
+export function compileLexicon(layers: readonly Record<string, unknown>[]): Lexicon {
+  const terms = new Map<string, string>()
+  for (const layer of layers) {
+    if (!layer || typeof layer !== 'object' || Array.isArray(layer)) continue
+    for (const [key, entry] of Object.entries(layer)) {
+      const term = key.trim()
+      const sound = soundOf(entry)
+      if (term === '') continue
+      if (sound === undefined) terms.delete(term) // a later layer can take an entry away
+      else terms.set(term, sound)
+    }
+  }
+  const anyCase = new Map<string, string>()
+  for (const [term, sound] of terms) if (isLower(term)) anyCase.set(term, sound)
+  const alternatives = [...terms.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map(term => {
+      const body = isLower(term) ? anyCasePattern(term) : escape(term)
+      // Words match whole; symbols (⌘, ⌃) match wherever they are, no spaces needed.
+      return WORDISH.test(term) ? `(?<![A-Za-z0-9_])${body}(?![A-Za-z0-9_])` : body
+    })
+  const pattern = new RegExp([...alternatives.map(a => `(?:${a})`), IDENTIFIER].join('|'), 'g')
+  return { pattern, terms, anyCase, size: terms.size }
+}
+
+/** The sound of one matched term, exact first, then a lowercase entry. */
+function lookUp(lex: Lexicon, found: string): string | undefined {
+  return lex.terms.get(found) ?? lex.anyCase.get(found.toLowerCase())
+}
+
+/** `parseJSON` → parse JSON, `last_reply` → last reply, `XMLHttpRequest` → XML Http Request. */
+function splitIdentifier(word: string): string[] {
+  return word
+    .split('_')
+    .flatMap(part => part.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(' '))
+    .filter(Boolean)
+}
+
+/** One pass: each entry and identifier is rewritten once, and what it becomes is not read again. */
+function applyLexicon(text: string, lex: Lexicon): string {
+  return text.replace(lex.pattern, found => {
+    const sound = lookUp(lex, found)
+    if (sound !== undefined) return WORDISH.test(found) ? sound : ` ${sound} `
+    if (!/[a-z0-9][A-Z]|[A-Z][A-Z][a-z]|_/.test(found)) return found // a plain word
+    return splitIdentifier(found)
+      .map(part => lookUp(lex, part) ?? part)
+      .join(' ')
+  })
+}
+
+// ── Cleanup ────────────────────────────────────────────────────────────────────────────────
+
+/** `https://www.github.com/a/b` → github.com */
+function siteOf(url: string): string {
+  const host = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0] ?? ''
+  return host.replace(/^www\./i, '').replace(/:\d+$/, '').replace(/^[^@]*@/, '')
+}
+
+const HTML_TAGS =
+  'a|abbr|b|br|code|del|details|div|em|hr|i|img|ins|kbd|li|mark|ol|p|pre|s|small|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul'
+const ENDS_SENTENCE = /[.!?:;…]["')\]]*$/
+
+function codeBlock(lang: string, body: string): string {
+  const lines = body.replace(/\n$/, '').split('\n').length
+  const spoken = LANGUAGES[lang.toLowerCase()]?.[1] ?? 'code'
+  return `${lines} ${lines === 1 ? 'line' : 'lines'} of ${spoken}.`
+}
+
+/** Markdown read as speech. */
+function cleanMarkdown(input: string): string {
+  let text = input.replace(/\r\n?/g, '\n')
+  text = text.replace(FENCE, (_m, _fence: string, lang: string, body: string) => codeBlock(lang ?? '', body ?? ''))
+  // Links and pictures read their words; URLs, their site.
+  text = text.replace(/!\[([^\]]*)\]\([^)\s]*(?:\s+"[^"]*")?\)/g, '$1')
+  text = text.replace(/\[([^\]]+)\]\([^)\s]*(?:\s+"[^"]*")?\)/g, '$1')
+  text = text.replace(/<((?:https?|ftp):\/\/[^>\s]+)>/gi, (_m, url: string) => siteOf(url))
+  text = text.replace(/\b(?:https?|ftp):\/\/[^\s<>()]+[^\s<>().,;:!?'"]/gi, url => siteOf(url))
+  // Inline code: its words, without the ticks.
+  text = text.replace(/(`+)([^`\n]+?)\1/g, (_m, _t: string, code: string) => code.trim())
+  // Html: a break is a space, other known tags go.
+  text = text.replace(/<br\s*\/?>/gi, ' ')
+  text = text.replace(new RegExp(`</?(?:${HTML_TAGS})(?:\\s[^>\\n]*)?/?>`, 'gi'), '')
+
+  const lines = text.split('\n').flatMap(line => {
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) return [] // a rule
+    if (/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line) && line.includes('-') && line.includes('|')) return []
+    let out = line
+    let isItem = false
+    const heading = out.match(/^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/)
+    if (heading) {
+      out = heading[1] ?? ''
+      isItem = true
+    }
+    out = out.replace(/^\s*(?:>\s?)+/, '')
+    const item = out.match(/^\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/)
+    if (item) {
+      out = item[1] ?? ''
+      isItem = true
+    }
+    if (/^\s*\|.*\|\s*$/.test(out)) {
+      out = out.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim()).filter(Boolean).join(', ')
+      isItem = true
+    }
+    out = stripEmphasis(out).trimEnd()
+    if (isItem && out.trim() !== '' && !ENDS_SENTENCE.test(out)) out += '.'
+    return [out]
+  })
+  return lines.join('\n')
+}
+
+function stripEmphasis(s: string): string {
+  return s
+    .replace(/(\*\*|__)(?=\S)([^\n]*?\S)\1/g, '$2')
+    .replace(/~~(?=\S)([^\n]*?\S)~~/g, '$1')
+    .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, '$1$2')
+    .replace(/(^|[^\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, '$1$2')
+}
+
+/** The reply as it should sound: cleaned, then each term and identifier read by the dictionary. */
+export function toSpeech(text: string, lexicon: Lexicon): string {
+  const spoken = applyLexicon(cleanMarkdown(text), lexicon)
+  return spoken
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+([.,;:!?])/g, '$1')
+    .replace(/^[ \t]+|[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+// ── /speakit ──────────────────────────────────────────────────────────────────────────────
+
+export type SpeakitCommand =
+  | { kind: 'say'; term: string; sound: string }
+  | { kind: 'forget'; term: string }
+  | { kind: 'list' }
+  | { kind: 'help' }
+
+/**
+ * `say <word> <sounds like…>`, `say <phrase> = <sounds like…>`, `say "<phrase>" <sounds like…>`,
+ * `forget <term>`, or nothing for the list.
+ */
+export function parseCommandArgs(args: string): SpeakitCommand {
+  const trimmed = args.trim()
+  if (trimmed === '' || trimmed === 'list') return { kind: 'list' }
+  const [verb = '', ...rest] = trimmed.split(/\s+/)
+  const body = trimmed.slice(verb.length).trim()
+  if (verb === 'forget' && body !== '') return { kind: 'forget', term: unquote(body) }
+  if (verb !== 'say' || rest.length < 2) return { kind: 'help' }
+  let term: string
+  let sound: string
+  const eq = body.indexOf('=')
+  const quoted = body.match(/^"([^"]+)"\s+(.+)$/) ?? body.match(/^'([^']+)'\s+(.+)$/)
+  if (eq > 0) {
+    term = body.slice(0, eq).trim()
+    sound = body.slice(eq + 1).trim()
+  } else if (quoted) {
+    term = quoted[1]!.trim()
+    sound = quoted[2]!.trim()
+  } else {
+    term = rest[0]!
+    sound = rest.slice(1).join(' ')
+  }
+  term = unquote(term)
+  sound = unquote(sound)
+  return term && sound ? { kind: 'say', term, sound } : { kind: 'help' }
+}
+
+const unquote = (s: string) => s.replace(/^(["'])(.*)\1$/, '$2').trim()
