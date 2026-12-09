@@ -906,6 +906,29 @@ async function adoptFollowing($: Host & StoreHost & StateDollar & ClockHost, kep
   }
 }
 
+/**
+ * The main conversation's last answer, as `turn.complete` would have given it: the assistant's
+ * text after the last tool round, read from the transcript. Undefined when there is none or the
+ * read fails: ▶ then stays dim.
+ */
+async function lastAnswerOnRecord($: { session: { messages: (args: { last: number }) => Promise<unknown> } }): Promise<string | undefined> {
+  const got = await $.session.messages({ last: 40 })
+  if (!Array.isArray(got)) return undefined
+  const rows = got as { role: string; text: string; toolUses: unknown[] }[]
+  let end = rows.length - 1
+  while (end >= 0 && !(rows[end]!.role === 'assistant' && rows[end]!.text.trim() !== '')) end -= 1
+  if (end < 0) return undefined
+  const parts: string[] = []
+  for (let i = end; i >= 0; i -= 1) {
+    const row = rows[i]!
+    if (row.role !== 'assistant') break
+    if (row.text.trim() !== '') parts.unshift(row.text)
+    if (row.toolUses.length > 0) break // text before a tool call belongs to the round before
+  }
+  const answer = parts.join('\n\n')
+  return answer.trim() === '' ? undefined : answer
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
@@ -919,6 +942,12 @@ export const register: Register = on => {
     const rate = await chosenRate($)
     await update($, idleShown, (cur): Idle => ({ ...cur, rate: rate ?? 1 }))
     if (found) void adoptFollowing($, kept).catch(() => undefined)
+    // After an app restart the band has no reply in hand: ▶ gets the transcript's last answer (it
+    // never plays by itself). A reload keeps the one the band had.
+    if ((await read($, lastReply)) === null) {
+      const answer = await lastAnswerOnRecord($).catch(() => undefined)
+      if (answer !== undefined) await update($, lastReply, cur => cur ?? answer)
+    }
     // A reload ended this session's key helper: start it again, unless another session took the key.
     const helperPid = await read($, keysHelper)
     if (helperPid !== null) void holdKeys($, helperPid).catch(() => undefined)

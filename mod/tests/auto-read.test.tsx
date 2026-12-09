@@ -1524,6 +1524,82 @@ test('idle, the player stays dim; its ▶ reads the last reply again, even with 
   await ui.unmount()
 })
 
+// After an app restart the band has no reply in hand: it reads the last one from the transcript.
+const said = (role: 'user' | 'assistant', text: string, toolUses: unknown[] = []) => ({ role, text, toolUses }) as never
+
+test('opened after a restart, ▶ reads the last answer from the transcript, and nothing plays by itself', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const asked: unknown[] = []
+  on('session.messages', (_, e) => {
+    asked.push(e)
+    return {
+      value: [
+        said('user', 'first'),
+        said('assistant', 'Old answer.'),
+        said('user', 'second'),
+        said('assistant', 'Let me look.', [{ id: 't', name: 'Read' }]),
+        said('user', ''),
+        said('assistant', 'Here it is.'),
+        said('assistant', 'And the rest.'),
+      ],
+    }
+  })
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).not.toHaveProperty('agentId') // the main conversation only
+  expect(s.speaks()).toHaveLength(0) // ready, not playing
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY, dimColor: false })
+
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('Here it is.\n\nAnd the rest.')
+  await ui.unmount()
+})
+
+test('on open, a transcript with no answer, or one that cannot be read, leaves ▶ dim', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  let fail = false
+  on('session.messages', () => {
+    if (fail) throw new Error('gone')
+    return { value: [said('user', 'hello')] }
+  })
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY, dimColor: true })
+  fail = true
+  await $.session.start(start())
+  await clock.settle()
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY, dimColor: true })
+  await ui.unmount()
+})
+
+test('a reload keeps the reply the band had: the transcript is not read again', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  let reads = 0
+  on('session.messages', () => {
+    reads += 1
+    return { value: [said('assistant', 'From the transcript.')] }
+  })
+  s.put('autoRead', false)
+  await $.session.start(start())
+  await $.turn.complete(reply('Fresh answer.'))
+  const before = reads
+  await $.session.start(start()) // a reload
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  expect(reads).toBe(before)
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('Fresh answer.')
+  await ui.unmount()
+})
+
 test('a reload mid-reply follows the same job again, so the player stays', async ($, on) => {
   const { clock, ui } = await playing($, on)
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
