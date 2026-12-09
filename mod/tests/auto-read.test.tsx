@@ -871,11 +871,13 @@ const press = (ui: { press: (q: { key: string }) => Promise<unknown> }, key: str
 const seeks = (s: ReturnType<typeof fake>) => s.ran.filter(r => r.argv[1] === 'seek').map(r => Number(r.argv[2]))
 const speaksWith = (s: ReturnType<typeof fake>) =>
   s.speaks().map(r => ({ rate: r.argv.includes('--rate') ? Number(r.argv[r.argv.indexOf('--rate') + 1]) : undefined, text: r.stdin }))
-// The time reads "elapsed / total"; these give each half.
+// The time reads "elapsed / total": the clock is handed both at each anchor and counts on itself
+// between (tests/clock.test.tsx); these give what it was handed.
 const times = async (ui: Mounted) => {
-  const box = (await ui.find({ key: 'player' })) as unknown as Node | undefined
-  const texts = (box?.children ?? []).filter(c => c.type === 'Text').map(c => (c.children ?? []).join('').trim())
-  return texts.map(t => /^(\d+:\d\d) \/ (\d+:\d\d)$/.exec(t)).find(m => m !== null) ?? undefined
+  const c = (await props(ui, 'clock')) as { props?: { elapsed: number; duration: number } } | undefined
+  if (!c?.props) return undefined
+  const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+  return [undefined, fmt(c.props.elapsed), fmt(Math.ceil(c.props.duration))] as const
 }
 const timeText = async (ui: Mounted) => (await times(ui))?.[1]
 const totalText = async (ui: Mounted) => (await times(ui))?.[2]
@@ -886,12 +888,12 @@ const lit = async (ui: Mounted) => {
 }
 // A click on the bar at `tenths` of its width.
 type ClientActs = {
-  post: (data: unknown) => Promise<void>
-  resize: (size: { columns: number; rows: number }) => Promise<void>
-  pointer: (e: { type: 'down'; x: number; y: number; button: 'left' }) => Promise<void>
+  post: (data: unknown, scope?: { in: string }) => Promise<void>
+  resize: (size: { columns: number; rows: number; in?: string }) => Promise<void>
+  pointer: (e: { type: 'down'; x: number; y: number; button: 'left'; in?: string }) => Promise<void>
 }
 const acts = (ui: unknown) => ui as ClientActs
-const scrub = (ui: unknown, tenths: number) => acts(ui).post({ seek: tenths / 10 })
+const scrub = (ui: unknown, tenths: number) => acts(ui).post({ seek: tenths / 10 }, { in: 'scrub' })
 
 async function playing($: Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[0], on: TestOn, text = STORY, surface: 'desktop' | 'terminal' = 'desktop') {
   const clock = mock.clock(on)
@@ -914,9 +916,13 @@ test('the player shows while the reply plays, with its controls, speed, bar and 
   expect(await totalText(ui)).toBe('0:07') // 6.8 s
   expect(await lit(ui)).toBe(0)
 
-  // The clock runs between checks; a check takes SayIt's word for where playback is.
+  // Between checks the band is left alone (the clock counts on by itself); a check that finds
+  // SayIt elsewhere than the clock counted anchors it there.
+  const clockAt = async () => ((await props(ui, 'clock')) as { props: { seq: number; isPlaying: boolean } }).props
+  expect((await clockAt()).isPlaying).toBe(true)
+  const anchored = (await clockAt()).seq
   await clock.advance(1_000)
-  expect(await timeText(ui)).toBe('0:01')
+  expect((await clockAt()).seq).toBe(anchored)
   s.audio.get('job-1')!.elapsed = 3.4
   await clock.advance(1_000)
   expect(await timeText(ui)).toBe('0:03')
@@ -995,8 +1001,8 @@ test('a click on the bar seeks to that share of the reply; at its left end, to t
 
 test('the bar turns a click into a seek message at that share of its width', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
-  await acts(ui).resize({ columns: 16, rows: 1 })
-  await acts(ui).pointer({ type: 'down', x: 4, y: 0, button: 'left' }) // the middle of cell 4: 4.5 of 16
+  await acts(ui).resize({ columns: 16, rows: 1, in: 'scrub' })
+  await acts(ui).pointer({ type: 'down', x: 4, y: 0, button: 'left', in: 'scrub' }) // the middle of cell 4: 4.5 of 16
   await clock.settle()
   expect(r1(seeks(s).at(-1))).toBe(1.9) // 4.5 / 16 of 6.8 s
   await ui.unmount()
@@ -1011,12 +1017,13 @@ test('a speed click shows at once, then re-speaks the rest from the word being s
   expect(s.speaks().length).toBe(1) // not yet: more clicks may come
   await clock.advance(600)
 
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('second')) }) // not back to “The”
+  // 3 s, and the 0.6 s the speed settled over, counted on: “here”, not back to “The”.
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('here')) })
   expect(s.store.get('rate')).toBe(1.5)
   expect(s.jobs.find(j => j.id === 'job-1')?.state).toBe('canceled')
   expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
-  // The bar keeps the reply's own time: the new job starts 2 s in.
-  expect(await timeText(ui)).toBe('0:02')
+  // The bar keeps the reply's own time: the new job starts at “here”, about 3.5 s in.
+  expect(await timeText(ui)).toBe('0:03')
   await clock.advance(2_000)
   expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
   await ui.unmount()
@@ -1029,7 +1036,7 @@ test('quick speed clicks re-speak once, at the last speed', async ($, on) => {
   await press(ui, 'speed')
   expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
   await clock.advance(600)
-  expect(speaksWith(s).slice(1)).toEqual([{ rate: 2, text: STORY }])
+  expect(speaksWith(s).slice(1)).toEqual([{ rate: 2, text: STORY.slice(STORY.indexOf('first')) }]) // 0.8 s in
   await ui.unmount()
 })
 
@@ -1049,7 +1056,7 @@ test('restart after a speed change speaks the whole reply again at that speed', 
   await clock.advance(2_000)
   await press(ui, 'speed')
   await clock.advance(600)
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('now.')) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('And')) }) // 5.6 s in
   await scrub(ui, 0)
   await clock.settle()
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
@@ -1127,16 +1134,25 @@ test('a re-speak SayIt refuses keeps the reply playing and shows its real speed'
   await ui.unmount()
 })
 
-test('a speed change while paused stays paused', async ($, on) => {
+test('a speed change while paused stays paused; ▶ plays on from this word at that speed', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3 // in “second”
+  await clock.advance(2_000)
   await press(ui, 'play-pause')
   await clock.settle()
+  const spoken = s.speaks().length
   await press(ui, 'speed')
   await clock.advance(600)
-  expect(s.jobs[0]).toEqual({ id: 'job-2', state: 'paused' })
+  expect(s.speaks().length).toBe(spoken) // nothing sent to SayIt while paused
+  expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'paused' })
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
   await clock.advance(2_000)
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('second')) })
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
   await ui.unmount()
 })
 
@@ -1146,13 +1162,13 @@ test('two speed changes in a row keep the reply’s own time', async ($, on) => 
   await clock.advance(2_000)
   await press(ui, 'speed')
   await clock.advance(600)
-  s.audio.get('job-2')!.elapsed = 2.5 // 4.5 s into the reply: sentence 3, from 4 s
+  s.audio.get('job-2')!.elapsed = 1 // about 4.5 s into the reply, well short of what the clock counted
   await clock.advance(2_000)
-  expect(await timeText(ui)).toBe('0:04')
+  expect(await timeText(ui)).toBe('0:04') // anchored to SayIt's word, in the reply's own time
   await press(ui, 'speed')
   await clock.advance(600)
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY.slice(STORY.indexOf('one now')) })
-  expect(await timeText(ui)).toBe('0:04')
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY.slice(STORY.indexOf('now.')) }) // + 0.6 s at 1.5×
+  expect(await timeText(ui)).toBe('0:05')
   await ui.unmount()
 })
 
@@ -1186,7 +1202,7 @@ test('a report on another job is not taken as ours', async ($, on) => {
   s.audio.get('job-1')!.title = 'Something else.'
   s.audio.get('job-1')!.elapsed = 6
   await clock.advance(1_000)
-  expect(await timeText(ui)).toBe('0:01') // its own clock (a check tick holds it), not the other job's 0:06
+  expect(await timeText(ui)).toBe('0:00') // the other job's 0:06 is not taken
   await ui.unmount()
 })
 
@@ -1201,8 +1217,7 @@ test('the clock runs at the speed SayIt plays at', async ($, on) => {
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
-  await clock.advance(1_000)
-  expect(await timeText(ui)).toBe('0:02')
+  expect(((await props(ui, 'clock')) as { props: { rate: number } }).props.rate).toBe(2) // it counts 2 s a second
   await ui.unmount()
 })
 
@@ -1220,11 +1235,11 @@ test('after a re-speak, the bar and its clicks count in the reply’s own time',
   s.audio.get('job-1')!.elapsed = 3
   await clock.advance(2_000)
   await press(ui, 'speed')
-  await clock.advance(600) // the new job starts at “second”, about 2.4 s into the 6.8 s reply
-  expect(await lit(ui)).toBe(4)
-  await scrub(ui, 5) // 3.4 s into the reply: about 1 s into the new job
+  await clock.advance(600) // the new job starts at “here”, about 3.55 s into the 6.8 s reply
+  expect(await lit(ui)).toBe(5)
+  await scrub(ui, 6) // 4.08 s into the reply: about 0.5 s into the new job
   await clock.settle()
-  expect(Math.abs(seeks(s).at(-1)! - (3.4 - (24 / STORY.length) * 6.8))).toBeLessThan(0.05) // less the new job's start
+  expect(Math.abs(seeks(s).at(-1)! - (4.08 - (35 / STORY.length) * 6.8))).toBeLessThan(0.15) // less the new job's start
   await ui.unmount()
 })
 
@@ -1587,3 +1602,4 @@ test('idle, a speed click sets the speed the next reply starts at', async ($, on
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
+
