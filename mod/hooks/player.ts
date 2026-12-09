@@ -6,7 +6,7 @@ import type { Chunk, Playback } from './sayit'
 
 export const RATES = [1, 1.25, 1.5, 2, 0.75]
 export const SEGMENTS = 10
-const BACK_GRACE_S = 1.5 // "previous" within this long of a sentence's start goes to the one before
+export const BACK_GRACE_S = 1.5 // "previous" within this long of a sentence's start goes to the one before
 
 /** The speed after `rate` in the cycle; 1× from any rate off the cycle. */
 export function nextRate(rate: number): number {
@@ -61,7 +61,8 @@ export function charAtTime(chunks: readonly Chunk[], t: number): number {
 export function sentenceAt(p: Playback, t: number): { char: number; time: number } {
   const c = charAtTime(p.chunks, t)
   const char = sentenceStarts(p.text).filter(s => s <= c).at(-1) ?? 0
-  return { char, time: timeAtChar(p.chunks, char) ?? 0 }
+  // Past what is generated, a sentence starts where the generated audio ends.
+  return { char, time: timeAtChar(p.chunks, char) ?? p.chunks.at(-1)?.audioEnd ?? 0 }
 }
 
 /** Where "previous sentence" goes from `t`: this sentence's start, or the one before near it. */

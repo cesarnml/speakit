@@ -13,7 +13,8 @@ export type Host = {
   }
 }
 
-export type Job = { id: string; state: string }
+/** A speech job; `title` is SayIt's name for it (its first sentence), as `status` also reports it. */
+export type Job = { id: string; state: string; title?: string }
 
 // Job states after which a job never speaks again. Any other state, including one a newer
 // SayIt adds, counts as live, so a job we started is never left talking by a name we missed.
@@ -83,6 +84,7 @@ export type Chunk = { textStart: number; textEnd: number; audioStart: number; au
  */
 export type Playback = {
   state: string
+  title: string
   elapsed: number
   duration: number
   generated: number
@@ -111,6 +113,7 @@ export function parsePlayback(stdout: string): Playback | undefined {
     const chunks = Array.isArray(p.spokenChunks) ? p.spokenChunks.filter(isChunk) : []
     return {
       state: p.state,
+      title: typeof p.currentTitle === 'string' ? p.currentTitle : '',
       elapsed: num(p.elapsed),
       duration: num(p.estimatedDuration),
       generated: num(p.generatedDuration),
@@ -144,7 +147,9 @@ export async function control(host: Host, command: 'pause' | 'resume' | 'seek', 
 export function parseJob(stdout: string): Job | undefined {
   try {
     const job: unknown = JSON.parse(stdout)
-    return isJobLike(job) ? { id: job.id, state: job.state } : undefined
+    if (!isJobLike(job)) return undefined
+    const title = (job as { title?: unknown }).title
+    return typeof title === 'string' ? { id: job.id, state: job.state, title } : { id: job.id, state: job.state }
   } catch {
     return undefined
   }

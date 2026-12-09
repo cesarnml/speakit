@@ -3,6 +3,7 @@ import type { Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall
 
 import type { Player } from '../types'
 import {
+  BACK_GRACE_S,
   SEGMENTS,
   formatRate,
   formatTime,
@@ -56,14 +57,23 @@ const RESTART = '\u21BA'
 
 // Per-process memory; a hot reload starts it over. The store's PROMPTS_KEY covers other
 // sessions; promptCount covers a prompt in this session before its store write lands.
-// watching is the job the player follows. A speed change re-speaks the rest of the reply as a new
-// job: offset is where that job starts in the reply, and text is the whole reply, for a restart.
+//
+// The player works in the reply's own time. A speed change or a jump back re-speaks part of the
+// reply as a new job: `offset` and `charOffset` are where that job starts in the reply (seconds,
+// characters); `reply` is SayIt's report on the job that spoke the reply from its start, whose
+// text is the whole reply and whose timing places every sentence before the part.
+// `generation` is bumped by everything that replaces or ends the job the player follows, so an
+// older follower or re-speak learns it was overtaken and bows out.
 const session = {
   promptCount: 0,
   watching: undefined as string | undefined,
+  title: undefined as string | undefined, // SayIt's title for the watched job, to know its reports
   playback: undefined as Playback | undefined, // SayIt's last report on the watched job
+  reply: undefined as Playback | undefined,
   offset: 0,
-  text: undefined as string | undefined,
+  charOffset: 0,
+  audioRate: 1, // the speed the watched job really plays at; the label may show a pending one
+  generation: 0,
   rateClicks: 0,
   pendingRate: undefined as number | undefined,
 }
@@ -99,65 +109,92 @@ async function rememberJob($: StoreHost, id: string): Promise<void> {
   await $.store.set(READING_KEY, [id, ...ids.filter(x => x !== id)].slice(0, KEEP_JOBS))
 }
 
-/** Takes SayIt's report into the player, in the reply's own time. */
+/** Takes SayIt's report on the watched job into the player, in the reply's own time. */
 async function takeReport($: StateDollar, p: Playback, isPaused: boolean): Promise<void> {
   session.playback = p
-  await update($, player, (cur): Player => ({
+  session.audioRate = p.rate
+  if (session.offset === 0) session.reply = p
+  await update($, player, (): Player => ({
     state: isPaused ? 'paused' : 'playing',
     elapsed: session.offset + p.elapsed,
     duration: session.offset + p.duration,
-    rate: session.pendingRate ?? cur?.rate ?? p.rate, // a speed being chosen shows at once
+    rate: session.pendingRate ?? p.rate, // a speed being chosen shows at once
   }))
 }
 
+/** Whether `p` reports the watched job, not one it interrupted or one waiting before it. */
+function isOurs(p: Playback | undefined): p is Playback {
+  return p !== undefined && p.state !== 'idle' && (session.title === undefined || p.title === session.title)
+}
+
 /** Shows the player while job `id` plays, keeps its clock, and takes it away when the job ends. */
-async function followPlayback($: Host & StateDollar & ClockHost, id: string, rate: number): Promise<void> {
+async function followPlayback(
+  $: Host & StateDollar & ClockHost,
+  job: { id: string; title?: string },
+  rate: number,
+  isPaused = false,
+): Promise<void> {
+  const generation = session.generation
+  const id = job.id
+  const isMine = () => session.watching === id && session.generation === generation
   session.watching = id
+  session.title = job.title
   session.playback = undefined
-  await update($, player, (cur): Player => ({ state: 'playing', elapsed: session.offset, duration: cur?.duration ?? 0, rate }))
+  session.audioRate = rate
+  await update($, player, (cur): Player => ({
+    state: isPaused ? 'paused' : 'playing',
+    elapsed: session.offset,
+    duration: Math.max(cur?.duration ?? 0, session.offset),
+    rate: session.pendingRate ?? rate,
+  }))
   let misses = 0
   try {
     const first = await status($) // the reply's length, before the first check
-    if (session.watching !== id) return
-    if (first && first.state !== 'idle') await takeReport($, first, false)
-    for (let tick = 1; session.watching === id; tick++) {
+    if (!isMine()) return
+    if (isOurs(first)) await takeReport($, first, isPaused)
+    for (let tick = 1; isMine(); tick++) {
       await $.clock.sleep(TICK_MS)
-      if (session.watching !== id) break
+      if (!isMine()) break
       if (tick % CHECK_EVERY !== 0) {
-        await update($, player, cur =>
+        await update($, player, (cur): Player =>
           cur && cur.state === 'playing' && cur.duration > 0
-            ? { ...cur, elapsed: Math.min(cur.duration, cur.elapsed + cur.rate * (TICK_MS / 1000)) }
+            ? { ...cur, elapsed: Math.min(cur.duration, cur.elapsed + session.audioRate * (TICK_MS / 1000)) }
             : cur,
         )
         continue
       }
       const jobs = await listJobs($)
-      if (session.watching !== id) break // stopped while SayIt answered: endPlayer took it away
+      if (!isMine()) break // overtaken while SayIt answered
       if (jobs === undefined) {
         // A hiccup: keep the player as it is, unless SayIt keeps failing.
         if (++misses >= MAX_MISSES) break
         continue
       }
       misses = 0
-      const job = jobs.find(j => j.id === id)
-      if (!isLive(job)) break
-      const isPaused = job?.state === 'paused'
+      const found = jobs.find(j => j.id === id)
+      if (!isLive(found)) break
+      const paused = found?.state === 'paused'
       // Only our job's report is ours: while it waits in SayIt's queue, the report is someone else's.
-      const report = job?.state === 'playing' || isPaused ? await status($) : undefined
-      if (session.watching !== id) break
-      if (report && report.state !== 'idle') await takeReport($, report, isPaused)
-      else await update($, player, (cur): Player => cur && { ...cur, state: isPaused ? 'paused' : 'playing' })
+      const report = found?.state === 'playing' || paused ? await status($) : undefined
+      if (!isMine()) break
+      if (isOurs(report)) await takeReport($, report, paused)
+      else await update($, player, (cur): Player => cur && { ...cur, state: paused ? 'paused' : 'playing' })
     }
   } finally {
-    if (session.watching === id) await endPlayer($)
+    if (isMine()) await endPlayer($)
   }
 }
 
 /** Takes the player away at once, when this session stops or loses the reply. */
 async function endPlayer($: StateDollar): Promise<void> {
+  session.generation++
   session.watching = undefined
+  session.title = undefined
   session.playback = undefined
+  session.reply = undefined
   session.pendingRate = undefined
+  session.offset = 0
+  session.charOffset = 0
   await update($, player, () => null)
 }
 
@@ -199,49 +236,79 @@ async function readAloud($: Host & StoreHost & ToastHost & FsHost & ClockHost & 
     return
   }
   await rememberJob($, job.id)
+  session.generation++ // a new reply overtakes any follower or re-speak of the last one
   session.offset = 0
-  session.text = undefined
-  void followPlayback($, job.id, rate ?? 1).catch(() => undefined)
+  session.charOffset = 0
+  session.reply = undefined
+  session.pendingRate = undefined
+  void followPlayback($, job, rate ?? 1).catch(() => undefined)
+}
+
+/** The sentence spoken at reply time `t`: its start in the reply's text and time. */
+function sentenceIn(t: number): { char: number; time: number } | undefined {
+  const p = session.playback
+  if (p && session.offset > 0 && t >= session.offset) {
+    const s = sentenceAt(p, t - session.offset)
+    return { char: session.charOffset + s.char, time: session.offset + s.time }
+  }
+  return session.reply && sentenceAt(session.reply, t)
 }
 
 /**
- * Speaks `text` again at `rate` as the reply from `offset` on, in place of the job playing now.
- * SayIt has no live speed change, so a new speed means a new job from the current sentence.
+ * Speaks the reply again from the sentence at reply time `t`, at `rate`, in place of the job
+ * playing now. SayIt has no live speed change, and cannot seek into audio it no longer holds,
+ * so both mean a new job. A paused player stays paused.
  */
-async function respeak($: Host & StoreHost & ClockHost & StateDollar, text: string, rate: number, offset: number) {
-  const was = session.watching
+async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: number, rate: number): Promise<void> {
+  const reply = session.reply
+  const at = sentenceIn(t)
+  const cur = await read($, player)
+  if (!reply || !at || !cur) return
+  const text = reply.text.slice(at.char)
+  if (text.trim() === '') return
+  const was = { id: session.watching, title: session.title, rate: session.audioRate, offset: session.offset }
+  const generation = ++session.generation // overtakes the follower of the job playing now
   const localAtStart = session.promptCount
   const seqAtStart = await promptSeq($)
-  const job = await speak($, text, rate).catch(() => undefined)
-  if (job === undefined) return
-  // Overtaken while SayIt started: a prompt, the switch, or the reply ending or being replaced.
-  if (session.promptCount !== localAtStart || (await promptSeq($)) !== seqAtStart || session.watching !== was) {
-    await stopIfLive($, [job.id])
-    return
+  try {
+    const job = await speak($, text, rate).catch(() => undefined)
+    if (job === undefined) {
+      // SayIt said no: the job playing now goes on, so follow it again, at its real speed.
+      if (generation === session.generation && was.id !== undefined) {
+        session.pendingRate = undefined
+        session.generation++
+        session.offset = was.offset
+        void followPlayback($, { id: was.id, title: was.title }, was.rate, cur.state === 'paused').catch(() => undefined)
+      }
+      return
+    }
+    await rememberJob($, job.id) // first, so a prompt from now on stops it
+    if (session.promptCount !== localAtStart || (await promptSeq($)) !== seqAtStart) {
+      await stopIfLive($, [job.id]) // a prompt came while SayIt started it
+      return
+    }
+    if (generation !== session.generation) return // a newer re-speak or reply took over; it speaks
+    const isPaused = cur.state === 'paused'
+    if (isPaused) await control($, 'pause')
+    session.offset = at.time
+    session.charOffset = at.char
+    void followPlayback($, job, rate, isPaused).catch(() => undefined)
+  } finally {
+    if (generation === session.generation) session.pendingRate = undefined
   }
-  await rememberJob($, job.id)
-  session.offset = offset
-  session.pendingRate = undefined
-  void followPlayback($, job.id, rate).catch(() => undefined)
 }
 
 /** Applies a chosen speed: saved for later replies, and the rest of this one re-spoken at it. */
 async function applyRate($: Host & StoreHost & ClockHost & StateDollar, rate: number): Promise<void> {
   await $.store.set(RATE_KEY, rate)
-  const p = session.playback
   const cur = await read($, player)
-  if (!p || !cur || session.watching === undefined) {
+  if (!cur || !session.reply || Math.abs(rate - session.audioRate) < 0.01) {
+    // Nothing known to re-speak yet, or already at that speed: the next reply gets it.
     session.pendingRate = undefined
+    if (cur) await update($, player, (p): Player => p && { ...p, rate: session.audioRate })
     return
   }
-  const from = sentenceAt(p, cur.elapsed - session.offset)
-  const rest = p.text.slice(from.char)
-  if (session.text === undefined) session.text = p.text
-  if (rest.trim() === '') {
-    session.pendingRate = undefined
-    return
-  }
-  await respeak($, rest, rate, session.offset + from.time)
+  await respeakFrom($, cur.elapsed, rate)
 }
 
 /** A click on the speed: shows the next speed at once, and applies it once the clicks stop. */
@@ -250,7 +317,7 @@ async function chooseRate($: Host & StoreHost & ClockHost & StateDollar): Promis
   if (!cur) return
   const rate = nextRate(session.pendingRate ?? cur.rate)
   session.pendingRate = rate
-  await update($, player, p => p && { ...p, rate })
+  await update($, player, (p): Player => p && { ...p, rate })
   const click = ++session.rateClicks
   // Not awaited: the press returns at once, and the next click may come before this settles.
   void (async () => {
@@ -259,33 +326,36 @@ async function chooseRate($: Host & StoreHost & ClockHost & StateDollar): Promis
   })().catch(() => undefined)
 }
 
-/** Moves to `t` in the reply; before a re-spoken part's start, that is the whole reply again. */
+/** Moves to reply time `t`; before the part the job playing now starts at, that part is re-spoken. */
 async function seekTo($: Host & StoreHost & ClockHost & StateDollar, t: number): Promise<void> {
   const cur = await read($, player)
   if (!cur) return
-  if (t < session.offset - 0.05 && session.text !== undefined) {
-    // The re-spoken job starts mid-reply; going back before it means speaking from the start.
-    const full = session.text
-    session.text = undefined
-    await update($, player, p => p && { ...p, elapsed: 0 })
-    await respeak($, full, cur.rate, 0)
+  if (t < session.offset - 0.05) {
+    await update($, player, (q): Player => q && { ...q, elapsed: Math.max(0, t) })
+    await respeakFrom($, t, session.audioRate)
     return
   }
   const local = Math.max(0, t - session.offset)
   const p = session.playback
   const target = p && p.generated > 0 ? Math.min(local, Math.max(0, p.generated - 0.25)) : local
-  await update($, player, q => q && { ...q, elapsed: session.offset + target })
+  await update($, player, (q): Player => q && { ...q, elapsed: session.offset + target })
   await control($, 'seek', target)
 }
 
 async function previousSentence($: Host & StoreHost & ClockHost & StateDollar): Promise<void> {
   const cur = await read($, player)
   const p = session.playback
-  if (!cur || !p) return
-  const local = cur.elapsed - session.offset
-  const back = previousTime(p, local)
-  // At the start of a re-spoken part, "previous" reaches into the reply before it.
-  await seekTo($, local - back < 0.05 && session.offset > 0 ? 0 : session.offset + back)
+  if (!cur) return
+  const t = cur.elapsed
+  if (p && session.offset > 0 && t >= session.offset) {
+    const local = t - session.offset
+    const back = previousTime(p, local)
+    // Near the start of a re-spoken part, "previous" reaches into the reply before it.
+    if (back > 0 || local > BACK_GRACE_S) return seekTo($, session.offset + back)
+    if (session.reply) return seekTo($, previousTime(session.reply, session.offset))
+    return
+  }
+  if (session.reply) await seekTo($, previousTime(session.reply, t))
 }
 
 async function nextSentence($: Host & StoreHost & ClockHost & StateDollar): Promise<void> {

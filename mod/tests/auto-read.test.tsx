@@ -45,7 +45,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   let deleteGate: Promise<void> | undefined
   let n = 0
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
-  const audio = new Map<string, { text: string; rate: number; elapsed: number }>()
+  const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
   const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false }
 
@@ -59,11 +59,12 @@ function fake(on: TestOn, options: FakeOptions = {}) {
       if (mode.speak === 'refuse') return out(1, '', 'Nothing to read.')
       if (mode.speak === 'garbage') return out(0, 'not json')
       // SayIt accepts and starts the job at once; the CLI's answer may come back later.
-      const job = { id: `job-${++n}`, state: 'queued' }
+      const stdin = e.init?.stdin ?? ''
+      const job = { id: `job-${++n}`, state: 'queued', title: (stdin.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? stdin).trim() }
       const r = e.argv.indexOf('--rate')
-      audio.set(job.id, { text: e.init?.stdin ?? '', rate: r > 0 ? Number(e.argv[r + 1]) : 1, elapsed: 0 })
+      audio.set(job.id, { title: job.title, text: stdin, rate: r > 0 ? Number(e.argv[r + 1]) : 1, elapsed: 0 })
       for (const j of jobs) if (j.state === 'playing' || j.state === 'paused') j.state = 'canceled'
-      jobs.unshift({ ...job, state: 'playing' })
+      jobs.unshift({ id: job.id, state: 'playing' })
       if (held) await held
       return out(0, JSON.stringify(job))
     }
@@ -89,6 +90,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
       return out(0, JSON.stringify({
         playback: {
           state: job.state,
+          currentTitle: a.title,
           elapsed: a.elapsed,
           estimatedDuration: duration,
           generatedDuration: duration,
@@ -1029,5 +1031,120 @@ test('the terminal gets the same player', async ($, on) => {
   const { ui } = await playing($, on, STORY, 'terminal')
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
   expect(await props(ui, 'seek-9')).toBeDefined()
+  await ui.unmount()
+})
+
+// ── The player: what the first review round found ─────────────────────────────────────────
+
+test('the old job’s follower cannot end the player while a re-speak starts', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600) // SayIt has the new job (the old one is canceled) but has not answered
+  await clock.advance(2_000) // the old follower's check sees its job canceled
+  held.open()
+  await clock.settle()
+
+  expect(s.jobs[0]).toEqual({ id: 'job-2', state: 'playing' })
+  expect(s.stops().length).toBe(0)
+  expect(await ui.find({ key: 'player' })).toBeDefined()
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.25×' })
+  await ui.unmount()
+})
+
+test('two re-speaks in flight: the newer one speaks and nothing is stopped', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600) // the first re-speak waits on SayIt
+  await press(ui, 'speed')
+  await clock.advance(600) // the second goes through
+  held.open()
+  await clock.settle()
+
+  expect(speaksWith(s).slice(1).map(x => x.rate)).toEqual([1.25, 1.5])
+  expect(s.stops().length).toBe(0)
+  expect(s.jobs[0]).toEqual({ id: 'job-3', state: 'playing' })
+  await clock.advance(2_000)
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
+  await ui.unmount()
+})
+
+test('a re-speak SayIt refuses keeps the reply playing and shows its real speed', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.mode.speak = 'refuse'
+  await press(ui, 'speed')
+  await clock.advance(600)
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  s.audio.get('job-1')!.elapsed = 4
+  await clock.advance(2_000)
+  expect(await timeText(ui)).toBe('0:04') // still following job-1
+  await ui.unmount()
+})
+
+test('a speed change while paused stays paused', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  await press(ui, 'play-pause')
+  await clock.settle()
+  await press(ui, 'speed')
+  await clock.advance(600)
+  expect(s.jobs[0]).toEqual({ id: 'job-2', state: 'paused' })
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  await clock.advance(2_000)
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  await ui.unmount()
+})
+
+test('two speed changes in a row keep the reply’s own time', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3 // sentence 2, from 2 s
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  s.audio.get('job-2')!.elapsed = 2.5 // 4.5 s into the reply: sentence 3, from 4 s
+  await clock.advance(2_000)
+  expect(await timeText(ui)).toBe('0:04')
+  await press(ui, 'speed')
+  await clock.advance(600)
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(40) })
+  expect(await timeText(ui)).toBe('0:04')
+  await ui.unmount()
+})
+
+test('a bar click before a re-spoken part speaks from that sentence, not from the start', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 5 // sentence 3, from 4 s
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await press(ui, 'seek-3') // 2.04 s: sentence 2
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY.slice(20) })
+  await ui.unmount()
+})
+
+test('previous at the start of a re-spoken part reaches into the reply before it', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3 // sentence 2, from 2 s
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await press(ui, 'previous')
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY })
+  await ui.unmount()
+})
+
+test('a report on another job is not taken as ours', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  await clock.advance(1_000)
+  s.audio.get('job-1')!.title = 'Something else.'
+  s.audio.get('job-1')!.elapsed = 6
+  await clock.advance(1_000)
+  expect(await timeText(ui)).toBe('0:01') // its own clock (a check tick holds it), not the other job's 0:06
   await ui.unmount()
 })
