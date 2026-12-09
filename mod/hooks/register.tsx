@@ -16,7 +16,6 @@ import {
 } from './player'
 import { SAYIT_CLI, control, isLive, listJobs, speak, status, stopIfLive } from './sayit'
 import type { Host, Playback } from './sayit'
-import { WAVE_HEIGHT, WAVE_WIDTH, waveSvg } from './wave'
 
 // Steps 4 and 5: speak each finished reply while auto-read is on, stop it when a new prompt goes
 // in, and show a player on the hint line while it plays. Viewed-session rules and text cleanup
@@ -37,7 +36,6 @@ const player = atom({ plugin: 'make-it-known', key: 'player' } as const, null as
 
 // While this session's reply plays, the player ticks its clock locally every TICK_MS and asks SayIt
 // only every CHECK_EVERY ticks (one `jobs` and one `status` call), and nothing at all when idle.
-// The wave is animated by the surface itself (wave.ts).
 const TICK_MS = 1_000
 const CHECK_EVERY = 2
 const MAX_MISSES = 3 // checks SayIt may fail in a row before the player gives up on it
@@ -412,24 +410,22 @@ export const register: Register = on => {
   // hint line, as its footer row has room for labels only. Each slot passes where the other draws.
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     if (e.surface === 'terminal') return next(e)
-    return drawChip($, $.ui.resolve(e), e.surface, () => next(e))
+    return drawChip($, $.ui.resolve(e), () => next(e))
   })
 
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
     if (e.surface === 'desktop') return next(e)
-    return drawChip($, $.ui.resolve(e), e.surface, () => next(e))
+    return drawChip($, $.ui.resolve(e), () => next(e))
   })
 }
 
 /** The auto-read chip and, while a reply plays, the player; then what the app draws there. */
-// The elements differ by surface; these are the ones every surface here has, and Svg where drawn.
-type ChipElements = { Box: unknown; Button: unknown; Text: unknown; Svg?: unknown }
+// The elements differ by surface; these are the ones every surface here has.
+type ChipElements = { Box: unknown; Button: unknown; Text: unknown }
 
-async function drawChip($: EngineInterface, resolved: object, surface: string, drawRest: () => Promise<unknown>) {
+async function drawChip($: EngineInterface, resolved: object, drawRest: () => Promise<unknown>) {
     const elements = resolved as ChipElements as any // eslint-disable-line @typescript-eslint/no-explicit-any
     const { Box, Button, Text } = elements
-    // Every surface but the terminal draws Svg; the terminal gets the glyph instead.
-    const Svg = surface !== 'terminal' && 'Svg' in elements ? elements.Svg : undefined
     const isOn = await read($, autoRead)
     const found = await read($, hasSayIt)
     const p = await read($, player)
@@ -447,28 +443,14 @@ async function drawChip($: EngineInterface, resolved: object, surface: string, d
       if (!turnOn) await stopReading($)
     }
 
-    const word = !found ? 'no SayIt' : isOn ? 'auto' : 'off'
+    // The 〰 wave is Make It Known's mark; the words say what it does. (The desktop draws no Svg in
+    // the prompt's footer or hint line, so the mark is text everywhere.)
+    const label = !found ? '〰 Get SayIt' : isOn ? '〰 Read aloud' : '〰 Read aloud off'
     const isPlaying = p?.state === 'playing'
-    const look = isPlaying ? 'speaking' : !found || !isOn ? 'off' : 'idle'
     const lit = p ? litSegments(p.elapsed, p.duration) : 0
     return (
       <Box flexDirection="row" alignItems="center">
-        {Svg && (
-          <Svg
-            source={waveSvg(look)}
-            alt={look === 'speaking' ? 'Reading the reply aloud' : `Auto-read ${found && isOn ? 'on' : word}`}
-            width={WAVE_WIDTH}
-            height={WAVE_HEIGHT}
-          />
-        )}
-        {Svg && <Text> </Text>}
-        <Button
-          key="auto-read"
-          plain
-          dimColor={!found || !isOn}
-          label={Svg ? word : `〰 ${word}`}
-          onPress={toggle}
-        />
+        <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle} />
         <Text> </Text>
         {p && (
           <Box key="player" flexDirection="row" alignItems="center">
