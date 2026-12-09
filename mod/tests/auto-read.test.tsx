@@ -2213,3 +2213,79 @@ test('after a reload inside a re-spoken part, ↺10 reaches back into the reply 
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
+
+test('a bar click after SayIt answers a re-speak, before its reading is followed, is not lost', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600)
+  const store = s.holdStore()
+  held.open()
+  await clock.settle() // the re-speak has its job and waits to record it
+  await scrub(ui, 0)
+  store.open()
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
+  expect(seeks(s)).toEqual([])
+  await ui.unmount()
+})
+
+test('a reply that stays silent (auto-read off) does not drop a re-speak waiting its turn', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600) // 1.5× in flight
+  await press(ui, 'speed')
+  await clock.advance(600) // 2× waits its turn
+  s.put('autoRead', false)
+  const replied = $.turn.complete(reply('Quiet reply.'))
+  await clock.settle()
+  held.open()
+  await replied
+  await clock.settle()
+  expect(speaksWith(s).slice(1).map(x => x.rate)).toEqual([1.5, 2])
+  expect(s.speaks().some(r => r.stdin === 'Quiet reply.')).toBe(false)
+  expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
+  await ui.unmount()
+})
+
+test('⏸ and a bar click while a re-speak starts: it reads from the click, paused', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await press(ui, 'play-pause')
+  await scrub(ui, 2)
+  held.open()
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('sentence')) })
+  expect(s.jobs[0]?.state).toBe('paused')
+  expect(s.jobs.filter(j => j.state === 'playing' || j.state === 'paused')).toHaveLength(1)
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  await ui.unmount()
+})
+
+test('a bar click while ▶ starts a reading SayIt refuses: the time shows the click', async ($, on) => {
+  const { clock, s, ui } = await pausedAt3($, on)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  s.mode.speak = 'refuse'
+  const held = s.holdSpeak()
+  const resuming = press(ui, 'play-pause')
+  await clock.settle()
+  await scrub(ui, 2) // 1.34 s: inside job-1's part, so SayIt is sought there
+  const report = s.holdCommand('status')
+  held.open()
+  await resuming
+  await clock.settle()
+  expect(seeks(s)).toEqual([1.34])
+  expect(await timeText(ui)).toBe('0:01')
+  report.open()
+  await ui.unmount()
+})

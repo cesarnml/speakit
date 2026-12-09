@@ -107,6 +107,7 @@ const session = {
   pendingRate: undefined as number | undefined,
   respeaking: undefined as number | undefined, // the generation of a re-speak SayIt has not answered yet
   seekAfter: undefined as number | undefined, // a seek made meanwhile, in reply time: applied once it answers
+  soughtOnRefusal: false, // a held seek moved the reading a refused re-speak left playing
 }
 
 type StoreHost = { store: { get: StoreGetCall; set: StoreSetCall; delete: StoreDeleteCall } }
@@ -363,6 +364,7 @@ async function endPlayer($: StateDollar): Promise<void> {
   session.respeakOnResume = false
   session.respeaking = undefined
   session.seekAfter = undefined
+  session.soughtOnRefusal = false
   const last = await read($, player)
   // Only the length: the speed shown idle is the saved one (applyRate keeps it), not a pending one.
   if (last && last.duration > 0) await update($, idleShown, (cur): Idle => ({ ...cur, duration: last.duration }))
@@ -393,11 +395,11 @@ async function readAloud(
   force = false,
 ): Promise<void> {
   const localAtStart = session.promptCount
-  const start = ++session.starts
   const [isOn, seqAtStart, rate] = await Promise.all([isAutoReadOn($), promptSeq($), chosenRate($)])
   await update($, autoRead, () => isOn)
   if ((!isOn && !force) || !(await read($, hasSayIt))) return
   if (session.promptCount !== localAtStart) return // overtaken before SayIt heard of it
+  const start = ++session.starts // only a start that will speak overtakes one waiting its turn
 
   let job
   try {
@@ -474,21 +476,27 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
   const localAtStart = session.promptCount
   const seqAtStart = await promptSeq($)
   const startsAtStart = session.starts
+  // Until this re-speak's reading is followed, a seek waits for it (seekTo): where it lands
+  // depends on which job SayIt took.
   session.respeaking = generation
-  session.seekAfter = undefined
+  /** The seek held meanwhile, if this re-speak still leads; seeks from now on go straight through. */
+  const takeSought = (): number | undefined => {
+    if (generation !== session.generation) return undefined
+    const sought = session.seekAfter
+    session.seekAfter = undefined
+    session.respeaking = undefined
+    return sought
+  }
   try {
     // A newer reply sent meanwhile wins: this re-speak is dropped before SayIt hears of it.
     const job = await inLine(async () =>
       session.starts !== startsAtStart ? OVERTAKEN : await speak($, text, rate).catch(() => undefined),
     )
-    // A seek made while SayIt answered was held for this moment (seekTo).
-    const sought = generation === session.generation ? session.seekAfter : undefined
-    if (session.respeaking === generation) session.respeaking = undefined
-    if (generation === session.generation) session.seekAfter = undefined
     if (job === OVERTAKEN) return true
     if (job === undefined) {
       // SayIt said no: the job playing now goes on, so follow it again, at its real speed.
       if (generation === session.generation && was.id !== undefined) {
+        const sought = takeSought()
         session.pendingRate = undefined
         session.offset = was.offset
         // Sought before the part that job holds: that part is re-spoken after all.
@@ -502,6 +510,7 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
           const target = heldTarget(sought - was.offset)
           await control($, 'seek', target)
           at = was.offset + target
+          session.soughtOnRefusal = true // ▶ shows this time, not the paused one
         }
         void followPlayback($, { id: was.id, title: was.title }, was.rate, now.state === 'paused', at).catch(() => undefined)
         return false
@@ -514,27 +523,30 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
       return true
     }
     if (generation !== session.generation) return true // a newer re-speak or reply took over; it speaks
-    if (sought !== undefined) {
-      // Sought while SayIt answered: speak from there instead, in place of the job just started.
-      // Followed as the job playing now, so a refusal goes on with it.
-      session.watching = job.id
-      session.title = job.title
-      session.audioRate = rate
-      session.playback = undefined
-      session.offset = at.time
-      session.charOffset = at.char
-      return await respeakFrom($, sought, rate)
-    }
     // Read again: a pause pressed while SayIt started the job holds for it too.
     const isPaused = (await read($, player))?.state === 'paused'
     if (isPaused) await control($, 'pause')
     // ■ or a newer start while that pause went out: the player stays down (stopReading stopped the job).
     if (generation !== session.generation || session.stops !== stopsAtStart) return true
+    const sought = takeSought() // the last await is behind: from here the job is known
+    session.watching = job.id
+    session.title = job.title
+    session.audioRate = rate
+    session.playback = undefined
     session.offset = at.time
     session.charOffset = at.char
+    if (sought !== undefined) {
+      // Sought while SayIt answered: speak from there instead, in place of the job just started.
+      // It is the job playing now, so a refusal goes on with it.
+      const before = session.generation
+      if (await respeakFrom($, sought, rate)) return true
+      if (session.generation !== before) return false // refused: the job just started is followed
+      // Nothing to speak from there: follow the job just started after all.
+    }
     void followPlayback($, job, rate, isPaused).catch(() => undefined)
     return true
   } finally {
+    if (session.respeaking === generation) session.respeaking = undefined
     if (generation === session.generation) session.pendingRate = undefined
   }
 }
@@ -647,6 +659,7 @@ async function togglePause($: Host & StoreHost & StateDollar & ClockHost): Promi
     session.pendingRate = rate
     const saved = (rate: number) =>
       Promise.all([$.store.set(RATE_KEY, rate), update($, idleShown, (q): Idle => ({ ...q, rate }))])
+    session.soughtOnRefusal = false
     if (await respeakFrom($, at, rate)) {
       if (chosen !== undefined) await saved(chosen) // as a settle saves it
       return
@@ -660,8 +673,11 @@ async function togglePause($: Host & StoreHost & StateDollar & ClockHost): Promi
       return
     }
     const isResumed = await control($, 'resume')
+    // A seek held through the refusal moved the reading already; else, where SayIt holds it.
+    const moved = session.soughtOnRefusal
+    session.soughtOnRefusal = false
     const resumedAt = isSought ? held : at
-    await showPlayer($, (p): Player => p && { ...p, elapsed: resumedAt, state: isResumed ? 'playing' : 'paused', rate: session.audioRate })
+    await showPlayer($, (p): Player => p && { ...p, elapsed: moved ? p.elapsed : resumedAt, state: isResumed ? 'playing' : 'paused', rate: session.audioRate })
     return
   }
   const at = await position($, cur) // where the clock has counted to: the pause holds it there
