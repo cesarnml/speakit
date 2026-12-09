@@ -209,17 +209,15 @@ const prompt = (kind: string, extra: Record<string, unknown> = {}) =>
 
 const start = (surface: 'terminal' | 'desktop' = 'desktop') => ({ cwd: '/', surface, isInteractive: true })
 
-// Where the chip draws: the terminal's hint line, or the desktop's footer row beside the model.
+// Where the chip draws: the hint line under the prompt, bottom left.
 const HINT = (surface: 'terminal' | 'desktop') =>
-  (surface === 'terminal'
-    ? { plugin: 'make-it-known', surface, component: 'PromptHint', props: { isDraft: false, isWorking: false, hint: '? for shortcuts' } }
-    : { plugin: 'make-it-known', surface, component: 'SessionMode', props: { modes: [] } }) as never
-const HINT_LINE_DESKTOP = {
-  plugin: 'make-it-known',
-  surface: 'desktop',
-  component: 'PromptHint',
-  props: { isDraft: false, isWorking: false, hint: '? for shortcuts' },
-} as never
+  ({
+    plugin: 'make-it-known',
+    surface,
+    component: 'PromptHint',
+    props: { isDraft: false, isWorking: false, hint: '? for shortcuts' },
+  }) as never
+const FOOTER_DESKTOP = { plugin: 'make-it-known', surface: 'desktop', component: 'SessionMode', props: { modes: [] } } as never
 
 // ── Reading a reply ─────────────────────────────────────────────────────────────────────────
 
@@ -1246,15 +1244,15 @@ test('a seek stops short of audio SayIt has not made yet', async ($, on) => {
   await ui.unmount()
 })
 
-test('on desktop the chip sits on the footer row and leaves the hint line to the app', async ($, on) => {
+test('on desktop the chip sits on the hint line and leaves the footer row to the app', async ($, on) => {
   const clock = mock.clock(on)
   fake(on)
   await $.session.start(start())
-  const line = await $.ui.mount(HINT_LINE_DESKTOP)
+  const footer = await $.ui.mount(FOOTER_DESKTOP)
   await clock.settle()
-  expect(await line.find({ key: 'auto-read' })).toBeUndefined()
-  const footer = await $.ui.mount(HINT('desktop'))
-  expect(await footer.find({ key: 'auto-read' })).toBeDefined()
+  expect(await footer.find({ key: 'auto-read' })).toBeUndefined()
+  const line = await $.ui.mount(HINT('desktop'))
+  expect(await line.find({ key: 'auto-read' })).toBeDefined()
   await line.unmount()
   await footer.unmount()
 })

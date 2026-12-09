@@ -406,15 +406,9 @@ export const register: Register = on => {
     return next(e)
   })
 
-  // Desktop: on the footer row, beside the model and permission labels. The terminal: on the
-  // hint line, as its footer row has room for labels only. Each slot passes where the other draws.
-  on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
-    if (e.surface === 'terminal') return next(e)
-    return drawChip($, $.ui.resolve(e), () => next(e))
-  })
-
+  // Bottom left, on the hint line under the prompt, on every surface. (The desktop's footer row
+  // beside the model also takes buttons, through 'SessionMode', but it is crowded when narrow.)
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
-    if (e.surface === 'desktop') return next(e)
     return drawChip($, $.ui.resolve(e), () => next(e))
   })
 }
