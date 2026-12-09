@@ -24,6 +24,22 @@ let modifiers = UInt32(optionKey | cmdKey)
 
 func say(_ word: String) {
   FileHandle.standardOutput.write((word + "\n").data(using: .utf8)!)
+  note(word)
+}
+
+/** A line in ~/.claude/speakit/keys.log, kept short (it starts over past 64 KB), to see what happened. */
+func note(_ line: String) {
+  let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/speakit/keys.log")
+  try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+  let size = (try? FileManager.default.attributesOfItem(atPath: log.path)[.size] as? Int) ?? 0
+  if size > 65_536 { try? FileManager.default.removeItem(at: log) }
+  let stamp = ISO8601DateFormatter().string(from: Date())
+  let text = "\(stamp) [\(getpid())] \(line)\n"
+  if let h = try? FileHandle(forWritingTo: log) {
+    h.seekToEndOfFile(); h.write(text.data(using: .utf8)!); try? h.close()
+  } else {
+    try? text.write(to: log, atomically: false, encoding: .utf8)
+  }
 }
 
 // ── One helper at a time ────────────────────────────────────────────────────────────────────
@@ -60,7 +76,8 @@ func releasePidFile() {
   }
 }
 
-func quit() -> Never {
+func quit(_ why: String) -> Never {
+  note("quit: \(why)")
   releasePidFile()
   exit(0)
 }
@@ -94,12 +111,14 @@ InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
 
 func follow(_ app: NSRunningApplication?) {
   if app?.bundleIdentifier == claudeBundleID { holdKey() } else { releaseKey() }
+  note("front: \(app?.bundleIdentifier ?? "?") holds key: \(hotKey != nil)")
 }
 
 // ── Start ─────────────────────────────────────────────────────────────────────────────────────
 
 let parent = getppid()
-if parent == 1 { exit(0) } // started by nobody, or the session already ended
+note("start: \(CommandLine.arguments.dropFirst().joined(separator: " ")) parent \(parent)")
+if parent == 1 { note("quit: no parent"); exit(0) } // started by nobody, or the session already ended
 
 let args = CommandLine.arguments
 if let i = args.firstIndex(of: "--resume"), i + 1 < args.count {
@@ -117,13 +136,13 @@ claimPidFile()
 
 // The session that started us ends: so do we. Waiting on it costs nothing.
 let parentWatch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
-parentWatch.setEventHandler { quit() }
+parentWatch.setEventHandler { quit("its session ended") }
 parentWatch.resume()
 
 // A newer helper took over, or the mod stopped us.
 signal(SIGTERM, SIG_IGN)
 let termWatch = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-termWatch.setEventHandler { releaseKey(); quit() }
+termWatch.setEventHandler { releaseKey(); quit("stopped (a newer helper took over, or the mod)") }
 termWatch.resume()
 
 NSWorkspace.shared.notificationCenter.addObserver(
