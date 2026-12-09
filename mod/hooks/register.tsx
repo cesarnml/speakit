@@ -39,14 +39,14 @@ const RATE_SETTLE_MS = 500 // a speed is applied once the clicks stop for this l
 // Prompts that mean "the person moved on": their own submissions, not notifications or peers.
 const PERSON_ORIGINS = new Set(['composer', 'bridge', 'sdk'])
 
-const GET_SAYIT = 'Make It Known reads replies aloud with SayIt, which is not installed: github.com/callebtc/sayit'
+const GET_SAYIT = 'MakeItKnown reads replies aloud with SayIt, which is not installed: github.com/callebtc/sayit'
 
 // Text presentation, so no font draws these as colour emoji of another width.
 const PAUSE = '\u23F8\uFE0E'
 const SKIP_S = 10
 const PLAY = '\u25B6\uFE0E'
 
-// Make It Known's signal teal (brand/README.md): the chip's words and its mark.
+// MakeItKnown's signal teal (brand/README.md): the chip's words and its mark.
 const TEAL = '#13A08F'
 
 /**
@@ -548,7 +548,8 @@ export const register: Register = on => {
 // glyphs as the Button's text.
 const INK = '#A8AEB5' // the icons: a neutral that reads on light and dark; teal is kept for meaning
 const FADED = '#8A8F9866' // a disabled icon
-const DIM_STRIKE = '#8A8F98' // the wavy strike, the grey of the name while off
+const OUTLINE = '#8A8F9888' // the name's outline while off: press to turn it back on
+const CLEAR = '#00000000'
 const STOP = '\u25A0\uFE0E'
 const SCRUB_PX = 128 // the drawn bar, about SCRUB_COLUMNS cells wide
 const ICON_PX = 20
@@ -572,18 +573,6 @@ function playIconSvg(isPlaying: boolean, color: string): string {
     ? `<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="${color}"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="${color}"/>`
     : `<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z" fill="${color}"/>`
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${shape}</svg>`
-}
-
-const NAME_PX = 100 // about "Make It Known" in the app's body font
-const NAME_COLUMNS = 13
-
-/** A wavy strike through the name, as editors mark a word: drawn while auto-read is off. */
-function squiggleSvg(isShown: boolean): string {
-  const w = NAME_PX
-  let d = 'M1 10'
-  for (let x = 1; x + 6 <= w - 1; x += 6) d += 'q1.5-2.2 3 0t3 0'
-  const line = isShown ? `<path d="${d}" fill="none" stroke="${DIM_STRIKE}" stroke-width="1.3" stroke-linecap="round"/>` : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 20">${line}</svg>`
 }
 
 function stopIconSvg(color: string): string {
@@ -670,8 +659,8 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
 
     // The name says it's on: teal when replies are read aloud, grey and struck through when not,
     // the same width either way.
-    const label = !found ? '〰 Get SayIt' : isOn ? '〰 Make It Known' : '〰 Make It Known (off)'
-    const words = found ? 'Make It Known' : 'Get SayIt'
+    const label = !found ? '〰 Get SayIt' : isOn ? '〰 MakeItKnown' : '〰 MakeItKnown (off)'
+    const words = found ? 'MakeItKnown' : 'Get SayIt'
     const isPlaying = p?.state === 'playing'
     const last = (await read($, lastReply)) ?? ''
     const canReplay = found && last !== ''
@@ -685,32 +674,27 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
         {Svg && (
           <Svg
             source={markSvg(isPlaying)}
-            alt={isPlaying ? 'Make It Known, reading aloud' : 'Make It Known'}
+            alt={isPlaying ? 'MakeItKnown, reading aloud' : 'MakeItKnown'}
             width={18}
             height={18}
           />
         )}
         {Svg && <Text> </Text>}
-        {Svg ? (
-          // Desktop: the name's slot is a fixed-width Svg holding the wavy strike (blank while on),
-          // with the switch laid over it, so on and off take the same room.
-          <Box key="name" width={NAME_COLUMNS} height={1} alignItems="center">
-            <Svg source={squiggleSvg(found && !isOn)} alt={found && !isOn ? 'Off' : ''} width={NAME_PX} height={ICON_PX} />
-            <Box position="absolute">
-              <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
-                <Text color={found && isOn ? TEAL : undefined} bold={found && isOn}>
-                  {words}
-                </Text>
-              </Button>
-            </Box>
-          </Box>
-        ) : (
+        {/* Off, the name goes grey and, off the terminal, gets an outline: a button to press to bring
+            it back. The outline is always there (clear while on), and the name is never bold (bold is
+            wider), so on and off take the same room and the controls after it never move. */}
+        <Box
+          key="name"
+          borderStyle={Svg ? 'round' : undefined}
+          borderColor={Svg ? (found && !isOn ? OUTLINE : CLEAR) : undefined}
+          paddingX={Svg ? 'xs' : undefined}
+        >
           <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
-            <Text color={found && isOn ? TEAL : undefined} bold={found && isOn} strikethrough={found && !isOn}>
-              {`〰 ${words}`}
+            <Text color={found && isOn ? TEAL : undefined}>
+              {Svg ? words : `〰 ${words}`}
             </Text>
           </Button>
-        )}
+        </Box>
         <Text>{'   '}</Text>
         {/* A mini podcast player, its slots fixed: back 10, play or pause, stop, ahead 10, the bar
             (click to seek), elapsed of total, speed. Idle, every slot stays, disabled but ▶,
