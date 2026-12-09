@@ -854,8 +854,8 @@ test('a session start (as on reload) stills a wave whose job SayIt no longer has
 
 // ── The player ────────────────────────────────────────────────────────────────────────────
 
-const PREV = '\u23EE\uFE0E'
-const NEXT = '\u23ED\uFE0E'
+const BACK = 'Back 10 seconds'
+const AHEAD = 'Ahead 10 seconds'
 const PAUSE = '\u23F8\uFE0E'
 const PLAY = '\u25B6\uFE0E'
 
@@ -868,16 +868,27 @@ const press = (ui: { press: (q: { key: string }) => Promise<unknown> }, key: str
 const seeks = (s: ReturnType<typeof fake>) => s.ran.filter(r => r.argv[1] === 'seek').map(r => Number(r.argv[2]))
 const speaksWith = (s: ReturnType<typeof fake>) =>
   s.speaks().map(r => ({ rate: r.argv.includes('--rate') ? Number(r.argv[r.argv.indexOf('--rate') + 1]) : undefined, text: r.stdin }))
-const timeText = async (ui: Mounted) => {
+// The time reads "elapsed / total"; these give each half.
+const times = async (ui: Mounted) => {
   const box = (await ui.find({ key: 'player' })) as unknown as Node | undefined
   const texts = (box?.children ?? []).filter(c => c.type === 'Text').map(c => (c.children ?? []).join('').trim())
-  return texts.find(t => /^\d+:\d\d$/.test(t))
+  return texts.map(t => /^(\d+:\d\d) \/ (\d+:\d\d)$/.exec(t)).find(m => m !== null) ?? undefined
 }
+const timeText = async (ui: Mounted) => (await times(ui))?.[1]
+const totalText = async (ui: Mounted) => (await times(ui))?.[2]
+// The bar's played share, in tenths, as the old ten-segment bar counted it.
 const lit = async (ui: Mounted) => {
-  let n = 0
-  for (let i = 0; i < 10; i++) if ((await props(ui, `seek-${i}`))?.label === '━') n++
-  return n
+  const bar = (await props(ui, 'scrub')) as { props?: { fraction?: number } } | undefined
+  return Math.round((bar?.props?.fraction ?? 0) * 10)
 }
+// A click on the bar at `tenths` of its width.
+type ClientActs = {
+  post: (data: unknown) => Promise<void>
+  resize: (size: { columns: number; rows: number }) => Promise<void>
+  pointer: (e: { type: 'down'; x: number; y: number; button: 'left' }) => Promise<void>
+}
+const acts = (ui: unknown) => ui as ClientActs
+const scrub = (ui: unknown, tenths: number) => acts(ui).post({ seek: tenths / 10 })
 
 async function playing($: Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[0], on: TestOn, text = STORY, surface: 'desktop' | 'terminal' = 'desktop') {
   const clock = mock.clock(on)
@@ -891,12 +902,13 @@ async function playing($: Parameters<Extract<Parameters<typeof test>[1], (...arg
 
 test('the player shows while the reply plays, with its controls, speed, bar and time, and goes after', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
-  expect(await props(ui, 'previous')).toMatchObject({ label: PREV })
+  expect(await props(ui, 'back')).toMatchObject({ label: BACK })
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
-  expect(await props(ui, 'next')).toMatchObject({ label: NEXT })
-  expect(await props(ui, 'restart')).toMatchObject({ label: '↺' })
+  expect(await props(ui, 'ahead')).toMatchObject({ label: AHEAD })
   expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  expect(await props(ui, 'scrub')).toMatchObject({ module: 'hooks/scrub.tsx' })
   expect(await timeText(ui)).toBe('0:00')
+  expect(await totalText(ui)).toBe('0:07') // 6.8 s
   expect(await lit(ui)).toBe(0)
 
   // The clock runs between checks; a check takes SayIt's word for where playback is.
@@ -933,42 +945,57 @@ test('pause and resume go to SayIt, and the button and wave follow', async ($, o
   await ui.unmount()
 })
 
-test('next sentence seeks to where the next sentence starts, across chunks', async ($, on) => {
-  const { clock, s, ui } = await playing($, on)
-  s.audio.get('job-1')!.elapsed = 0.5
+// Long enough for 10 s skips: four stories, 27.2 s in the fake's audio.
+const LONG = [STORY, STORY, STORY, STORY].join(' ')
+
+test('10↻ skips ten seconds ahead and ↺10 ten back, never past either end', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  s.audio.get('job-1')!.generated = 27.2
+  s.audio.get('job-1')!.elapsed = 3
   await clock.advance(2_000)
-  await press(ui, 'next')
+  await press(ui, 'ahead')
   await clock.settle()
-  expect(r1(seeks(s).at(-1))).toBe(2)
-  await press(ui, 'next')
+  expect(r1(seeks(s).at(-1))).toBe(13)
+  expect(await timeText(ui)).toBe('0:13') // shown at once
+  await press(ui, 'back')
   await clock.settle()
-  expect(r1(seeks(s).at(-1))).toBe(4) // the second chunk
+  expect(r1(seeks(s).at(-1))).toBe(3)
+  await press(ui, 'back')
+  await clock.settle()
+  expect(seeks(s).at(-1)).toBe(0) // not before the start
   await ui.unmount()
 })
 
-test('previous goes to this sentence’s start, or the one before when just past it', async ($, on) => {
-  const { clock, s, ui } = await playing($, on)
-  s.audio.get('job-1')!.elapsed = 3.8 // well into the second sentence
+test('10↻ stops short of audio SayIt has not made yet', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG)
+  s.audio.get('job-1')!.generated = 8
+  s.audio.get('job-1')!.elapsed = 3
   await clock.advance(2_000)
-  await press(ui, 'previous')
+  await press(ui, 'ahead')
   await clock.settle()
-  expect(r1(seeks(s).at(-1))).toBe(2)
-  await press(ui, 'previous') // just past its start now
-  await clock.settle()
-  expect(r1(seeks(s).at(-1))).toBe(0)
+  expect(r1(seeks(s).at(-1))).toBe(7.8)
   await ui.unmount()
 })
 
-test('restart seeks to the start; a bar segment seeks to its share of the reply', async ($, on) => {
+test('a click on the bar seeks to that share of the reply; at its left end, to the start', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
-  await press(ui, 'seek-5')
+  await scrub(ui, 5)
   await clock.settle()
   expect(r1(seeks(s).at(-1))).toBe(3.4)
   expect(await lit(ui)).toBe(5) // shown at once, before the next check
-  await press(ui, 'restart')
+  await scrub(ui, 0)
   await clock.settle()
   expect(seeks(s).at(-1)).toBe(0)
   expect(await timeText(ui)).toBe('0:00')
+  await ui.unmount()
+})
+
+test('the bar turns a click into a seek message at that share of its width', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  await acts(ui).resize({ columns: 16, rows: 1 })
+  await acts(ui).pointer({ type: 'down', x: 4, y: 0, button: 'left' }) // the middle of cell 4: 4.5 of 16
+  await clock.settle()
+  expect(r1(seeks(s).at(-1))).toBe(1.9) // 4.5 / 16 of 6.8 s
   await ui.unmount()
 })
 
@@ -1022,7 +1049,7 @@ test('restart after a speed change speaks the whole reply again at that speed', 
   await press(ui, 'speed')
   await clock.advance(600)
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY.slice(40) })
-  await press(ui, 'restart')
+  await scrub(ui, 0)
   await clock.settle()
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY })
   expect(await timeText(ui)).toBe('0:00')
@@ -1042,7 +1069,8 @@ test('a prompt while a speed is settling cancels it: nothing is re-spoken', asyn
 test('the terminal gets the same player', async ($, on) => {
   const { ui } = await playing($, on, STORY, 'terminal')
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
-  expect(await props(ui, 'seek-9')).toBeDefined()
+  expect(await props(ui, 'scrub')).toBeDefined()
+  expect(await props(ui, 'back')).toMatchObject({ label: BACK })
   await ui.unmount()
 })
 
@@ -1133,19 +1161,19 @@ test('a bar click before a re-spoken part speaks from that sentence, not from th
   await clock.advance(2_000)
   await press(ui, 'speed')
   await clock.advance(600)
-  await press(ui, 'seek-3') // 2.04 s: sentence 2
+  await scrub(ui, 3) // 2.04 s: sentence 2
   await clock.settle()
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY.slice(20) })
   await ui.unmount()
 })
 
-test('previous at the start of a re-spoken part reaches into the reply before it', async ($, on) => {
+test('↺10 at the start of a re-spoken part reaches into the reply before it', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
   s.audio.get('job-1')!.elapsed = 3 // sentence 2, from 2 s
   await clock.advance(2_000)
   await press(ui, 'speed')
   await clock.advance(600)
-  await press(ui, 'previous')
+  await press(ui, 'back')
   await clock.settle()
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.25, text: STORY })
   await ui.unmount()
@@ -1193,7 +1221,7 @@ test('after a re-speak, the bar and its clicks count in the reply’s own time',
   await press(ui, 'speed')
   await clock.advance(600) // the new job starts 2 s into the 6.8 s reply
   expect(await lit(ui)).toBe(3)
-  await press(ui, 'seek-5') // 3.4 s into the reply: 1.4 s into the new job
+  await scrub(ui, 5) // 3.4 s into the reply: 1.4 s into the new job
   await clock.settle()
   expect(r1(seeks(s).at(-1))).toBe(1.4)
   await ui.unmount()
@@ -1242,7 +1270,7 @@ test('two speed changes, then restart: the whole reply at the last speed', async
   await clock.advance(600)
   await press(ui, 'speed')
   await clock.advance(600)
-  await press(ui, 'restart')
+  await scrub(ui, 0)
   await clock.settle()
   expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
@@ -1252,7 +1280,7 @@ test('a seek stops short of audio SayIt has not made yet', async ($, on) => {
   const { clock, s, ui } = await playing($, on)
   s.audio.get('job-1')!.generated = 3
   await clock.advance(2_000)
-  await press(ui, 'seek-9')
+  await scrub(ui, 9)
   await clock.settle()
   expect(seeks(s).at(-1)).toBe(2.75)
   await ui.unmount()
@@ -1425,7 +1453,7 @@ test('idle, the player stays dim; its ▶ reads the last reply again, even with 
   await clock.settle()
   // Nothing read yet: every control dim, and ▶ does nothing.
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY, dimColor: true })
-  expect(await props(ui, 'previous')).toMatchObject({ dimColor: true })
+  expect(await props(ui, 'back')).toMatchObject({ dimColor: true })
   await press(ui, 'play-pause')
   await clock.settle()
   expect(s.speaks().length).toBe(0)
@@ -1440,7 +1468,7 @@ test('idle, the player stays dim; its ▶ reads the last reply again, even with 
   await clock.settle()
   expect(s.speaks().length).toBe(1)
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
-  expect(await props(ui, 'previous')).not.toMatchObject({ dimColor: true })
+  expect(await props(ui, 'back')).not.toMatchObject({ dimColor: true })
   await ui.unmount()
 })
 

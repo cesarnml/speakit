@@ -2,18 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
 
 import type { Following, LastReply, Player } from '../types'
-import {
-  BACK_GRACE_S,
-  SEGMENTS,
-  formatRate,
-  formatTime,
-  litSegments,
-  nextRate,
-  nextTime,
-  previousTime,
-  segmentTime,
-  sentenceAt,
-} from './player'
+import { formatRate, formatTime, nextRate, sentenceAt } from './player'
+import { SCRUB_COLUMNS } from './scrub'
 import { SAYIT_CLI, control, isLive, listJobs, speak, status, stopIfLive } from './sayit'
 import type { Host, Playback } from './sayit'
 
@@ -41,6 +31,7 @@ const lastReply = atom({ plugin: 'make-it-known', key: 'lastReply' } as const, n
 const TICK_MS = 1_000
 const CHECK_EVERY = 2
 const MAX_MISSES = 3 // checks SayIt may fail in a row before the player gives up on it
+const ADOPT_TRIES = 4 // looks, a tick apart, for a job the last load was following
 const RATE_SETTLE_MS = 500 // a speed is applied once the clicks stop for this long
 
 // Prompts that mean "the person moved on": their own submissions, not notifications or peers.
@@ -49,11 +40,9 @@ const PERSON_ORIGINS = new Set(['composer', 'bridge', 'sdk'])
 const GET_SAYIT = 'Make It Known reads replies aloud with SayIt, which is not installed: github.com/callebtc/sayit'
 
 // Text presentation, so no font draws these as colour emoji of another width.
-const PREV = '\u23EE\uFE0E'
-const NEXT = '\u23ED\uFE0E'
 const PAUSE = '\u23F8\uFE0E'
+const SKIP_S = 10
 const PLAY = '\u25B6\uFE0E'
-const RESTART = '\u21BA'
 
 // Make It Known's signal teal (brand/README.md): the chip's words and its mark.
 const TEAL = '#13A08F'
@@ -279,6 +268,9 @@ async function readAloud(
   session.charOffset = 0
   session.reply = undefined
   session.pendingRate = undefined
+  // Kept now, while the turn's hook still waits: a reload at turn end retires this `$` (and so the
+  // follower) once that hook returns, and the next load picks the job up from here.
+  await update($, following, (): Following => ({ id: job.id, title: job.title, rate: rate ?? 1, offset: 0, charOffset: 0 }))
   void followPlayback($, job, rate ?? 1).catch(() => undefined)
 }
 
@@ -380,28 +372,11 @@ async function seekTo($: Host & StoreHost & ClockHost & StateDollar, t: number):
   await control($, 'seek', target)
 }
 
-async function previousSentence($: Host & StoreHost & ClockHost & StateDollar): Promise<void> {
+/** Skips `delta` seconds of the reply, back or ahead, as a podcast player's ±10 buttons do. */
+async function skipBy($: Host & StoreHost & ClockHost & StateDollar, delta: number): Promise<void> {
   const cur = await read($, player)
-  const p = session.playback
   if (!cur) return
-  const t = cur.elapsed
-  if (p && session.offset > 0 && t >= session.offset) {
-    const local = t - session.offset
-    const back = previousTime(p, local)
-    // Near the start of a re-spoken part, "previous" reaches into the reply before it.
-    if (back > 0 || local > BACK_GRACE_S) return seekTo($, session.offset + back)
-    if (session.reply) return seekTo($, previousTime(session.reply, session.offset))
-    return
-  }
-  if (session.reply) await seekTo($, previousTime(session.reply, t))
-}
-
-async function nextSentence($: Host & StoreHost & ClockHost & StateDollar): Promise<void> {
-  const cur = await read($, player)
-  const p = session.playback
-  if (!cur || !p) return
-  const ahead = nextTime(p, cur.elapsed - session.offset)
-  if (ahead !== undefined) await seekTo($, session.offset + ahead)
+  await seekTo($, Math.max(0, Math.min(cur.elapsed + delta, cur.duration)))
 }
 
 async function togglePause($: Host & StateDollar): Promise<void> {
@@ -411,6 +386,32 @@ async function togglePause($: Host & StateDollar): Promise<void> {
   await update($, player, (p): Player => p && { ...p, state: pausing ? 'paused' : 'playing' })
   if (!(await control($, pausing ? 'pause' : 'resume'))) {
     await update($, player, (p): Player => p && { ...p, state: cur.state }) // SayIt said no: show it as it is
+  }
+}
+
+/**
+ * After a reload: follows again the job the last load was following, if SayIt still has it live.
+ * The last load's turn may still be handing a reply to SayIt as this one starts, so the record is
+ * looked for a few times, a second apart.
+ */
+async function adoptFollowing($: Host & StateDollar & ClockHost, kept: Following): Promise<void> {
+  const generation = session.generation
+  for (let attempt = 0; attempt < ADOPT_TRIES; attempt++) {
+    if (attempt > 0) await $.clock.sleep(TICK_MS)
+    if (session.generation !== generation) return // this load started following something itself
+    const record = (attempt === 0 ? kept : null) ?? (await read($, following))
+    if (!record) continue
+    const live = (await listJobs($))?.find(j => j.id === record.id)
+    if (session.generation !== generation) return
+    if (!isLive(live)) {
+      await update($, following, () => null)
+      await update($, player, () => null) // a player the last load left showing
+      return
+    }
+    session.offset = record.offset
+    session.charOffset = record.charOffset
+    void followPlayback($, record, record.rate, live?.state === 'paused').catch(() => undefined)
+    return
   }
 }
 
@@ -424,14 +425,7 @@ export const register: Register = on => {
     // a job the last load was following, if SayIt still has it live.
     const kept = await read($, following)
     await endPlayer($)
-    if (kept && found) {
-      const live = (await listJobs($))?.find(j => j.id === kept.id)
-      if (isLive(live)) {
-        session.offset = kept.offset
-        session.charOffset = kept.charOffset
-        void followPlayback($, kept, kept.rate, live?.state === 'paused').catch(() => undefined)
-      }
-    }
+    if (found) void adoptFollowing($, kept).catch(() => undefined)
     return started
   })
 
@@ -463,6 +457,16 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // A click on the bar: `seek` is the fraction of the reply to move to.
+  on('ui.message', async ($, e, next) => {
+    const seek = (e.data as { seek?: unknown } | null)?.seek
+    if (e.element === 'scrub' && typeof seek === 'number' && Number.isFinite(seek)) {
+      const cur = await read($, player)
+      if (cur && cur.duration > 0) await seekTo($, Math.min(1, Math.max(0, seek)) * cur.duration)
+    }
+    return next(e)
+  })
+
   // Top left, in the band above the prompt, on every surface: out of the way of the footer's
   // model and permission labels at any width. (The desktop's footer row also takes buttons, via
   // 'SessionMode', and the hint line via 'PromptHint', if it ever moves back.)
@@ -472,15 +476,74 @@ export const register: Register = on => {
   })
 }
 
+// The player's icons, drawn as a podcast player's: circular arrows around a bold 10, a solid play
+// triangle, pause bars. A Button holds only text, so on surfaces that draw Svg the icon is an Svg
+// with a borderless Button of blank text laid over it to take the press; the terminal draws the
+// glyphs as the Button's text.
+const DIM = '#8A8F98'
+const ICON_PX = 20
+const ICON_COLUMNS = 3
+const FONT = '-apple-system,BlinkMacSystemFont,system-ui,sans-serif'
+
+function skipIconSvg(direction: 'back' | 'ahead', color: string): string {
+  const arc =
+    direction === 'back'
+      ? 'M12 5A8 8 0 1 1 5.07 9M14.6 2.6 12 5l2.6 2.4'
+      : 'M12 5A8 8 0 1 0 18.93 9M9.4 2.6 12 5 9.4 7.4'
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">` +
+    `<path d="${arc}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>` +
+    `<text x="12" y="16.6" text-anchor="middle" font-family="${FONT}" font-size="7.5" font-weight="700" fill="${color}">10</text></svg>`
+  )
+}
+
+function playIconSvg(isPlaying: boolean, color: string): string {
+  const shape = isPlaying
+    ? `<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="${color}"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="${color}"/>`
+    : `<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z" fill="${color}"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${shape}</svg>`
+}
+
+type IconButtonProps = {
+  el: ChipElements & { Svg?: unknown }
+  id: string
+  label: string
+  svg: string
+  glyph: string
+  dim?: boolean
+  onPress: () => unknown
+}
+function IconButton({ el, id, label, svg, glyph, dim, onPress }: IconButtonProps) {
+  const { Box, Button, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (!Svg) {
+    return (
+      <Button key={id} plain dimColor={dim} label={label} onPress={onPress}>
+        <Text color={dim ? undefined : TEAL}>{glyph}</Text>
+      </Button>
+    )
+  }
+  return (
+    <Box key={`${id}-icon`} width={ICON_COLUMNS} height={1} alignItems="center" justifyContent="center">
+      <Svg source={svg} alt={label} width={ICON_PX} height={ICON_PX} />
+      <Box position="absolute">
+        <Button key={id} plain dimColor={dim} label={label} onPress={onPress}>
+          <Text>{' '.repeat(ICON_COLUMNS)}</Text>
+        </Button>
+      </Box>
+    </Box>
+  )
+}
+
 /** The auto-read chip and, while a reply plays, the player. */
 // The elements differ by surface; these are the ones every surface here has.
-type ChipElements = { Box: unknown; Button: unknown; Text: unknown; Svg?: unknown }
+type ChipElements = { Box: unknown; Button: unknown; Client: unknown; Text: unknown; Svg?: unknown }
 
 async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const elements = resolved as ChipElements as any // eslint-disable-line @typescript-eslint/no-explicit-any
-    const { Box, Button, Text } = elements
+    const { Box, Button, Client, Text } = elements
     // The terminal draws characters only: there the 〰 glyph stands in for the mark.
     const Svg = surface === 'terminal' ? undefined : elements.Svg
+    const el = { ...elements, Svg }
     const isOn = await read($, autoRead)
     const found = await read($, hasSayIt)
     const p = await read($, player)
@@ -505,7 +568,6 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const last = (await read($, lastReply)) ?? ''
     const canReplay = found && last !== ''
     const idle = () => undefined
-    const lit = p ? litSegments(p.elapsed, p.duration) : 0
     return (
       <Box flexDirection="row" alignItems="center">
         {Svg && (
@@ -528,44 +590,49 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           </Button>
         )}
         {(!p || !Svg) && <Text> </Text>}
+        {/* A mini podcast player: skip back, play or pause, skip ahead, the bar (click to seek),
+            elapsed of total, speed. Idle, only the dim skips and a ▶ for the last reply stay. */}
         {p ? (
           <Box key="player" flexDirection="row" alignItems="center">
-            <Button key="previous" plain label={PREV} onPress={() => previousSentence($)} />
-            <Text> </Text>
-            <Button key="play-pause" plain label={isPlaying ? PAUSE : PLAY} onPress={() => togglePause($)} />
-            <Text> </Text>
-            <Button key="next" plain label={NEXT} onPress={() => nextSentence($)} />
-            <Text> </Text>
-            <Button key="restart" plain label={RESTART} onPress={() => seekTo($, 0)} />
+            <IconButton el={el} id="back" label="Back 10 seconds" svg={skipIconSvg('back', TEAL)} glyph="↺10" onPress={() => skipBy($, -SKIP_S)} />
+            <IconButton
+              el={el}
+              id="play-pause"
+              label={isPlaying ? PAUSE : PLAY}
+              svg={playIconSvg(isPlaying, TEAL)}
+              glyph={isPlaying ? PAUSE : PLAY}
+              onPress={() => togglePause($)}
+            />
+            <IconButton el={el} id="ahead" label="Ahead 10 seconds" svg={skipIconSvg('ahead', TEAL)} glyph="10↻" onPress={() => skipBy($, SKIP_S)} />
             <Text>  </Text>
-            <Button key="speed" plain label={formatRate(p.rate)} onPress={() => chooseRate($)} />
-            <Text>  </Text>
-            {Array.from({ length: SEGMENTS }, (_, i) => (
-              <Button
-                key={`seek-${i}`}
-                plain
-                dimColor={i >= lit}
-                label={i < lit ? '━' : '─'}
-                onPress={() => seekTo($, segmentTime(i, p.duration))}
-              />
-            ))}
-            <Text dimColor> {formatTime(p.elapsed)}</Text>
+            <Client
+              key="scrub"
+              module="./scrub.tsx"
+              width={SCRUB_COLUMNS}
+              props={{ fraction: p.duration > 0 ? p.elapsed / p.duration : 0, color: TEAL }}
+            />
+            <Text dimColor tabular size="footnote">
+              {'  '}
+              {formatTime(p.elapsed)} / {formatTime(Math.ceil(p.duration))}
+              {'  '}
+            </Text>
+            <Button key="speed" plain label={formatRate(p.rate)} onPress={() => chooseRate($)}>
+              <Text size="footnote" weight="semibold">{formatRate(p.rate)}</Text>
+            </Button>
           </Box>
         ) : (
-          // Idle, a dim ⏮ ▶ ⏭ stays: ▶ reads the last reply again (auto-read on or off); the
-          // rest of the player (restart, speed, bar, time) comes when something plays.
           <Box key="player" flexDirection="row" alignItems="center">
-            <Button key="previous" plain dimColor label={PREV} onPress={idle} />
-            <Text> </Text>
-            <Button
-              key="play-pause"
-              plain
-              dimColor={!canReplay}
+            <IconButton el={el} id="back" label="Back 10 seconds" svg={skipIconSvg('back', DIM)} glyph="↺10" dim onPress={idle} />
+            <IconButton
+              el={el}
+              id="play-pause"
               label={PLAY}
+              svg={playIconSvg(false, canReplay ? TEAL : DIM)}
+              glyph={PLAY}
+              dim={!canReplay}
               onPress={canReplay ? () => readAloud($, last, true) : idle}
             />
-            <Text> </Text>
-            <Button key="next" plain dimColor label={NEXT} onPress={idle} />
+            <IconButton el={el} id="ahead" label="Ahead 10 seconds" svg={skipIconSvg('ahead', DIM)} glyph="10↻" dim onPress={idle} />
           </Box>
         )}
       </Box>
