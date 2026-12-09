@@ -2289,3 +2289,39 @@ test('a bar click while ▶ starts a reading SayIt refuses: the time shows the c
   report.open()
   await ui.unmount()
 })
+
+test('a reload while SayIt answers a re-speak follows the reading it started', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await $.session.start(start()) // a reload of the mod
+  held.open()
+  await clock.settle()
+  await clock.advance(1_000) // the new load looks again a tick later
+  expect(s.jobs.find(j => j.state === 'playing')?.id).toBe('job-2')
+  expect((await props(ui, 'stop'))?.dimColor).not.toBe(true)
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
+  await ui.unmount()
+})
+
+test('a speed change SayIt refuses, queued behind one it took, follows the one it took', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const first = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600) // 1.5× in flight: SayIt takes it
+  await press(ui, 'speed')
+  await clock.advance(600) // 2× waits its turn, then SayIt refuses it
+  s.mode.speak = 'refuse'
+  first.open()
+  await clock.settle()
+  expect(s.jobs.find(j => j.state === 'playing')?.id).toBe('job-2')
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
+  await clock.advance(2_000)
+  expect((await props(ui, 'stop'))?.dimColor).not.toBe(true)
+  await ui.unmount()
+})

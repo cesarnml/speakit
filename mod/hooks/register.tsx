@@ -108,6 +108,10 @@ const session = {
   respeaking: undefined as number | undefined, // the generation of a re-speak SayIt has not answered yet
   seekAfter: undefined as number | undefined, // a seek made meanwhile, in reply time: applied once it answers
   soughtOnRefusal: false, // a held seek moved the reading a refused re-speak left playing
+  // The last job SayIt took, as it would be followed: a re-speak refused after it waited its turn
+  // goes on with this one, not the job that played when it was asked for.
+  taken: undefined as (NonNullable<Following> & { seq: number }) | undefined,
+  takenSeq: 0,
 }
 
 type StoreHost = { store: { get: StoreGetCall; set: StoreSetCall; delete: StoreDeleteCall } }
@@ -404,7 +408,12 @@ async function readAloud(
   let job
   try {
     // A newer reply or replay sent meanwhile wins: this one is dropped before SayIt hears of it.
-    const taken = await inLine(async () => (session.starts !== start ? OVERTAKEN : await speak($, text, rate)))
+    const taken = await inLine(async () => {
+      if (session.starts !== start) return OVERTAKEN
+      const job = await speak($, text, rate)
+      if (job) session.taken = { id: job.id, title: job.title, rate: rate ?? 1, offset: 0, charOffset: 0, seq: ++session.takenSeq }
+      return job
+    })
     if (taken === OVERTAKEN) return
     job = taken
   } catch {
@@ -470,7 +479,8 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
   if (!reply || !at || !cur) return false
   const text = reply.text.slice(at.char)
   if (text.trim() === '') return false
-  const was = { id: session.watching, title: session.title, rate: session.audioRate, offset: session.offset }
+  let was: { id?: string; title?: string; rate: number; offset: number; charOffset: number } = { id: session.watching, title: session.title, rate: session.audioRate, offset: session.offset, charOffset: session.charOffset }
+  const takenAtStart = session.takenSeq
   const generation = ++session.generation // overtakes the follower of the job playing now
   const stopsAtStart = session.stops
   const localAtStart = session.promptCount
@@ -489,16 +499,31 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
   }
   try {
     // A newer reply sent meanwhile wins: this re-speak is dropped before SayIt hears of it.
-    const job = await inLine(async () =>
-      session.starts !== startsAtStart ? OVERTAKEN : await speak($, text, rate).catch(() => undefined),
-    )
+    const job = await inLine(async () => {
+      if (session.starts !== startsAtStart) return OVERTAKEN
+      const taken = await speak($, text, rate).catch(() => undefined)
+      if (taken) {
+        const t = { id: taken.id, title: taken.title, rate, offset: at.time, charOffset: at.char, reply }
+        session.taken = { ...t, seq: ++session.takenSeq }
+      }
+      return taken
+    })
     if (job === OVERTAKEN) return true
+    // SayIt took an earlier start while this one waited its turn: that job is what plays now.
+    const latest = session.taken
+    if (job === undefined && latest && latest.seq > takenAtStart) was = latest
+    if (job !== undefined && session.stops === stopsAtStart && session.promptCount === localAtStart) {
+      // Kept at once: a reload from here on finds this job (adoptFollowing), though this load's
+      // checks below may no longer get to follow it.
+      await update($, following, (): Following => ({ id: job.id, title: job.title, rate, offset: at.time, charOffset: at.char, reply }))
+    }
     if (job === undefined) {
       // SayIt said no: the job playing now goes on, so follow it again, at its real speed.
       if (generation === session.generation && was.id !== undefined) {
         const sought = takeSought()
         session.pendingRate = undefined
         session.offset = was.offset
+        session.charOffset = was.charOffset
         // Sought before the part that job holds: that part is re-spoken after all.
         if (sought !== undefined && sought < was.offset - 0.05) return await respeakFrom($, sought, was.rate)
         session.generation++
@@ -702,6 +727,8 @@ async function adoptFollowing($: Host & StateDollar & ClockHost, kept: Following
     const live = (await listJobs($))?.find(j => j.id === record.id)
     if (session.generation !== generation) return
     if (!isLive(live)) {
+      // The last load may still be handing SayIt a newer job (a re-speak): look again.
+      if (attempt < ADOPT_TRIES - 1) continue
       await update($, following, () => null)
       await update($, player, () => null) // a player the last load left showing
       return
