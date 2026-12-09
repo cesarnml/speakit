@@ -882,9 +882,10 @@ const times = async (ui: Mounted) => {
 const timeText = async (ui: Mounted) => (await times(ui))?.[1]
 const totalText = async (ui: Mounted) => (await times(ui))?.[2]
 // The bar's played share, in tenths, as the old ten-segment bar counted it.
+// The bar is handed the clock's anchor and counts on from it as the clock does.
 const lit = async (ui: Mounted) => {
-  const bar = (await props(ui, 'scrub')) as { props?: { fraction?: number } } | undefined
-  return Math.round((bar?.props?.fraction ?? 0) * 10)
+  const bar = (await props(ui, 'scrub')) as { props?: { elapsed: number; duration: number } } | undefined
+  return bar?.props && bar.props.duration > 0 ? Math.round((bar.props.elapsed / bar.props.duration) * 10) : 0
 }
 // A click on the bar at `tenths` of its width.
 type ClientActs = {
@@ -1701,5 +1702,20 @@ test('a pause that SayIt reports on a job not ours to read still holds the time'
   const at = await shown(ui)
   await play(clock, s, ui, undefined, 5)
   expect(await shown(ui)).toBe(at)
+  await ui.unmount()
+})
+
+test('the terminal bar moves on by itself during steady playback', async ($, on) => {
+  const { clock, s, ui } = await playing($, on, LONG, 'terminal')
+  await acts(ui).resize({ columns: 16, rows: 1, in: 'scrub' })
+  const played = async () => {
+    const cells = await (ui as unknown as { findAll: (q: object) => Promise<{ props: { width: number; backgroundColor?: string } }[]> }).findAll({ type: 'Box', in: 'scrub' })
+    return cells.find(c => c.props.backgroundColor === '#13A08F')?.props.width ?? 0
+  }
+  expect(await played()).toBe(0)
+  const before = JSON.stringify(await ui.drawn())
+  await play(clock, s, ui, 'job-1', 14) // about half of 27.2 s
+  expect(JSON.stringify(await ui.drawn())).toBe(before) // no band write
+  expect(await played()).toBe(8) // 14 / 27.2 of 16 cells
   await ui.unmount()
 })

@@ -1,7 +1,13 @@
 import type { ClientModule } from 'claude-code'
+import { countOn } from './clock'
+import type { Anchor, CountState } from './clock'
 
-/** What the player hands the bar: how far along the reply is, and the colour of what is played. */
-export type ScrubProps = { fraction: number; color: string; isDrawn?: boolean }
+/**
+ * What the player hands the bar: the reading's anchor (as the clock gets it), the colour of what is
+ * played, and whether this draws the bar at all. On the terminal it counts on by itself between
+ * anchors, as the clock does, so steady playback needs no redraw of the band.
+ */
+export type ScrubProps = Anchor & { color: string; isDrawn?: boolean }
 
 /** The bar's width when the surface has not laid it out yet. */
 export const SCRUB_COLUMNS = 16
@@ -14,7 +20,7 @@ const TRACK = '#8A8F9855'
  * the rest a quiet track. Cells, not line glyphs, so it keeps its width and never wraps. A click
  * anywhere on it posts `{ seek }`, the fraction of the reply to move to.
  */
-const Scrub: ClientModule<ScrubProps> = (props, surface) => {
+const Scrub: ClientModule<ScrubProps, CountState> = (props, surface) => {
   const { Box } = surface.elements
   const columns = surface.columns > 0 ? surface.columns : SCRUB_COLUMNS
   surface.onPointer(e => {
@@ -22,10 +28,12 @@ const Scrub: ClientModule<ScrubProps> = (props, surface) => {
     const x = e.fine?.x ?? e.x + 0.5
     surface.post({ seek: Math.min(1, Math.max(0, x / columns)) })
   })
-  const fraction = Number.isFinite(props.fraction) ? Math.min(1, Math.max(0, props.fraction)) : 0
-  const played = Math.round(fraction * columns)
-  // Off the terminal an Svg beneath draws the bar and this only takes the clicks.
+  // Off the terminal an Svg beneath draws the bar and glides it; this only takes the clicks, and
+  // counts nothing, so it never asks for a redraw.
   if (props.isDrawn === false) return <Box width={columns} height={1} />
+  const elapsed = countOn(props, surface)
+  const fraction = props.duration > 0 && Number.isFinite(elapsed) ? Math.min(1, Math.max(0, elapsed / props.duration)) : 0
+  const played = Math.round(fraction * columns)
   return (
     <Box mono flexDirection="row" width={columns} height={1}>
       {played > 0 && <Box width={played} height={1} backgroundColor={props.color} />}

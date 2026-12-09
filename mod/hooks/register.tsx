@@ -866,7 +866,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
                 width={SCRUB_COLUMNS}
                 height={1}
                 props={{
-                  fraction: p && p.duration > 0 ? p.elapsed / p.duration : 0,
+                  ...clockProps, // on the terminal it counts on from the anchor, as the time does
                   color: TEAL,
                   isDrawn: !Svg, // off the terminal the Svg beneath draws the bar
                 }}
