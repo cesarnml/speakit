@@ -703,9 +703,15 @@ function playIconSvg(isPlaying: boolean, color: string): string {
 }
 
 const WORDMARK_PX: [number, number] = [74, 24] // the bubble and "SpeakIt", one drawing
-const WORDMARK_COLUMNS = 17 // the slot is the hover: the drawing plus an icon's padding each side
+// A slot is in cells (about 9 px on desktop), a hover in spaces of the Button's text (about 5 px):
+// each slot holds its drawing plus about an icon's padding (3 to 4 px) each side, and its hover is
+// centred on it, as wide as the icons' hovers pad theirs.
+const WORDMARK_COLUMNS = 9 // 74 px: centred here, the bubble sits over the prompt's + below
+const WORDMARK_HOVER = 17
 const SPEED_PX: [number, number] = [34, 20]
-const SPEED_COLUMNS = 6 // likewise: the pill with room around it, outlined or filled
+const SPEED_COLUMNS = 5 // the 34 px pill, outlined or filled
+const SPEED_HOVER = 6
+const CLOCK_DRAWN_COLUMNS = 10 // off the terminal: "10:00 / 12:00" fits, with no slack to the pill
 
 /**
  * The bubble and the name drawn as one: "Speak" light in the text colour, "It" heavy in teal, so
@@ -876,6 +882,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             dim={!found || !isOn}
             onPress={toggle}
             columns={WORDMARK_COLUMNS}
+            hoverSpaces={WORDMARK_HOVER}
             px={WORDMARK_PX}
           />
         ) : (
@@ -945,11 +952,12 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           <Client
             key="clock"
             module="./clock.tsx"
-            width={CLOCK_COLUMNS}
+            width={Svg ? CLOCK_DRAWN_COLUMNS : CLOCK_COLUMNS}
             height={1}
             props={clockProps}
           />
-          <Text>{'  '}</Text>
+          {/* The terminal's time is monospace and fills its slot; elsewhere the slot's end is the gap. */}
+          {!Svg && <Text>{'  '}</Text>}
           {Svg ? (
             <IconButton
               el={el}
@@ -960,6 +968,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
               glyph=""
               onPress={rest ? () => chooseIdleRate($) : () => chooseRate($)}
               columns={SPEED_COLUMNS}
+              hoverSpaces={SPEED_HOVER}
               px={SPEED_PX}
             />
           ) : (
