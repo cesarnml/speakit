@@ -559,8 +559,6 @@ const STOP = '\u25A0\uFE0E'
 const SCRUB_PX = 128 // the drawn bar, about SCRUB_COLUMNS cells wide
 const ICON_PX = 20
 const ICON_COLUMNS = 3
-const FIGURE_SPACE = '\u2007' // as wide as a digit: steadier than a space for sizing a hover
-const FIGURE_SPACE_PX = 7.5 // about, at the band's text size
 const FONT = '-apple-system,BlinkMacSystemFont,system-ui,sans-serif'
 
 function skipIconSvg(direction: 'back' | 'ahead', color: string): string {
@@ -666,10 +664,10 @@ type IconButtonProps = {
   onPress: () => unknown
   columns?: number // the slot's width in cells; the drawing is centred in it
   px?: [number, number] // the drawing's width and height
+  hoverSpaces?: number // how many spaces wide the hover is, when the slot's cells fall short
 }
-/** A drawing with a Button laid over it. The Button's text is its hover: figure spaces, each about a
- * digit wide, as many as span the drawing, so the hover covers all of it. */
-function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = ICON_COLUMNS, px = [ICON_PX, ICON_PX] }: IconButtonProps) {
+/** A drawing with a Button laid over it, centred on it; the Button's spaces are its hover. */
+function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = ICON_COLUMNS, px = [ICON_PX, ICON_PX], hoverSpaces }: IconButtonProps) {
   const { Box, Button, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
   if (!Svg) {
     return (
@@ -683,7 +681,7 @@ function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = IC
       <Svg source={svg} alt={alt ?? label} width={px[0]} height={px[1]} />
       <Box position="absolute">
         <Button key={id} plain dimColor={dim ?? false} label={label} onPress={onPress}>
-          <Text>{FIGURE_SPACE.repeat(Math.max(1, Math.round(px[0] / FIGURE_SPACE_PX)))}</Text>
+          <Text>{' '.repeat(hoverSpaces ?? columns)}</Text>
         </Button>
       </Box>
     </Box>
@@ -745,6 +743,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             onPress={toggle}
             columns={WORDMARK_COLUMNS}
             px={WORDMARK_PX}
+            hoverSpaces={13} // ten stopped short of "It"
           />
         ) : (
           <Button key="auto-read" plain dimColor={!found || !isOn} label={label} onPress={toggle}>
