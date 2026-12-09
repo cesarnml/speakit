@@ -1719,3 +1719,139 @@ test('the terminal bar moves on by itself during steady playback', async ($, on)
   expect(await played()).toBe(8) // 14 / 27.2 of 16 cells
   await ui.unmount()
 })
+
+// ── A speed or seek chosen while paused ───────────────────────────────────────────────────
+
+/** Plays STORY to 3 s, pauses, and lets nothing else happen. */
+async function pausedAt3($: Parameters<typeof playing>[0], on: TestOn, text = STORY) {
+  const ctx = await playing($, on, text)
+  ctx.s.audio.get('job-1')!.elapsed = 3 // in “second”
+  await ctx.clock.advance(2_000)
+  await press(ctx.ui, 'play-pause')
+  await ctx.clock.settle()
+  return ctx
+}
+
+test('paused, cycling the speed back to the one it plays at: ▶ just resumes, at that speed', async ($, on) => {
+  const { clock, s, ui } = await pausedAt3($, on)
+  for (const label of ['1.5×', '2×', '1×']) {
+    await press(ui, 'speed')
+    await clock.advance(600)
+    expect(await props(ui, 'speed')).toMatchObject({ label })
+  }
+  const spoken = s.speaks().length
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().length).toBe(spoken) // no new reading at 2×
+  expect(s.ran.at(-1)?.argv[1]).toBe('resume')
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  await ui.unmount()
+})
+
+test('paused with a speed chosen, a seek back sends nothing; ▶ reads from there at that speed', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600) // job-2 from “here”, ~3.5 s into the reply
+  await press(ui, 'play-pause')
+  await clock.settle()
+  await press(ui, 'speed')
+  await clock.advance(600) // 2×, waiting for ▶
+  const spoken = s.speaks().length
+  await press(ui, 'back') // to the start: before the part SayIt holds
+  await clock.settle()
+  expect(s.speaks().length).toBe(spoken) // nothing sent while paused
+  expect(s.jobs[0]).toEqual({ id: 'job-2', state: 'paused' })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  expect(await timeText(ui)).toBe('0:00')
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  await ui.unmount()
+})
+
+test('paused, a seek back with no speed chosen re-speaks on ▶ at the speed it played at', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await press(ui, 'play-pause')
+  await clock.settle()
+  const spoken = s.speaks().length
+  await scrub(ui, 0)
+  await clock.settle()
+  expect(s.speaks().length).toBe(spoken)
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
+  await ui.unmount()
+})
+
+test('▶ with a speed chosen while paused, which SayIt refuses, resumes the reading at its own speed', async ($, on) => {
+  const { clock, s, ui } = await pausedAt3($, on)
+  await press(ui, 'speed')
+  await clock.advance(600)
+  s.mode.speak = 'refuse'
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.ran.filter(r => r.argv[1] === 'resume')).toHaveLength(1)
+  expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'playing' })
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  await clock.advance(2_000)
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  await ui.unmount()
+})
+
+test('after ▶ applies a speed chosen in a long pause, ±10 and ⏸ count from the new reading', async ($, on) => {
+  const { clock, s, ui } = await pausedAt3($, on, LONG)
+  await play(clock, s, ui, undefined, 60) // a minute paused
+  await press(ui, 'speed')
+  await clock.advance(600)
+  await press(ui, 'play-pause')
+  await clock.settle() // job-2 from “second”, 2.4 s into the reply
+  const a = await anchorOf(ui)
+  expect([a.isPlaying, a.rate, r1(a.elapsed)]).toEqual([true, 1.5, 2.4])
+  await press(ui, 'ahead')
+  await clock.settle()
+  expect(r1(seeks(s).at(-1))).toBe(10) // 10 s into job-2, not the minute paused counted on
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(await timeText(ui)).toBe('0:12')
+  await ui.unmount()
+})
+
+test('■ while a speed settles: idle shows the speed ▶ will really play at', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  await press(ui, 'speed') // 1.5×, not applied yet
+  await press(ui, 'stop')
+  await clock.advance(1_000)
+  expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(speaksWith(s).at(-1)).toEqual({ rate: undefined, text: STORY })
+  await ui.unmount()
+})
+
+test('a pause pressed while a re-speak starts holds for the new reading', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeak()
+  await press(ui, 'speed')
+  await clock.advance(600) // SayIt starts job-2; its answer is held
+  await press(ui, 'play-pause')
+  held.open()
+  await clock.settle()
+  expect(s.jobs[0]).toEqual({ id: 'job-2', state: 'paused' })
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  expect(((await props(ui, 'clock')) as { props: { isPlaying: boolean } }).props.isPlaying).toBe(false)
+  await ui.unmount()
+})

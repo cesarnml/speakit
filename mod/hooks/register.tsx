@@ -97,6 +97,7 @@ const session = {
   generation: 0,
   starts: 0, // bumped by each readAloud: the latest start wins
   rateOnResume: undefined as number | undefined, // a speed chosen while paused, applied by ▶
+  respeakOnResume: false, // paused, a seek moved before the part SayIt holds: ▶ re-speaks from there
   anchor: undefined as { elapsed: number; at: number; isPlaying: boolean; rate: number; duration: number } | undefined,
   barSeq: 0,
   rateClicks: 0,
@@ -310,8 +311,10 @@ async function endPlayer($: StateDollar): Promise<void> {
   session.charOffset = 0
   session.anchor = undefined
   session.rateOnResume = undefined
+  session.respeakOnResume = false
   const last = await read($, player)
-  if (last && last.duration > 0) await update($, idleShown, (): Idle => ({ duration: last.duration, rate: last.rate }))
+  // Only the length: the speed shown idle is the saved one (applyRate keeps it), not a pending one.
+  if (last && last.duration > 0) await update($, idleShown, (cur): Idle => ({ ...cur, duration: last.duration }))
   await update($, following, () => null)
   await update($, bar, () => null)
   await update($, player, () => null)
@@ -372,6 +375,9 @@ async function readAloud(
   session.charOffset = 0
   session.reply = undefined
   session.pendingRate = undefined
+  session.rateOnResume = undefined
+  session.respeakOnResume = false
+  await update($, idleShown, (cur): Idle => ({ ...cur, rate: rate ?? 1 }))
   // Kept now, while the turn's hook still waits: a reload at turn end retires this `$` (and so the
   // follower) once that hook returns, and the next load picks the job up from here.
   await update($, following, (): Following => ({ id: job.id, title: job.title, rate: rate ?? 1, offset: 0, charOffset: 0 }))
@@ -392,14 +398,17 @@ function wordIn(t: number): { char: number; time: number } | undefined {
  * Speaks the reply again from the sentence at reply time `t`, at `rate`, in place of the job
  * playing now. SayIt has no live speed change, and cannot seek into audio it no longer holds,
  * so both mean a new job. A paused player stays paused.
+ *
+ * False when no new job took over: nothing to re-speak, or SayIt said no (the job playing now
+ * goes on, followed again).
  */
-async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: number, rate: number): Promise<void> {
+async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: number, rate: number): Promise<boolean> {
   const reply = session.reply
   const at = wordIn(t)
   const cur = await read($, player)
-  if (!reply || !at || !cur) return
+  if (!reply || !at || !cur) return false
   const text = reply.text.slice(at.char)
-  if (text.trim() === '') return
+  if (text.trim() === '') return false
   const was = { id: session.watching, title: session.title, rate: session.audioRate, offset: session.offset }
   const generation = ++session.generation // overtakes the follower of the job playing now
   const localAtStart = session.promptCount
@@ -417,19 +426,21 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
         const at = await position($, now)
         void followPlayback($, { id: was.id, title: was.title }, was.rate, now.state === 'paused', at).catch(() => undefined)
       }
-      return
+      return false
     }
     await rememberJob($, job.id) // first, so a prompt from now on stops it
     if (session.promptCount !== localAtStart || (await promptSeq($)) !== seqAtStart) {
       await stopIfLive($, [job.id]) // a prompt came while SayIt started it
-      return
+      return true
     }
-    if (generation !== session.generation) return // a newer re-speak or reply took over; it speaks
-    const isPaused = cur.state === 'paused'
+    if (generation !== session.generation) return true // a newer re-speak or reply took over; it speaks
+    // Read again: a pause pressed while SayIt started the job holds for it too.
+    const isPaused = (await read($, player))?.state === 'paused'
     if (isPaused) await control($, 'pause')
     session.offset = at.time
     session.charOffset = at.char
     void followPlayback($, job, rate, isPaused).catch(() => undefined)
+    return true
   } finally {
     if (generation === session.generation) session.pendingRate = undefined
   }
@@ -438,10 +449,13 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
 /** Applies a chosen speed: saved for later replies, and the rest of this one re-spoken at it. */
 async function applyRate($: Host & StoreHost & ClockHost & StateDollar, rate: number): Promise<void> {
   await $.store.set(RATE_KEY, rate)
+  await update($, idleShown, (cur): Idle => ({ ...cur, rate })) // what the idle player then shows
   const cur = await read($, player)
   if (!cur || !session.reply || Math.abs(rate - session.audioRate) < 0.01) {
-    // Nothing known to re-speak yet, or already at that speed: the next reply gets it.
+    // Nothing known to re-speak yet, or back at the speed it plays at: the next reply gets it,
+    // and a speed chosen earlier in this pause is let go.
     session.pendingRate = undefined
+    session.rateOnResume = undefined
     if (cur) await update($, player, (p): Player => p && { ...p, rate: session.audioRate })
     return
   }
@@ -451,6 +465,7 @@ async function applyRate($: Host & StoreHost & ClockHost & StateDollar, rate: nu
     session.rateOnResume = rate
     return
   }
+  session.rateOnResume = undefined
   await respeakFrom($, await position($, cur), rate)
 }
 
@@ -482,9 +497,13 @@ async function seekTo($: Host & StoreHost & ClockHost & StateDollar, t: number):
   if (!cur) return
   if (t < session.offset - 0.05) {
     await showPlayer($, (q): Player => q && { ...q, elapsed: Math.max(0, t) })
-    await respeakFrom($, t, session.audioRate)
+    // Paused, nothing is sent: a new reading would start at once (as with a speed), so ▶ re-speaks
+    // from here, at the speed chosen meanwhile, if any.
+    if (cur.state === 'paused') session.respeakOnResume = true
+    else await respeakFrom($, t, session.audioRate)
     return
   }
+  session.respeakOnResume = false // back in the part SayIt holds: a plain seek
   const local = Math.max(0, t - session.offset)
   const p = session.playback
   const target = p && p.generated > 0 ? Math.min(local, Math.max(0, p.generated - 0.25)) : local
@@ -503,13 +522,22 @@ async function togglePause($: Host & StateDollar & ClockHost): Promise<void> {
   const cur = await read($, player)
   if (!cur) return
   const pausing = cur.state === 'playing'
-  const rate = session.rateOnResume
+  const chosen = session.rateOnResume
+  const isSought = session.respeakOnResume
   session.rateOnResume = undefined
-  if (!pausing && rate !== undefined && Math.abs(rate - session.audioRate) >= 0.01) {
-    // A speed chosen while paused: play on from this word at it, as a new reading.
+  session.respeakOnResume = false
+  if (!pausing && (isSought || (chosen !== undefined && Math.abs(chosen - session.audioRate) >= 0.01))) {
+    // A speed chosen, or a seek back, while paused: play on from this word, as a new reading.
+    const rate = chosen ?? session.audioRate
+    const at = await position($, cur)
+    // Shown playing at once; the anchor holds here until the new job's follower sets its own.
     await update($, player, (p): Player => p && { ...p, state: 'playing', rate })
     session.pendingRate = rate
-    await respeakFrom($ as Host & StoreHost & ClockHost & StateDollar, cur.elapsed, rate)
+    if (await respeakFrom($ as Host & StoreHost & ClockHost & StateDollar, at, rate)) return
+    // No new reading: play on the job SayIt holds, at its own speed, and show that.
+    session.pendingRate = undefined
+    const isResumed = await control($, 'resume')
+    await showPlayer($, (p): Player => p && { ...p, elapsed: at, state: isResumed ? 'playing' : 'paused', rate: session.audioRate })
     return
   }
   const at = await position($, cur) // where the clock has counted to: the pause holds it there
