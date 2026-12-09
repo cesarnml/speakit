@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import {
   charAtTime,
   formatRate,
+  preview,
   formatTime,
   litSegments,
   nextRate,
@@ -87,4 +88,10 @@ test('speeds, times and the bar', () => {
   expect(litSegments(20, 10)).toBe(10)
   expect(segmentTime(0, 10)).toBe(0)
   expect(segmentTime(9, 10)).toBe(9)
+})
+
+test('preview gives a reply’s first sentence, markdown dropped, cut at the limit', () => {
+  expect(preview('**Done.** The rest follows.')).toBe('Done.')
+  expect(preview('See [the doc](https://x.y) and `code` here')).toBe('See the doc and code here')
+  expect(preview('a'.repeat(80), 20)).toBe(`${'a'.repeat(19)}…`)
 })

@@ -12,8 +12,11 @@ export type HasSayIt = boolean
  */
 export type Player = { state: 'playing' | 'paused'; elapsed: number; duration: number; rate: number } | null
 
+/** This session's last finished reply, for the idle bar's replay; null before the first. */
+export type LastReply = string | null
+
 declare module 'claude-code' {
   interface PluginState {
-    'make-it-known': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player }
+    'make-it-known': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply }
   }
 }

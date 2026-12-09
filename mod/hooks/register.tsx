@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
 
-import type { Player } from '../types'
+import type { LastReply, Player } from '../types'
 import {
   BACK_GRACE_S,
   SEGMENTS,
@@ -10,6 +10,7 @@ import {
   litSegments,
   nextRate,
   nextTime,
+  preview,
   previousTime,
   segmentTime,
   sentenceAt,
@@ -33,6 +34,7 @@ const KEEP_JOBS = 5
 const autoRead = atom({ plugin: 'make-it-known', key: 'autoRead' } as const, true)
 const hasSayIt = atom({ plugin: 'make-it-known', key: 'hasSayIt' } as const, true)
 const player = atom({ plugin: 'make-it-known', key: 'player' } as const, null as Player)
+const lastReply = atom({ plugin: 'make-it-known', key: 'lastReply' } as const, null as LastReply)
 
 // While this session's reply plays, the player ticks its clock locally every TICK_MS and asks SayIt
 // only every CHECK_EVERY ticks (one `jobs` and one `status` call), and nothing at all when idle.
@@ -229,11 +231,16 @@ async function stopReading($: Host & StoreHost & StateDollar): Promise<void> {
 }
 
 /** Sends a finished reply to SayIt, unless auto-read is off or a prompt overtakes it. */
-async function readAloud($: Host & StoreHost & ToastHost & FsHost & ClockHost & StateDollar, text: string): Promise<void> {
+/** Sends `text` to SayIt and follows it. `force` reads it with auto-read off (a replay press). */
+async function readAloud(
+  $: Host & StoreHost & ToastHost & FsHost & ClockHost & StateDollar,
+  text: string,
+  force = false,
+): Promise<void> {
   const localAtStart = session.promptCount
   const [isOn, seqAtStart, rate] = await Promise.all([isAutoReadOn($), promptSeq($), chosenRate($)])
   await update($, autoRead, () => isOn)
-  if (!isOn || !(await read($, hasSayIt))) return
+  if ((!isOn && !force) || !(await read($, hasSayIt))) return
   if (session.promptCount !== localAtStart) return // overtaken before SayIt heard of it
 
   let job
@@ -251,7 +258,7 @@ async function readAloud($: Host & StoreHost & ToastHost & FsHost & ClockHost & 
 
   // Overtaken while SayIt started: by a prompt in any session, or by the switch going off.
   const [stillOn, seqNow] = await Promise.all([isAutoReadOn($), promptSeq($)])
-  if (session.promptCount !== localAtStart || seqNow !== seqAtStart || !stillOn) {
+  if (session.promptCount !== localAtStart || seqNow !== seqAtStart || (!stillOn && !force)) {
     await stopIfLive($, [job.id])
     return
   }
@@ -414,6 +421,7 @@ export const register: Register = on => {
       // a turn that changed the mod retires this environment's `$` once its hooks return, and a
       // detached start would never reach SayIt.
       await readAloud($, e.answer).catch(() => undefined)
+      await update($, lastReply, () => e.answer) // after: readAloud notes the prompt count first
     }
     return next(e)
   })
@@ -470,6 +478,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     // the prompt's footer or hint line, so the mark is text everywhere.)
     const label = !found ? '〰 Get SayIt' : isOn ? '〰 Read aloud' : '〰 Read aloud off'
     const isPlaying = p?.state === 'playing'
+    const last = await read($, lastReply)
     const lit = p ? litSegments(p.elapsed, p.duration) : 0
     return (
       <Box flexDirection="row" alignItems="center">
@@ -488,6 +497,13 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           </Text>
         </Button>
         <Text> </Text>
+        {!p && found && last && (
+          <Box key="replay-row" flexDirection="row" alignItems="center">
+            <Text>  </Text>
+            <Button key="replay" plain label={`${PLAY} Replay`} onPress={() => readAloud($, last, true)} />
+            <Text dimColor> {preview(last)}</Text>
+          </Box>
+        )}
         {p && (
           <Box key="player" flexDirection="row" alignItems="center">
             <Button key="previous" plain label={PREV} onPress={() => previousSentence($)} />

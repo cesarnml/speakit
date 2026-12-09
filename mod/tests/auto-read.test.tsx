@@ -1309,3 +1309,26 @@ test('a reply reaches SayIt before the turn’s hook returns, so a reload at tur
   await $.turn.complete(reply('Read me before the reload.'))
   expect(s.speaks().length).toBe(1)
 })
+
+test('when nothing plays the bar offers the last reply again, read even with auto-read off', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  expect(await ui.find({ key: 'replay' })).toBeUndefined() // no reply yet
+
+  await ui.press({ key: 'auto-read' }) // off
+  await $.turn.complete(reply('**Here it is.** And more after.'))
+  await clock.settle()
+  expect(s.speaks().length).toBe(0)
+  expect(await ui.find({ key: 'replay' })).toBeDefined()
+  expect(await ui.find({ text: ' Here it is.' } as never)).toBeDefined()
+
+  await ui.press({ key: 'replay' })
+  await clock.settle()
+  expect(s.speaks().length).toBe(1)
+  expect(await ui.find({ key: 'replay' })).toBeUndefined() // the player takes its place
+  expect(await ui.find({ key: 'play-pause' })).toBeDefined()
+  await ui.unmount()
+})
