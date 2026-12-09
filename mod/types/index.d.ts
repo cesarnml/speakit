@@ -21,8 +21,18 @@ export type LastReply = string | null
  */
 export type Following = { id: string; title?: string; rate: number; offset: number; charOffset: number } | null
 
+/**
+ * Where the drawn progress bar starts and how long it glides to the end: set only when the player's
+ * clock and SayIt part ways (a check that drifted, a pause, a seek, a new speed), so the bar is
+ * redrawn rarely and moves smoothly between. Null while nothing plays.
+ */
+export type Bar = { fraction: number; seconds: number; isPlaying: boolean; seq: number } | null
+
+/** What the idle player shows: the last reply's length, and the speed the next one plays at. */
+export type Idle = { duration: number; rate: number }
+
 declare module 'claude-code' {
   interface PluginState {
-    'make-it-known': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following }
+    'make-it-known': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle }
   }
 }

@@ -1,7 +1,7 @@
 import type { ClientModule } from 'claude-code'
 
 /** What the player hands the bar: how far along the reply is, and the colour of what is played. */
-export type ScrubProps = { fraction: number; color: string }
+export type ScrubProps = { fraction: number; color: string; isDrawn?: boolean }
 
 /** The bar's width when the surface has not laid it out yet. */
 export const SCRUB_COLUMNS = 16
@@ -24,6 +24,8 @@ const Scrub: ClientModule<ScrubProps> = (props, surface) => {
   })
   const fraction = Number.isFinite(props.fraction) ? Math.min(1, Math.max(0, props.fraction)) : 0
   const played = Math.round(fraction * columns)
+  // Off the terminal an Svg beneath draws the bar and this only takes the clicks.
+  if (props.isDrawn === false) return <Box width={columns} height={1} />
   return (
     <Box mono flexDirection="row" width={columns} height={1}>
       {played > 0 && <Box width={played} height={1} backgroundColor={props.color} />}
