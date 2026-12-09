@@ -2420,7 +2420,7 @@ test('a speed change that waits on the store cannot take over from a newer reply
   await ui.unmount()
 })
 
-// ── The ⌃⌥⌘R key ────────────────────────────────────────────────────────────────────────────
+// ── The ⌥⌘P key ────────────────────────────────────────────────────────────────────────────
 
 /** The key helper the mod starts: the test makes it say `ready`, `press`, `taken`, or end. */
 function keyHelper(on: TestOn) {
@@ -2459,7 +2459,7 @@ test('the session on screen starts the key helper once, from the mod’s own fol
   await ui.unmount()
 })
 
-test('⌃⌥⌘R pauses the reply playing, and resumes it', async ($, on) => {
+test('⌥⌘P pauses the reply playing, and resumes it', async ($, on) => {
   const keys = keyHelper(on)
   const { clock, s, ui } = await playing($, on)
   await onScreen(ui)
@@ -2476,7 +2476,7 @@ test('⌃⌥⌘R pauses the reply playing, and resumes it', async ($, on) => {
   await ui.unmount()
 })
 
-test('⌃⌥⌘R with nothing playing reads the last reply, even with auto-read off', async ($, on) => {
+test('⌥⌘P with nothing playing reads the last reply, even with auto-read off', async ($, on) => {
   const keys = keyHelper(on)
   const clock = mock.clock(on)
   const s = fake(on)
@@ -2495,7 +2495,7 @@ test('⌃⌥⌘R with nothing playing reads the last reply, even with auto-read 
   await ui.unmount()
 })
 
-test('⌃⌥⌘R before any reply does nothing', async ($, on) => {
+test('⌥⌘P before any reply does nothing', async ($, on) => {
   const keys = keyHelper(on)
   const clock = mock.clock(on)
   const s = fake(on)
@@ -2510,7 +2510,7 @@ test('⌃⌥⌘R before any reply does nothing', async ($, on) => {
   await ui.unmount()
 })
 
-test('another app holding ⌃⌥⌘R gets one quiet notice', async ($, on) => {
+test('another app holding ⌥⌘P gets one quiet notice', async ($, on) => {
   const keys = keyHelper(on)
   const { clock, s, ui } = await playing($, on)
   await onScreen(ui)
@@ -2519,7 +2519,7 @@ test('another app holding ⌃⌥⌘R gets one quiet notice', async ($, on) => {
   keys.say('taken')
   await clock.settle()
   expect(s.toasts).toHaveLength(1)
-  expect(s.toasts[0]).toContain('⌃⌥⌘R')
+  expect(s.toasts[0]).toContain('⌥⌘P')
   await ui.unmount()
 })
 

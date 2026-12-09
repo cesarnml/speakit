@@ -33,7 +33,7 @@ const Scrub: ClientModule<ScrubProps, CountState | FocusState> = (props, surface
   })
   // Off the terminal an Svg beneath draws the bar and glides it; this only takes the clicks, and
   // counts nothing. It also says when its session is on screen (drawn, or its window focused
-  // again), so that session holds the ⌃⌥⌘R key.
+  // again), so that session holds the ⌥⌘P key.
   if (props.isDrawn === false) {
     const was = surface.state as FocusState | undefined
     if (was?.isFocused !== surface.isWindowFocused) {
