@@ -144,6 +144,19 @@ async function readingJobs($: StoreHost): Promise<{ ids: string[]; version: numb
   return { ids, version: held.version }
 }
 
+let startsInLine: Promise<unknown> = Promise.resolve()
+
+/**
+ * Runs `start` once every SayIt start sent before it has been answered. Each `speak` interrupts
+ * what plays, so SayIt must take them in the order they were sent: a re-speak taken after a newer
+ * reply would cancel that reply, and no check after `speak` returns can undo it.
+ */
+function inLine<T>(start: () => Promise<T>): Promise<T> {
+  const turn = startsInLine.then(start, start)
+  startsInLine = turn.catch(() => undefined)
+  return turn
+}
+
 /** Records `id` as a reply being read, keeping the few newest. */
 async function rememberJob($: StoreHost, id: string): Promise<void> {
   const { ids } = await readingJobs($)
@@ -369,7 +382,10 @@ async function readAloud(
 
   let job
   try {
-    job = await speak($, text, rate)
+    // A newer reply or replay sent meanwhile wins: this one is dropped before SayIt hears of it.
+    const taken = await inLine(async () => (session.starts !== start ? OVERTAKEN : await speak($, text, rate)))
+    if (taken === OVERTAKEN) return
+    job = taken
   } catch {
     // The CLI could not start, or SayIt took too long. Only a missing CLI changes the chip.
     if (!(await $.fs.exists(SAYIT_CLI))) {
@@ -404,6 +420,8 @@ async function readAloud(
   void followPlayback($, job, rate ?? 1).catch(() => undefined)
 }
 
+const OVERTAKEN = Symbol('overtaken')
+
 /** The word spoken at reply time `t`: its start in the reply's text and time. */
 function wordIn(t: number): { char: number; time: number } | undefined {
   const p = session.playback
@@ -434,8 +452,13 @@ async function respeakFrom($: Host & StoreHost & ClockHost & StateDollar, t: num
   const stopsAtStart = session.stops
   const localAtStart = session.promptCount
   const seqAtStart = await promptSeq($)
+  const startsAtStart = session.starts
   try {
-    const job = await speak($, text, rate).catch(() => undefined)
+    // A newer reply sent meanwhile wins: this re-speak is dropped before SayIt hears of it.
+    const job = await inLine(async () =>
+      session.starts !== startsAtStart ? OVERTAKEN : await speak($, text, rate).catch(() => undefined),
+    )
+    if (job === OVERTAKEN) return true
     if (job === undefined) {
       // SayIt said no: the job playing now goes on, so follow it again, at its real speed.
       if (generation === session.generation && was.id !== undefined) {

@@ -40,6 +40,8 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   const bump = (key: string) => versions.set(key, (versions.get(key) ?? 0) + 1)
   const toasts: string[] = []
   const speakGates: Promise<void>[] = []
+  const speakBeforeGates: Promise<void>[] = []
+  const commandGates = new Map<string, Promise<void>[]>()
   const jobsGates: Promise<void>[] = []
   let storeGate: Promise<void> | undefined
   let deleteGate: Promise<void> | undefined
@@ -53,8 +55,12 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     ran.push({ argv: e.argv, stdin: e.init?.stdin })
     const [cmd, sub] = e.argv
     if (cmd !== SAYIT_CLI) return out(127, '', 'not found')
+    const before = commandGates.get(sub ?? '')?.shift()
+    if (before) await before
     if (sub === 'speak') {
       if (mode.speak === 'throw') throw new Error('ENOENT')
+      const late = speakBeforeGates.shift()
+      if (late) await late // SayIt has not taken the job yet
       const held = speakGates.shift()
       if (mode.speak === 'refuse') {
         if (held) await held
@@ -160,6 +166,18 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     holdSpeak: () => {
       const g = gate()
       speakGates.push(g.promise)
+      return g
+    },
+    /** Holds the next `speak` before SayIt takes it: a later `speak` may be taken first. */
+    holdSpeakBeforeStart: () => {
+      const g = gate()
+      speakBeforeGates.push(g.promise)
+      return g
+    },
+    /** Holds the next `sub` command (pause, resume, seek…) before SayIt acts on it. */
+    holdCommand: (sub: string) => {
+      const g = gate()
+      commandGates.set(sub, [...(commandGates.get(sub) ?? []), g.promise])
       return g
     },
     /** Holds the next `jobs` answer (read now, delivered when the gate opens). */
@@ -422,7 +440,7 @@ test('turning auto-read off while SayIt is starting the reply stops it', async (
   await replied1
 })
 
-test('two replies back to back, answered out of order: a prompt still stops the one speaking', async ($, on) => {
+test('two replies back to back: SayIt takes them in order, the newer speaks, and a prompt stops it', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
@@ -432,15 +450,16 @@ test('two replies back to back, answered out of order: a prompt still stops the 
   await clock.settle()
   const replied2 = $.turn.complete(reply('second'))
   await clock.settle()
-  second.open() // the CLI answers the second reply's speak first…
+  expect(s.speaks()).toHaveLength(1) // the second waits until SayIt has answered the first
+  second.open()
   await clock.settle()
-  first.open() // …and the first one's last, though its job was already interrupted
+  first.open()
   await clock.settle()
   expect(s.jobs).toEqual([
     { id: 'job-2', state: 'playing' },
     { id: 'job-1', state: 'canceled' },
   ])
-  expect(s.store.get('readingJobs')).toEqual(['job-1', 'job-2'])
+  expect([...(s.store.get('readingJobs') as string[])].sort()).toEqual(['job-1', 'job-2'])
 
   await $.prompt.submit(prompt('composer'))
   await clock.settle()
@@ -2014,5 +2033,26 @@ test('■ while a speed change starts a new reading stops that reading too', asy
   await clock.settle()
   expect(s.jobs.find(j => j.id === 'job-2')?.state).toBe('canceled')
   expect((await props(ui, 'stop'))?.dimColor).toBe(true)
+  await ui.unmount()
+})
+
+// ── Seeks, speeds and starts that overlap a re-speak ───────────────────────────────────────
+
+test('a re-speak SayIt takes late cannot cancel a newer reply', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  s.audio.get('job-1')!.elapsed = 3
+  await clock.advance(2_000)
+  const held = s.holdSpeakBeforeStart()
+  await press(ui, 'speed')
+  await clock.advance(600) // the re-speak waits before SayIt takes it
+  const replied = $.turn.complete(reply('A newer reply.')) // its hook waits for SayIt to take it
+  await clock.settle()
+  held.open()
+  await replied
+  await clock.settle()
+  const newer = [...s.audio].find(([, a]) => a.text === 'A newer reply.')?.[0]
+  expect(s.jobs.find(j => j.id === newer)?.state).toBe('playing')
+  expect(s.jobs.filter(j => j.state === 'playing' || j.state === 'paused')).toHaveLength(1)
+  expect(await ui.find({ key: 'player' })).toBeDefined()
   await ui.unmount()
 })
