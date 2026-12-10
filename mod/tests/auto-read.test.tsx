@@ -548,7 +548,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await chip()).toMatchObject({ label: '〰 SpeakIt', dimColor: false })
     // The band row: the mark (desktop), the name, and the player; no spacers, one even gap.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string; key?: string }[]
-    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['auto-read-icon', 'player'] : ['auto-read', 'player'])
+    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['auto-read-icon', 'player', 'report-icon'] : ['auto-read', 'player', 'report'])
     await ui.unmount()
   })
 }

@@ -11,6 +11,11 @@ import type { Host, Playback } from './sayit'
 import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
 import type { DictionaryHost } from './dictionary'
 import { parseCommandArgs, toSpeech } from './speech'
+import { gist, logEvent, trimLog } from './log'
+import type { LogHost } from './log'
+
+/** One line in the shared event log (~/.claude/speakit/events.log), for reading back quirks. */
+const ev = ($: unknown, text: string) => logEvent($ as LogHost, text)
 
 // Steps 4 and 5: speak each finished reply while auto-read is on, stop it when a new prompt goes
 // in, and show a player on the hint line while it plays. Viewed-session rules and text cleanup
@@ -478,8 +483,9 @@ async function readAloud(
   const localAtStart = session.promptCount
   const [isOn, seqAtStart, rate] = await Promise.all([isAutoReadOn($), promptSeq($), chosenRate($)])
   await update($, autoRead, () => isOn)
-  if ((!isOn && !force) || !(await read($, hasSayIt))) return
-  if (!force && !(await isOnScreen($))) return // another session is in front: ▶ still plays it here
+  if ((!isOn && !force) || !(await read($, hasSayIt))) return ev($, `read: skipped, ${isOn || force ? 'no voice' : 'auto-read off'} ${gist(text)}`)
+  if (!force && !(await isOnScreen($))) return ev($, `read: kept for ▶, not on screen ${gist(text)}`) // another session is in front: ▶ still plays it here
+  ev($, `read: ${force ? 'asked' : 'auto'}, ${voice ?? '?'} voice ${gist(text)}`)
   // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
   text = await spokenForm($, text)
   void tellMacVoiceOnce($).catch(() => undefined)
@@ -822,6 +828,7 @@ async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: 
   try {
     const job = await speak($, text, rate)
     if (sayItDown) {
+      ev($, 'voice: SayIt is back, the Mac voice stops')
       // SayIt is back: hush the Mac voice's last reading, if it is still talking.
       sayItDown = false
       toldSayItDown = false
@@ -832,6 +839,7 @@ async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: 
   } catch (err) {
     if (!(err instanceof SayItNotRunning)) throw err
     if (!(await $.fs.exists(helper).catch(() => false))) throw err
+    ev($, 'voice: SayIt not running, the Mac voice reads')
     sayItDown = true
     voice = 'mac'
     useVoice([helper, 'voice'])
@@ -862,6 +870,27 @@ async function isOnScreen($: StoreHost): Promise<boolean> {
 }
 
 const KEYS = '⌃⌥P'
+
+// ── Reporting a problem ──────────────────────────────────────────────────────────────────────
+// ⚑ and /speakit bug put this request in the prompt box. The person sends it; their own Claude
+// reads the logs (which hold no reply text, only fingerprints) and shows the issue before posting.
+
+export const BUG_REQUEST =
+  'Help me report a SpeakIt bug. Read the last 100 lines of ~/.claude/speakit/events.log, keys.log and voice.log, ' +
+  'and my SpeakIt version (claude plugin list) and macOS version. If I haven\'t said what went wrong, ask me in one question. ' +
+  'Then draft a GitHub issue for cesarnml/speakit: what happened, what I expected, and the log lines from around then. ' +
+  'Leave out anything personal: names, project names, and paths beyond ~/.claude/speakit. ' +
+  'Show me the exact issue text, and open it with gh only after I say yes. Without gh, give me the text to paste at https://github.com/cesarnml/speakit/issues/new.'
+
+/** Fills the prompt box with the bug request; answers what the person should do next. */
+async function reportBug($: { prompt: { read: EngineInterface['prompt']['read']; fill: EngineInterface['prompt']['fill'] } }): Promise<string> {
+  const draft = await $.prompt.read().catch(() => ({ text: '' }))
+  if (draft.text.trim() !== '') return 'SpeakIt: send or clear what you\'re typing first, then report the problem again.'
+  const filled = await $.prompt.fill({ text: BUG_REQUEST, mode: 'replace' }).catch(() => undefined)
+  ev($, `bug: report request ${filled?.isFilled ? 'in the prompt box' : 'could not be placed'}`)
+  if (!filled?.isFilled) return `SpeakIt could not reach the prompt box. Paste this to report the problem:\n${BUG_REQUEST}`
+  return 'SpeakIt: the bug report request is in the prompt box. Press Enter to send it. Claude shows you the issue before anything is posted.'
+}
 const keys = { isRunning: false, saidTaken: false }
 
 /** Starts this session's key helper, unless it runs already or the mod has none built. */
@@ -880,6 +909,7 @@ async function holdKeys($: KeysHost & { plugin: { root: string }; process: Engin
       rest = lines.pop() ?? ''
       for (const line of lines) {
         const [word, arg] = line.trim().split(' ')
+        if (word !== 'press') ev($, `key: ${line.trim()}`)
         if (word === 'ready' && arg !== undefined && Number.isInteger(Number(arg))) await update($, keysHelper, () => Number(arg))
         if (word === 'busy') await update($, keysHelper, () => null) // another session holds the key
         if (word === 'press') await pressKeys($).catch(() => undefined) // a failed press keeps the key
@@ -896,15 +926,22 @@ async function holdKeys($: KeysHost & { plugin: { root: string }; process: Engin
 
 /** The key does what the band's ▶/⏸ does: idle, it reads the last reply; else it pauses or resumes. */
 async function pressKeys($: KeysHost): Promise<void> {
-  if (await read($, player)) return togglePause($)
+  const cur = await read($, player)
+  if (cur) {
+    ev($, `press: ${cur.state === 'playing' ? 'pause' : 'resume'}`)
+    return togglePause($)
+  }
   if (session.startingRead !== undefined) {
     // A reply is on its way to SayIt: the press pauses it as it starts (a second one takes that back).
     const s = session.startingRead
     session.pauseOnPlay = session.pauseOnPlay === s ? undefined : s
+    ev($, `press: ${session.pauseOnPlay === s ? 'pause' : 'unpause'} the reading starting`)
     return
   }
   const last = await read($, lastReply)
-  if (last && (await read($, hasSayIt))) await readAloud($, last, true)
+  const canSpeak = await read($, hasSayIt)
+  ev($, last && canSpeak ? `press: play last reply ${gist(last)}` : `press: nothing to play${last ? ' (no voice)' : ''}`)
+  if (last && canSpeak) await readAloud($, last, true)
 }
 
 /** Moves to reply time `t`; before the part the job playing now starts at, that part is re-spoken. */
@@ -1089,6 +1126,8 @@ export const register: Register = on => {
     const [isOn, found] = await Promise.all([isAutoReadOn($), findVoice($).then(v => v !== undefined)])
     await update($, autoRead, () => isOn)
     await update($, hasSayIt, () => found)
+    void trimLog($ as unknown as Parameters<typeof trimLog>[0]).catch(() => undefined)
+    ev($, `start: voice ${voice ?? 'none'}, auto-read ${isOn ? 'on' : 'off'}`)
     // A reload starts the module over with no follower: take the player down, then follow again
     // a job the last load was following, if SayIt still has it live.
     const kept = await read($, following)
@@ -1111,6 +1150,7 @@ export const register: Register = on => {
   // Fixes to how words sound: the person's /speakit, and a tool Claude calls when told a word is
   // read wrong. Both write the person's own dictionary; sharing upstream stays their choice.
   on('command.run', { command: 'speakit' }, async ($, e) => {
+    if (e.args.trim().toLowerCase() === 'bug') return { text: await reportBug($), isTextDisplayOnly: true as const }
     const asked = parseCommandArgs(e.args)
     if (asked.kind === 'say') return { text: await addEntry($ as unknown as DictionaryHost, asked.term, asked.sound) }
     if (asked.kind === 'forget') return { text: await removeEntry($ as unknown as DictionaryHost, asked.term) }
@@ -1146,6 +1186,7 @@ export const register: Register = on => {
       session.promptCount += 1
       void (async () => {
         await $.store.set(PROMPTS_KEY, (await promptSeq($)) + 1)
+        ev($, 'prompt: stop reading')
         await stopReading($)
         const isOn = await isAutoReadOn($)
         await update($, autoRead, () => isOn) // pick up a switch flipped in another session
@@ -1266,6 +1307,11 @@ export function speedSvg(rate: number): string {
     `<rect width="34" height="20" fill="#fff"/>${figure} fill="#000">${text}</text></mask></defs>` +
     `<rect x="1" y="2.5" width="32" height="15" rx="3.6" fill="${INK}" mask="url(#cut)"/></svg>`
   )
+}
+
+/** The report flag: a pole and a small pennant, drawn faint so it stays out of the way. */
+function flagIconSvg(color: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6.5 3.5v17" stroke="${color}" stroke-width="2" stroke-linecap="round"/><path d="M7.5 4.5h10.2l-2.6 4 2.6 4H7.5z" fill="${color}"/></svg>`
 }
 
 function stopIconSvg(color: string): string {
@@ -1535,6 +1581,16 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           )}
           {Svg && <KeyHint el={el} action={isPlaying ? 'Pause' : 'Play'} />}
         </Box>
+        {/* Report a problem: puts the /speakit bug request in the prompt box, for the person to send. */}
+        <IconButton
+          el={el}
+          id="report"
+          label="Report a SpeakIt problem"
+          svg={flagIconSvg(FADED)}
+          glyph="⚑"
+          dim
+          onPress={async () => $.ui.toast(await reportBug($))}
+        />
       </Box>
     )
 }

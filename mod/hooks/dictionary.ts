@@ -125,4 +125,5 @@ export const HELP = [
   '/speakit forget <word or phrase>',
   '/speakit                                  lists your own entries',
   'Yours always win over the bundled dictionary.',
+  '/speakit bug                              drafts a bug report you check before it is sent',
 ].join('\n')

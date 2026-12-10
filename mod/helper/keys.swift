@@ -47,6 +47,24 @@ func retirePrevious() {
   for _ in 0..<200 where kill(old, 0) == 0 { usleep(10_000) }
 }
 
+/**
+ * Runs `body` while holding ~/.claude/speakit/keys.lock, so helpers starting at the same moment
+ * (every session reloading the mod at once, after an update) take turns: check, retire, claim.
+ */
+func whileLocked(_ body: () -> Void) {
+  try? FileManager.default.createDirectory(at: stateDir, withIntermediateDirectories: true)
+  let fd = open(stateDir.appendingPathComponent("keys.lock").path, O_CREAT | O_RDWR, 0o644)
+  if fd >= 0 { flock(fd, LOCK_EX) }
+  body()
+  if fd >= 0 { flock(fd, LOCK_UN); close(fd) }
+}
+
+/** Whether keys.pid names this helper. */
+func isHolder() -> Bool {
+  guard let text = try? String(contentsOf: pidFile, encoding: .utf8) else { return false }
+  return pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) == getpid()
+}
+
 func claimPidFile() {
   try? FileManager.default.createDirectory(at: stateDir, withIntermediateDirectories: true)
   try? "\(getpid())\n".write(to: pidFile, atomically: true, encoding: .utf8)
@@ -90,7 +108,7 @@ var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: 
 
 func follow(_ app: NSRunningApplication?) {
   if app?.bundleIdentifier == claudeBundleID { holdKey() } else { releaseKey() }
-  note("front: \(app?.bundleIdentifier ?? "?") holds key: \(hotKey != nil)")
+  note("front: \(app?.bundleIdentifier == claudeBundleID ? "Claude" : "another app") holds key: \(hotKey != nil)")
 }
 
 // ── Start ─────────────────────────────────────────────────────────────────────────────────────
@@ -99,6 +117,8 @@ func follow(_ app: NSRunningApplication?) {
 func runKeys(_ args: [String]) -> Never {
   logName = "keys.log"
   InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+    // Only the helper keys.pid names acts on a press; any other let go of the key long ago.
+    if !isHolder() { releaseKey(); quit("pressed, but another helper holds the key") }
     say("press")
     return noErr
   }, 1, &pressed, nil, nil)
@@ -108,18 +128,21 @@ func runKeys(_ args: [String]) -> Never {
   note("start: \(CommandLine.arguments.dropFirst().joined(separator: " ")) parent \(parent)")
   if parent == 1 { note("quit: no parent"); exit(0) } // started by nobody, or the session already ended
 
-  if let i = args.firstIndex(of: "--resume"), i + 1 < args.count {
-    let mine = pid_t(args[i + 1])
-    if let text = try? String(contentsOf: pidFile, encoding: .utf8),
-       let holder = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-       holder != mine, isHelper(holder) {
-      say("busy")
-      exit(0)
+  var isBusy = false
+  whileLocked {
+    if let i = args.firstIndex(of: "--resume"), i + 1 < args.count {
+      let mine = pid_t(args[i + 1])
+      if let text = try? String(contentsOf: pidFile, encoding: .utf8),
+         let holder = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+         holder != mine, isHelper(holder) {
+        isBusy = true
+        return
+      }
     }
+    retirePrevious()
+    claimPidFile()
   }
-
-  retirePrevious()
-  claimPidFile()
+  if isBusy { say("busy"); exit(0) }
 
   // The session that started us ends: so do we. Waiting on it costs nothing.
   let parentWatch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .main)
