@@ -2,7 +2,7 @@
 
 <img src="site/img/hero-1.jpg" alt="A developer leaning back in a chair while SpeakIt reads Claude Code aloud" width="100%">
 
-# Stop reading Claude. Listen.
+# Stop reading Claude. Listen instead with SpeakIt.
 
 **SpeakIt reads every Claude Code reply aloud the moment it finishes,<br>with developer terms said the way developers say them.**
 
