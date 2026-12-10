@@ -100,13 +100,16 @@ function fake(on: TestOn, options: FakeOptions = {}) {
       const job = active()
       const a = job && audio.get(job.id)
       if (!job || !a) return out(0, JSON.stringify({ playback: { state: 'idle', elapsed: 0, spokenChunks: [] } }))
-      const duration = a.text.length / 10
+      // SayIt keeps the mod's leading ", " in its text; timing here is of the words after it.
+      const lead = a.text.startsWith(', ') ? 2 : 0
+      const body = a.text.slice(lead)
+      const duration = body.length / 10
       const chunks = []
-      const starts = [0, ...[...a.text.matchAll(/[.!?]\s+/g)].map(m => (m.index ?? 0) + m[0].length)]
+      const starts = [0, ...[...body.matchAll(/[.!?]\s+/g)].map(m => (m.index ?? 0) + m[0].length)]
       for (let i = 0; i < starts.length; i += 2) {
         const textStart = starts[i]!
-        const textEnd = starts[i + 2] ?? a.text.length
-        chunks.push({ textStart, textEnd, audioStart: textStart / 10, audioEnd: textEnd / 10 })
+        const textEnd = starts[i + 2] ?? body.length
+        chunks.push({ textStart: textStart + lead, textEnd: textEnd + lead, audioStart: textStart / 10, audioEnd: textEnd / 10 })
       }
       return out(0, JSON.stringify({
         playback: {
@@ -173,7 +176,8 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     store,
     toasts,
     mode,
-    speaks: () => ran.filter(r => sub(r) === 'speak'),
+    // The text of each speak, without the mod's leading ", " (raw: `sent`).
+    speaks: () => ran.filter(r => sub(r) === 'speak').map(r => ({ ...r, sent: r.stdin, stdin: r.stdin?.replace(/^, /, '') })),
     stops: () => ran.filter(r => sub(r) === 'stop'),
     /** Holds the next `speak` until the returned gate opens. */
     holdSpeak: () => {
@@ -270,6 +274,7 @@ test('a finished reply goes to SayIt through stdin and is recorded as the one be
 
   expect(s.speaks().map(r => r.argv)).toEqual([[SAYIT_CLI, 'speak', '--detach', '--json', '--allow-long-text']])
   expect(s.speaks()[0]?.stdin).toBe('-- Hello, world.') // cleaned for speech; the dashes still go by stdin
+  expect(s.speaks()[0]?.sent).toBe(', -- Hello, world.') // a leading comma absorbs the engine's garbled first word
   expect(s.store.get('readingJobs')).toEqual(['job-1'])
 })
 
@@ -2386,7 +2391,7 @@ test('a re-speak SayIt takes late cannot cancel a newer reply', async ($, on) =>
   held.open()
   await replied
   await clock.settle()
-  const newer = [...s.audio].find(([, a]) => a.text === 'A newer reply.')?.[0]
+  const newer = [...s.audio].find(([, a]) => a.text === ', A newer reply.')?.[0]
   expect(s.jobs.find(j => j.id === newer)?.state).toBe('playing')
   expect(s.jobs.filter(j => j.state === 'playing' || j.state === 'paused')).toHaveLength(1)
   expect(await ui.find({ key: 'player' })).toBeDefined()
@@ -2644,7 +2649,7 @@ test('a speed change that waits on the store cannot take over from a newer reply
   await clock.settle()
   const live = s.jobs.filter(j => j.state === 'playing' || j.state === 'paused')
   expect(live).toHaveLength(1)
-  expect(s.audio.get(live[0]!.id)?.text).toBe('A newer reply.') // the newer reply wins
+  expect(s.audio.get(live[0]!.id)?.text).toBe(', A newer reply.') // the newer reply wins
   expect(s.speaks().at(-1)?.stdin).toBe('A newer reply.')
   await ui.unmount()
 })

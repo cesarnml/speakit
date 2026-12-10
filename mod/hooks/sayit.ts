@@ -40,6 +40,13 @@ export function isLive(job: Job | undefined): boolean {
 }
 
 /**
+ * The voice engine garbles the first word it is given ("the" comes out "eh-ty"); a leading comma
+ * absorbs that. It is added on the way in and taken off again when playback is read, so the rest of
+ * the mod never sees it.
+ */
+const LEAD = ', '
+
+/**
  * Speaks `text`, replacing whatever SayIt is saying now (SayIt's default `--interrupt`).
  * Text goes through stdin, so its length and leading dashes never meet argv.
  * Resolves the job SayIt accepted, or undefined when SayIt refused or is not there.
@@ -48,7 +55,7 @@ export async function speak(host: Host, text: string, rate?: number): Promise<Jo
   const argv = [...cli, 'speak', '--detach', '--json', '--allow-long-text']
   if (rate !== undefined) argv.push('--rate', String(rate))
   const ran = await host.process.run(argv, {
-    stdin: text,
+    stdin: text.startsWith(LEAD) ? text : LEAD + text,
     timeoutMs: 10_000,
   })
   // The Mac voice could not start (the helper's own code): a failure to say, not a refusal.
@@ -129,6 +136,8 @@ export function parsePlayback(stdout: string): Playback | undefined {
     if (typeof p !== 'object' || p === null || typeof p.state !== 'string') return undefined
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
     const chunks = Array.isArray(p.spokenChunks) ? p.spokenChunks.filter(isChunk) : []
+    const spoken = typeof p.spokenText === 'string' ? p.spokenText : ''
+    const cut = spoken.startsWith(LEAD) ? LEAD.length : 0 // our lead-in, not the reply's
     return {
       state: p.state,
       title: typeof p.currentTitle === 'string' ? p.currentTitle : '',
@@ -136,8 +145,8 @@ export function parsePlayback(stdout: string): Playback | undefined {
       duration: num(p.estimatedDuration),
       generated: num(p.generatedDuration),
       rate: num(p.rate) || 1,
-      text: typeof p.spokenText === 'string' ? p.spokenText : '',
-      chunks: chunks.map(c => ({ textStart: c.textStart, textEnd: c.textEnd, audioStart: c.audioStart, audioEnd: c.audioEnd })),
+      text: spoken.slice(cut),
+      chunks: chunks.map(c => ({ textStart: Math.max(0, c.textStart - cut), textEnd: Math.max(0, c.textEnd - cut), audioStart: c.audioStart, audioEnd: c.audioEnd })),
     }
   } catch {
     return undefined
