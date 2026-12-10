@@ -66,7 +66,7 @@
   .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
 
   /* Header */
-  .top { display: flex; align-items: center; justify-content: space-between; padding: 26px 0; }
+  .top { display: flex; align-items: center; justify-content: space-between; padding-block: 26px; }
   .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 21px; letter-spacing: -.01em; }
   .brand .mk { width: 34px; height: 34px; }
   .brand b { color: var(--teal-text); font-weight: 700; }
@@ -81,7 +81,7 @@
   .top nav a:hover { color: var(--teal-text); }
 
   /* Hero: the pitch on the left, Claude Code reading a reply on the right */
-  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 56px; align-items: center; padding: 36px 0 100px; position: relative; isolation: isolate; }
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 56px; align-items: center; padding-block: 36px 100px; position: relative; isolation: isolate; overflow-x: clip; }
   .hero::before {
     content: ''; position: absolute; z-index: -1; right: -12%; top: -25%; width: 72%; height: 140%;
     background: radial-gradient(closest-side, var(--glow), transparent);
@@ -186,9 +186,24 @@
   .tip.lead { border-color: var(--teal); }
   .tip p:last-child { margin-bottom: 0; }
   .tip .ask-box { background: var(--bg); }
-  .tip h3 { margin: 0 0 6px; font-size: 19px; font-weight: 600; }
-  .tip p { margin: 0 0 10px; }
+  .tip h3 { margin: 0 0 8px; font-size: 22px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; color: var(--teal-text); }
+  .tip p { margin: 0 0 10px; color: var(--muted); }
+  .tip p strong, .tip li { color: var(--text); }
   .tip .ask { margin: 12px 0 0; }
+  .kick { margin: 0 0 6px; font: 500 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .body.tips { max-width: none; min-width: 0; }
+  .tip, .mini { min-width: 0; overflow-wrap: anywhere; }
+  .group { margin: 12px 0 -4px; font: 500 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 12px; }
+  .group::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .minis { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .mini { border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; background: var(--surface); display: flex; flex-direction: column; }
+  .mini h3 { margin: 0 0 12px; font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--teal-text); }
+  .mini .ex { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--bg); font: 400 14px/1.6 var(--mono); color: var(--text); }
+  .mini .ex .to { color: var(--teal-text); }
+  .mini .ex.say { font-family: var(--sans); font-size: 15.5px; font-style: italic; }
+  .tip .ask-box p { color: var(--text); }
+  .mini p { margin: 0; font-size: 15.5px; line-height: 1.5; color: var(--muted); }
+  @media (max-width: 620px) { .minis { grid-template-columns: minmax(0, 1fr); } .tip h3 { font-size: 20px; } }
   ol.walk { margin: 4px 0 14px; padding: 0; list-style: none; counter-reset: w; }
   ol.walk li { counter-increment: w; position: relative; padding: 6px 0 6px 40px; }
   ol.walk li::before { content: counter(w); position: absolute; left: 0; top: 5px; width: 26px; height: 26px; border-radius: 50%; background: var(--raised); border: 1.5px solid var(--teal); color: var(--teal-text); font: 600 14px/23px var(--sans); text-align: center; }
@@ -413,6 +428,7 @@
       <h2 class="sec">Tips</h2>
       <div class="body tips">
         <div class="tip lead">
+          <p class="kick">Listening</p>
           <h3>Turn auto-read off and listen on demand</h3>
           <p>Some days you don't want every reply read to you. Click the SpeakIt mark at the left of the player to turn auto-read off. Replies stay quiet, and the newest one waits behind ▶.</p>
           <div class="modes">
@@ -428,6 +444,7 @@
           <p>When you want to hear one, press <kbd>⌃⌥P</kbd> (Control Option P) in the Claude desktop app, or click ▶. The same keys pause and resume it.</p>
         </div>
         <div class="tip" id="mac-voice">
+          <p class="kick">No SayIt?</p>
           <h3>Give the Mac voice a natural sound</h3>
           <p>No SayIt? SpeakIt uses the best voice installed on your Mac, and a fresh Mac only has robotic ones. Siri's voices don't count: Apple keeps them for its own features. One download fixes it:</p>
           <ol class="walk">
@@ -438,23 +455,37 @@
           </ol>
           <p>That's all. You don't have to change your system voice: SpeakIt picks the Premium voice by itself from the next reply.</p>
         </div>
-        <div class="tip">
-          <h3>Let Claude fix it</h3>
-          <p>You don't need the command. Say "you're saying Ghostty wrong, it's ghost tee" and Claude saves the fix to your dictionary.</p>
+        <p class="group">Teaching it words</p>
+        <div class="minis">
+          <div class="mini">
+            <h3>Just tell Claude</h3>
+            <div class="ex say">"You're saying Ghostty wrong, it's ghost tee."</div>
+            <p>No command needed. Claude saves the fix to your dictionary.</p>
+          </div>
+          <div class="mini">
+            <h3>Spell it how it sounds</h3>
+            <div class="ex">CLI <span class="to">→</span> C L I<br>kubectl <span class="to">→</span> kube control<br>nginx <span class="to">→</span> N gin X</div>
+            <p>Spaces for letters you say one by one, common words for odd ones.</p>
+          </div>
+          <div class="mini">
+            <h3>Mind the capitals</h3>
+            <div class="ex">nginx <span class="to">→</span> any case<br>Go <span class="to">→</span> exactly Go</div>
+            <p>Lowercase catches Nginx too. Capitals keep Go the language apart from go the verb.</p>
+          </div>
+          <div class="mini">
+            <h3>Fix a whole phrase</h3>
+            <div class="ex">lives next to <span class="to">=</span> livz next to</div>
+            <p>When a word depends on context. A phrase wins over its single words.</p>
+          </div>
         </div>
         <div class="tip">
-          <h3>Spell it the way it sounds</h3>
-          <p>Write letters you say one by one with spaces, like <code>C L I</code>. Break odd words into common ones, like <code>kube control</code>. If the voice still stumbles, try another spelling: nginx reads best as <code>N gin X</code>.</p>
+          <p class="kick">Something off?</p>
+          <h3>Report a quirk in two clicks</h3>
+          <p>Click the faint <strong>⚑</strong> at the right end of the player, or type <code>/speakit bug</code>. A request lands in your prompt box; press Enter and Claude reads SpeakIt's logs, asks what happened, and drafts a GitHub issue.</p>
+          <p>You see the exact issue before anything is posted. The logs never hold what Claude said: replies are recorded only as a short fingerprint and a length.</p>
         </div>
         <div class="tip">
-          <h3>Mind the capitals</h3>
-          <p>An entry written all in lowercase matches any case, so <code>nginx</code> also catches Nginx. An entry with capitals matches only that exact spelling, which keeps <code>Go</code> the language apart from go the verb.</p>
-        </div>
-        <div class="tip">
-          <h3>Fix a phrase when the word depends on context</h3>
-          <p>Put an equals sign between the phrase and its sound: <code>/speakit say lives next to = livz next to</code>. A phrase wins over its single words.</p>
-        </div>
-        <div class="tip">
+          <p class="kick">Give back</p>
           <h3>Share your fixes without leaving Claude Code</h3>
           <p>When your dictionary has fixes other developers would want, paste this into Claude Code. It drafts a GitHub issue with them and shows it to you before anything is posted.</p>
           <div class="ask">
