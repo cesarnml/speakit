@@ -78,7 +78,7 @@ Check each list's CONTRIBUTING right before submitting; rules change. One entry 
 | | hesreallyhim/awesome-claude-code | todo | |
 | | ComposioHQ/awesome-claude-plugins | todo | |
 | | jqueryscript/awesome-claude-code | todo | |
-| 2026-12-11 | dev.to | **posted**: "Stop reading Claude. Listen instead." (tags claude, ai, opensource, productivity; player-bar image, no cover yet) | https://dev.to/cesarnml/stop-reading-claude-listen-instead-39i1 |
+| 2026-12-11 | dev.to | **posted**: "Stop reading Claude. Listen instead." (tags claude, ai, opensource, productivity; og.jpg cover, player-bar image) | https://dev.to/cesarnml/stop-reading-claude-listen-instead-39i1 |
 | | LinkedIn | todo | |
 | | r/ClaudeAI | todo | |
 | | r/ClaudeCode | todo | |
