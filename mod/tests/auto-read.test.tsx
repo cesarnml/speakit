@@ -163,6 +163,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
 
   return {
     ran,
@@ -328,6 +329,33 @@ test('a person’s prompt stops the reply being read', async ($, on) => {
   expect(s.stops().length).toBe(1)
   expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'canceled' })
   expect(s.store.has('readingJobs')).toBe(false)
+})
+
+// ── Stopping as the session ends ──────────────────────────────────────────────────────────
+
+const end = (reason: 'prompt_input_exit' | 'other') => ({ reason, sessionId: 'session-1', resume: { id: 'session-1' } }) as never
+
+test('quitting Claude Code stops the reply this session is reading', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  await $.turn.complete(reply('a long reply'))
+  await clock.settle()
+  await $.session.end(end('prompt_input_exit'))
+  await clock.settle()
+
+  expect(s.stops().length).toBe(1)
+  expect(s.jobs[0]).toEqual({ id: 'job-1', state: 'canceled' })
+})
+
+test('a session that read nothing leaves SayIt alone as it ends', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  await $.session.end(end('other'))
+  await clock.settle()
+
+  expect(s.stops().length).toBe(0)
 })
 
 for (const kind of ['bridge', 'sdk'] as const) {

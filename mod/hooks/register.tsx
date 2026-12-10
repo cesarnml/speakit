@@ -179,8 +179,13 @@ function inLine<T>(start: () => Promise<T>): Promise<T> {
   return turn
 }
 
+/** The SayIt jobs this session started, newest first: what it stops as it ends. */
+const ownJobs: string[] = []
+
 /** Records `id` as a reply being read, keeping the few newest. */
 async function rememberJob($: StoreHost, id: string): Promise<void> {
+  ownJobs.unshift(id)
+  ownJobs.splice(KEEP_JOBS)
   const { ids } = await readingJobs($)
   await $.store.set(READING_KEY, [id, ...ids.filter(x => x !== id)].slice(0, KEEP_JOBS))
 }
@@ -1177,6 +1182,21 @@ export const register: Register = on => {
       await update($, lastReply, () => e.answer)
       await reading
       return result
+    }
+    return next(e)
+  })
+
+  // Quitting Claude Code (or /clear, a resume, a signal) stops the reply this session is reading.
+  // Only its own jobs: another session's reading goes on. The exit's bound is short, so the stop
+  // gets what is left of it and the end goes on either way.
+  on('session.end', async ($, e, next) => {
+    const ids = [...ownJobs]
+    const kept = await read($, following).catch(() => null)
+    if (kept?.id && !ids.includes(kept.id)) ids.push(kept.id)
+    if (ids.length > 0) {
+      ev($, `end: ${e.reason}, stop reading`)
+      const left = Math.max(0, Math.min(3_000, next.budget.remainingMs - 200))
+      await Promise.race([stopIfLive($, ids).catch(() => false), $.clock.sleep(left, { signal: next.signal }).catch(() => undefined)])
     }
     return next(e)
   })
