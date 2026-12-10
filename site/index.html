@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<title>SpeakIt: Claude Code reads its replies to you</title>
-<meta name="description" content="A Claude Code mod that reads each reply aloud when it finishes, and says developer terms the way developers say them. Free and open source, for macOS.">
-<meta property="og:title" content="SpeakIt: Claude Code reads its replies to you">
-<meta property="og:description" content="A Claude Code mod that reads each reply aloud when it finishes, with kubectl, nginx and PostgreSQL said right.">
+<title>SpeakIt: stop reading Claude. Listen.</title>
+<meta name="description" content="A Claude Code mod that reads every reply aloud the moment it's done, with sudo, npm and regex said the way developers say them. Free and open source, for macOS.">
+<meta property="og:title" content="SpeakIt: stop reading Claude. Listen.">
+<meta property="og:description" content="Your agent talks back. SpeakIt reads every Claude Code reply aloud the moment it's done, with dev terms said right.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://speakit-mod.vercel.app/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -16,318 +16,63 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  /* Dark first; a light page for people whose system is set to light. */
-  :root {
-    --bg: #14181A;
-    --surface: #1B2124;
-    --raised: #242C30;
-    --line: #2F393D;
-    --text: #ECEAE3;
-    --muted: #9EA8AB;
-    --teal: #13A08F;
-    --teal-text: #4FD1BE;
-    --on-teal: #06110E;
-    --hl: rgba(79, 209, 190, .28);
-    --glow: rgba(19, 160, 143, .24);
-    --shell: #0F1315;
-    --shell-text: #DDE3E1;
-    --shell-line: #2A3337;
-    --sans: 'Space Grotesk', system-ui, sans-serif;
-    --mono: 'JetBrains Mono', ui-monospace, monospace;
-  }
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg: #F6F5F0;
-      --surface: #FBFAF7;
-      --raised: #ECEAE3;
-      --line: #DCDAD2;
-      --text: #14181A;
-      --muted: #5A6265;
-      --teal-text: #0E7C6F;
-      --on-teal: #FFFFFF;
-      --hl: rgba(19, 160, 143, .22);
-      --glow: rgba(19, 160, 143, .15);
-      --shell: #14181A;
-      --shell-text: #ECEAE3;
-      --shell-line: #2F393D;
-    }
-    .plays button.ours { background: var(--teal-text); border-color: var(--teal-text); }
-  }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 400 18px/1.6 var(--sans); }
-  a { color: var(--teal-text); text-underline-offset: 3px; }
-  a:hover { color: var(--text); }
-  :focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; border-radius: 4px; }
-  code, kbd { font-family: var(--mono); font-size: .88em; }
-  p code, li code { background: var(--raised); padding: .1em .35em; border-radius: 4px; }
-
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
-
-  /* Header */
-  .top { display: flex; align-items: center; justify-content: space-between; padding-block: 26px; }
-  .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 21px; letter-spacing: -.01em; }
-  .brand .mk { width: 34px; height: 34px; }
-  .brand b { color: var(--teal-text); font-weight: 700; }
-
-  /* The SpeakIt mark: a speech bubble with a wave that moves while it speaks */
-  .mk { display: inline-block; flex: none; }
-  .mk svg { display: block; width: 100%; height: 100%; overflow: visible; }
-  .mk .wv { animation: wave 1.1s linear infinite; animation-play-state: paused; }
-  .mk[data-mode="on"] .wv, .brand:hover .mk .wv, .band.on .mk .wv { animation-play-state: running; }
-  @keyframes wave { to { transform: translateX(-17px); } }
-  .top nav a { color: var(--text); font-weight: 500; text-decoration: none; margin-left: 24px; }
-  .top nav a:hover { color: var(--teal-text); }
-
-  /* Hero: the pitch on the left, Claude Code reading a reply on the right */
-  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 56px; align-items: center; padding-block: 36px 100px; position: relative; isolation: isolate; overflow-x: clip; }
-  .hero::before {
-    content: ''; position: absolute; z-index: -1; right: -12%; top: -25%; width: 72%; height: 140%;
-    background: radial-gradient(closest-side, var(--glow), transparent);
-    pointer-events: none;
-  }
-  .wave { display: block; width: 132px; height: 22px; margin: 0 0 22px; color: var(--teal); }
-  h1 { font-size: clamp(42px, 5.6vw, 70px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; margin: 0 0 24px; }
-  .lede { font-size: 20px; line-height: 1.55; color: var(--muted); margin: 0 0 30px; max-width: 36ch; }
-
-  .shell { background: var(--shell); color: var(--shell-text); border: 1px solid var(--shell-line); border-radius: 12px; padding: 16px 18px; font: 400 14px/1.75 var(--mono); }
-  .shell .cmd { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
-  .shell .cmd span { min-width: 0; overflow-wrap: anywhere; }
-  .shell .cmd span::before { content: '$ '; color: var(--teal); }
-  .shell .cmd.slash span::before { content: ''; }
-  .shell button {
-    flex: none; font: 500 13px var(--sans); color: var(--shell-text); background: transparent;
-    border: 1px solid #3A4549; border-radius: 6px; padding: 2px 10px; cursor: pointer;
-  }
-  .shell button:hover { border-color: var(--teal); color: #4FD1BE; }
-
-  .ask { margin: 18px 0 0; }
-  .ask-label { margin: 0 0 8px; font-size: 15px; color: var(--muted); }
-  .ask-box { display: flex; gap: 16px; align-items: flex-start; border: 1px dashed var(--teal); border-radius: 12px; padding: 14px 16px; background: var(--surface); }
-  .ask-box p { margin: 0; font-size: 15px; line-height: 1.5; }
-  .ask-box button { flex: none; font: 500 13px var(--sans); color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
-  .ask-box button:hover { border-color: var(--teal); color: var(--teal-text); }
-  .hero .shell { font-size: 13px; padding: 15px 16px; }
-  .hero .small { font-size: 15px; color: var(--muted); margin: 16px 0 0; }
-
-  /* The live mock of Claude Code */
-  .app { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 30px 80px -30px rgba(0,0,0,.6); overflow: hidden; }
-  .app-bar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
-  .app-bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
-  .app-bar span { margin-left: 10px; }
-  .chat { padding: 26px 22px 8px; min-height: 262px; }
-  .you { margin: 0 0 18px auto; width: fit-content; max-width: 80%; background: var(--raised); border-radius: 12px; padding: 9px 14px; font-size: 15.5px; }
-  .reply { margin: 0; font-size: 16px; line-height: 1.9; }
-  .reply .w { transition: opacity .2s; }
-  .reply .w.hidden { opacity: 0; }
-  .reply code.w { background: var(--raised); padding: .12em .3em; border-radius: 4px; font-size: .86em; }
-
-  .heard { margin: 18px 4px 0; font-size: 15px; line-height: 1.75; color: var(--muted); }
-  .heard b { display: block; font-weight: 500; color: var(--text); margin-bottom: 4px; }
-  .heard .h { border-radius: 4px; transition: background .12s, color .12s; }
-  .heard .fix { color: var(--teal-text); font-weight: 500; }
-  .heard .h.now { background: var(--hl); box-shadow: 0 0 0 3px var(--hl); color: var(--text); }
-  .band { display: flex; align-items: center; gap: 12px; margin: 10px 14px 0; padding: 9px 12px; border-radius: 10px; background: var(--raised); font: 500 14px var(--sans); opacity: 0; transform: translateY(6px); transition: opacity .35s, transform .35s; }
-  .band.on { opacity: 1; transform: none; }
-  .band .chip { display: flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; }
-  .band .chip b { color: var(--teal-text); font-weight: 700; }
-  .band .chip .mk { width: 22px; height: 22px; }
-  .band .ctl { display: flex; gap: 10px; color: var(--muted); font-size: 14px; }
-  .band .bar { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
-  .band .bar i { display: block; height: 100%; width: 0; background: var(--teal); border-radius: 2px; }
-  .band .time { font: 400 12.5px var(--mono); color: var(--muted); white-space: nowrap; }
-  .prompt { margin: 10px 14px 14px; border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; color: var(--muted); font-size: 15px; }
-  .app-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 16px 14px; font-size: 13.5px; color: var(--muted); }
-  .app-foot button { font: 500 13.5px var(--sans); color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; cursor: pointer; }
-  .app-foot button:hover { border-color: var(--teal); color: var(--teal-text); }
-
-  /* Sections */
-  section { padding: 80px 0; border-top: 1px solid var(--line); }
-  .cols { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 48px; }
-  h2.sec { font-size: 32px; line-height: 1.12; letter-spacing: -.02em; font-weight: 600; margin: 0; }
-  .body { max-width: 68ch; }
-  .body p { margin: 0 0 18px; }
-  .body p:last-child { margin-bottom: 0; }
-
-  /* Hear the difference */
-  .board { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; }
-  .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: center; padding: 14px 22px; border-bottom: 1px solid var(--line); }
-  .row:last-of-type { border-bottom: 0; }
-  .term-big { font: 500 clamp(22px, 2.6vw, 28px)/1.2 var(--mono); letter-spacing: -.02em; }
-  .said { grid-column: 1; font-size: 16px; color: var(--teal-text); }
-  .said::before { content: 'said '; color: var(--muted); }
-  .plays { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 8px; }
-  .plays button { font: 500 14px var(--sans); border-radius: 999px; padding: 7px 14px; cursor: pointer; border: 1.5px solid var(--line); background: transparent; color: var(--text); }
-  .plays button.ours { background: var(--teal); border-color: var(--teal); color: var(--on-teal); }
-  .plays button:hover { border-color: var(--teal-text); }
-  .plays button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--glow); }
-  .board .foot { font-size: 14px; color: var(--muted); padding: 12px 22px; background: var(--raised); margin: 0; }
-
-  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0 0 22px; }
-  ol.steps li { counter-increment: s; position: relative; padding: 0 0 22px 56px; }
-  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: -2px; width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--teal); display: grid; place-items: center; font-weight: 600; color: var(--teal-text); }
-  ol.steps li:not(:last-child)::after { content: ''; position: absolute; left: 17px; top: 38px; bottom: 6px; width: 2px; background: var(--line); }
-  ol.steps strong { font-weight: 600; }
-
-  figure.shot { margin: 0 0 26px; }
-  figure.shot img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
-  figure.shot figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; }
-  .rules { margin: 0; padding-left: 1.1em; }
-  .rules li { margin-bottom: 10px; }
-  .rules li::marker { color: var(--teal); }
-  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 .35em; background: var(--raised); }
-
-  .say .shell { margin: 0 0 24px; }
-
-  /* Tips */
-  .tips { display: grid; gap: 16px; }
-  .tip { border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; background: var(--surface); }
-  .tip.lead { border-color: var(--teal); }
-  .tip p:last-child { margin-bottom: 0; }
-  .tip .ask-box { background: var(--bg); }
-  .tip h3 { margin: 0 0 8px; font-size: 22px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; color: var(--teal-text); }
-  .tip p { margin: 0 0 10px; color: var(--muted); }
-  .tip p strong, .tip li { color: var(--text); }
-  .tip .ask { margin: 12px 0 0; }
-  .kick { margin: 0 0 6px; font: 500 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-  .body.tips { max-width: none; min-width: 0; }
-  .tip, .mini { min-width: 0; overflow-wrap: anywhere; }
-  .group { margin: 12px 0 -4px; font: 500 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 12px; }
-  .group::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-  .minis { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .mini { border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; background: var(--surface); display: flex; flex-direction: column; }
-  .mini h3 { margin: 0 0 12px; font-size: 18px; font-weight: 600; line-height: 1.3; color: var(--teal-text); }
-  .mini .ex { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: var(--bg); font: 400 14px/1.6 var(--mono); color: var(--text); }
-  .mini .ex .to { color: var(--teal-text); }
-  .mini .ex.say { font-family: var(--sans); font-size: 15.5px; font-style: italic; }
-  .tip .ask-box p { color: var(--text); }
-  .mini p { margin: 0; font-size: 15.5px; line-height: 1.5; color: var(--muted); }
-  @media (max-width: 620px) { .minis { grid-template-columns: minmax(0, 1fr); } .tip h3 { font-size: 20px; } }
-  ol.walk { margin: 4px 0 14px; padding: 0; list-style: none; counter-reset: w; }
-  ol.walk li { counter-increment: w; position: relative; padding: 6px 0 6px 40px; }
-  ol.walk li::before { content: counter(w); position: absolute; left: 0; top: 5px; width: 26px; height: 26px; border-radius: 50%; background: var(--raised); border: 1.5px solid var(--teal); color: var(--teal-text); font: 600 14px/23px var(--sans); text-align: center; }
-  .cloud { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--teal-text); color: var(--teal-text); font-size: 13px; vertical-align: -3px; }
-
-
-  /* Why: the hover speaker, clicked reply after reply */
-  img.art { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); margin: 26px 0 0; }
-  .chore { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px; margin: 26px 0 0; }
-  .scene { position: relative; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 16px 16px 10px; overflow: hidden; }
-  .msg { position: relative; border-radius: 10px; padding: 10px 12px 18px; margin-bottom: 8px; font-size: 14.5px; line-height: 1.5; color: var(--muted); transition: background .2s; }
-  .msg.hover { background: var(--raised); }
-  .msg .spk { position: absolute; left: 12px; bottom: 2px; width: 14px; height: 14px; opacity: 0; color: var(--muted); transition: opacity .15s; }
-  .msg.hover .spk { opacity: 1; }
-  .msg.hit .spk { color: var(--teal-text); }
-  .cursor { position: absolute; width: 16px; height: 20px; left: 0; top: 0; transition: transform .6s cubic-bezier(.4,0,.2,1); pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
-  .cursor.click::after { content: ''; position: absolute; left: -9px; top: -9px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--teal); animation: ring .35s ease-out; }
-  @keyframes ring { from { transform: scale(.3); opacity: 1 } to { transform: scale(1.4); opacity: 0 } }
-  .tally { display: grid; gap: 12px; align-content: center; }
-  .count { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; background: var(--surface); }
-  .count b { display: block; font: 600 40px/1.1 var(--sans); letter-spacing: -.02em; }
-  .count span { font-size: 15px; color: var(--muted); }
-  .count.ours { border-color: var(--teal); }
-  .count.ours b { color: var(--teal-text); }
-
-  /* Auto-read on and off: the player as it looks in the Claude desktop app */
-  .modes { display: grid; gap: 14px; margin: 16px 0 14px; }
-  .pl { margin: 0; }
-  .pl figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; }
-  .pbar { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 12px; background: #242424; color: #E6E6E6; font: 500 16px var(--sans); }
-  .pbar .chip { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .pbar .chip b { font-weight: 700; color: #4FD1BE; }
-  .pl.off .pbar .chip, .pl.off .pbar .chip b { color: #9A9A9A; }
-  .pbar .mk { width: 26px; height: 26px; }
-  .pbar .skip { position: relative; color: #6E6E6E; font-size: 18px; }
-  .pbar .skip small { position: absolute; left: 50%; top: 56%; transform: translate(-50%, -50%); font-size: 7px; font-weight: 700; }
-  .pbar .pp { font-size: 17px; color: #D0D0D0; }
-  .pbar .sq { color: #6E6E6E; font-size: 15px; }
-  .pbar .track { flex: 1; min-width: 40px; height: 5px; border-radius: 3px; background: #4A4A4A; overflow: hidden; }
-  .pbar .track i { display: block; height: 100%; background: #13A08F; }
-  .pbar .tm { font: 400 14px var(--mono); color: #C8C8C8; white-space: nowrap; }
-  .pbar .rate { border: 1.5px solid #9A9A9A; border-radius: 6px; padding: 0 7px; font-size: 13px; color: #D0D0D0; }
-  @media (max-width: 620px) { .pbar .skip, .pbar .sq, .pbar .rate { display: none; } .pbar { gap: 10px; } }
-
-  @media (max-width: 720px) { .chore { grid-template-columns: 1fr; } .tally { grid-template-columns: 1fr 1fr; } .count b { font-size: 32px; } }
-  @media (max-width: 520px) { .mode .what { display: none; } }
-
-  .voices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-  .voice { border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; background: var(--surface); }
-  .voice.best { border: 1.5px solid var(--teal); }
-  .voice h3 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
-  .voice p { margin: 0; font-size: 16px; color: var(--muted); }
-  .voice p + p { margin-top: 10px; }
-
-  .body .ask { margin: 0 0 24px; }
-  footer { border-top: 1px solid var(--line); padding: 32px 0 56px; color: var(--muted); font-size: 15px; }
-  footer .wrap { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
-
-  @media (max-width: 920px) {
-    .hero { grid-template-columns: 1fr; gap: 48px; padding-top: 16px; }
-    .cols { grid-template-columns: 1fr; gap: 20px; }
-    .voices { grid-template-columns: 1fr; }
-  }
-  @media (max-width: 520px) {
-    body { font-size: 17px; }
-    .wrap { padding: 0 18px; }
-    .row { grid-template-columns: 1fr; }
-    .plays { grid-column: 1; grid-row: auto; margin-top: 6px; }
-    .top nav a:first-child { display: none; }
-    .band .ctl { display: none; }
-    .chat { padding: 22px 16px 6px; min-height: 320px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
-    .band, .reply .w, .heard .h { transition: none; }
-    .mk .wv { animation: none; }
-  }
-</style>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
 <header class="wrap top">
   <a class="brand" href="./"><span class="mk" data-mode="hover"></span><span>Speak<b>It</b></span></a>
   <nav>
-    <a href="#install">Install</a>
+    <a href="docs.html">Docs</a>
     <a href="https://github.com/cesarnml/speakit">GitHub</a>
+    <a class="nav-cta" href="#install">Get SpeakIt</a>
   </nav>
 </header>
 
 <main>
+  <!-- Hero: the pitch, and the command chair -->
   <div class="wrap hero">
-    <div>
-      <svg class="wave" viewBox="0 0 132 22" aria-hidden="true"><path d="M3 11q8-14 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
-      <h1>Claude Code reads its replies to you.</h1>
-      <p class="lede">SpeakIt is a Claude Code mod that reads each reply aloud as soon as it finishes. It says developer terms the way developers say them, and you can teach it the ones it gets wrong.</p>
-      <div class="shell" aria-label="Install commands">
-        <div class="cmd"><span>claude plugin marketplace add cesarnml/speakit</span><button type="button" data-copy="claude plugin marketplace add cesarnml/speakit">Copy</button></div>
-        <div class="cmd"><span>claude plugin install speakit@speakit</span><button type="button" data-copy="claude plugin install speakit@speakit">Copy</button></div>
+    <div class="hero-copy">
+      <p class="eyebrow">A Claude Code mod for macOS</p>
+      <h1>Stop reading Claude. <span>Listen.</span></h1>
+      <p class="lede">Your agent talks back. SpeakIt reads every Claude Code reply aloud the moment it's done, with <em>sudo</em>, <em>npm</em> and <em>regex</em> said the way you say them.</p>
+      <div class="ctas">
+        <a class="btn primary" href="#install">Get SpeakIt</a>
+        <a class="btn" href="#demo" id="hear-top"><span aria-hidden="true">▶</span> Hear a reply</a>
       </div>
-      <div class="ask">
-        <p class="ask-label">Or paste this into Claude Code and let it install SpeakIt for you:</p>
-        <div class="ask-box"><p>Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.</p><button type="button" data-copy="Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.">Copy</button></div>
-      </div>
-      <p class="small">Free and open source (MIT). macOS, in the Claude desktop app or the terminal. Sounds best with <a href="https://github.com/callebtc/sayit">SayIt</a>.</p>
+      <p class="small">Free and open source. Desktop app or terminal. Sounds best with <a href="https://github.com/callebtc/sayit">SayIt</a>.</p>
     </div>
-
-    <div>
-    <div class="app" id="app" role="img" aria-label="A Claude Code session: a reply finishes and the SpeakIt player appears above the prompt and reads it.">
-      <div class="app-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude Code</span></div>
-      <div class="chat" aria-hidden="true">
-        <p class="you">Why does my web pod keep restarting?</p>
-        <p class="reply" id="reply"></p>
-      </div>
-      <div class="band" id="band" aria-hidden="true">
-        <span class="chip"><span class="mk" data-mode="band"></span><span>Speak<b>It</b></span></span>
-        <span class="ctl"><span>↺</span><span>⏸</span><span>■</span><span>↻</span></span>
-        <span class="bar"><i id="fill"></i></span>
-        <span class="time" id="time">0:00 / 0:00</span>
-      </div>
-      <div class="prompt" aria-hidden="true">Reply to Claude…</div>
-      <div class="app-foot"><span>The player reads each reply as it finishes.</span><button type="button" id="hear">Hear this reply</button></div>
-    </div>
-    <p class="heard" id="heard"><b>What your Mac hears, with the dictionary fixes in teal:</b></p>
-    </div>
+    <figure class="hero-art">
+      <img src="img/hero-1.jpg" width="1536" height="1024" alt="A developer leans back in a swivel chair before wide curved monitors showing code; a teal sound wave flows from the center screen, which carries the SpeakIt logo.">
+    </figure>
   </div>
+
+  <!-- The demo: the reply sells itself -->
+  <section id="demo">
+    <div class="wrap cols">
+      <div>
+        <h2 class="sec">Hear one reply</h2>
+        <p class="aside">Press play. This is a real reply, read by SpeakIt the way it reads yours.</p>
+      </div>
+      <div class="body">
+        <div class="app" id="app" role="img" aria-label="A Claude Code session: a reply finishes and the SpeakIt player appears above the prompt and reads it.">
+          <div class="app-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude Code</span></div>
+          <div class="chat" aria-hidden="true">
+            <p class="you">Done yet? Give me the short version.</p>
+            <p class="reply" id="reply"></p>
+          </div>
+          <div class="band" id="band" aria-hidden="true">
+            <span class="chip"><span class="mk" data-mode="band"></span><span>Speak<b>It</b></span></span>
+            <span class="ctl"><span>↺</span><span>⏸</span><span>■</span><span>↻</span></span>
+            <span class="bar"><i id="fill"></i></span>
+            <span class="time" id="time">0:00 / 0:00</span>
+          </div>
+          <div class="prompt" aria-hidden="true">Reply to Claude…</div>
+          <div class="app-foot"><span>Reads each reply as it finishes.</span><button type="button" id="hear"><span aria-hidden="true">▶</span> Hear this reply</button></div>
+        </div>
+        <p class="heard" id="heard"><b>What your Mac hears, with the fixes in teal:</b></p>
+      </div>
+    </div>
+  </section>
 
   <section id="why">
     <div class="wrap cols">
@@ -352,23 +97,68 @@
     </div>
   </section>
 
+  <!-- The big idea -->
+  <section class="talk">
+    <div class="wrap">
+      <p class="eyebrow">Your agent talks back</p>
+      <h2 class="big">“Computer, report.”<br><span>Now it does.</span></h2>
+      <p class="talk-lede">Every science-fiction ship had a computer you could talk to, and it answered out loud while your hands stayed on the controls. Dictate your prompt, let Claude work, and hear the report. It feels less like a tool and more like a colleague across the desk.</p>
+      <ol class="loop">
+        <li><span class="n">1</span><h3>You talk</h3><p>Dictate a brain dump. Spoken prompts keep the nuance typing loses.</p></li>
+        <li><span class="n">2</span><h3>Claude works</h3><p>Look away. Stretch. Read the diff, not the chat.</p></li>
+        <li><span class="n">3</span><h3>Claude reports</h3><p>SpeakIt reads the reply the moment it lands. The loop is closed.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="modes">
+    <div class="wrap cols">
+      <div>
+        <h2 class="sec">Two ways to listen</h2>
+        <p class="aside">Click the SpeakIt mark on the player to switch. Both are first class.</p>
+      </div>
+      <div class="body">
+        <img class="art top" src="img/modes.jpg" width="1400" height="933" loading="lazy" alt="Split scene: on the left a developer leans back while teal sound waves fill the room; on the right the room is quiet and a play button waits on the screen.">
+        <div class="duo">
+          <article class="mode-card on">
+            <p class="kick">Auto-read</p>
+            <h3>Lean back</h3>
+            <p>Every reply plays the moment it finishes. Send a new prompt and it stops.</p>
+            <div class="pbar"><span class="chip"><span class="mk" data-mode="on"></span><span>Speak<b>It</b></span></span><span class="pp">⏸</span><span class="track"><i style="width:38%"></i></span><span class="tm">1:07 / 2:59</span></div>
+          </article>
+          <article class="mode-card off">
+            <p class="kick">Quiet mode</p>
+            <h3>Listen on demand</h3>
+            <p>Replies wait behind ▶. Press <kbd>⌃⌥P</kbd> when you want the latest one. Claude has no shortcut for its own speaker. SpeakIt adds one.</p>
+            <div class="pbar"><span class="chip"><span class="mk" data-mode="off"></span><span>Speak<b>It</b></span></span><span class="pp">▶</span><span class="track"></span><span class="tm">0:00 / 2:59</span></div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section>
     <div class="wrap cols">
-      <h2 class="sec">Hear the difference</h2>
+      <div>
+        <h2 class="sec">Hear the difference</h2>
+        <p class="aside">Text-to-speech reads code like a stranger. SpeakIt reads it like a developer.</p>
+      </div>
       <div class="body">
         <div class="board" id="board">
-          <div class="row"><div class="term-big">kubectl</div><div class="said">kube control</div>
-            <div class="plays"><button type="button" data-clip="audio/raw-1.m4a" data-say="kubectl">As written</button><button type="button" class="ours" data-clip="audio/ours-1.m4a" data-say="kube control">SpeakIt</button></div></div>
-          <div class="row"><div class="term-big">nginx</div><div class="said">N gin X</div>
-            <div class="plays"><button type="button" data-clip="audio/raw-2.m4a" data-say="nginx">As written</button><button type="button" class="ours" data-clip="audio/ours-2.m4a" data-say="N gin X">SpeakIt</button></div></div>
-          <div class="row"><div class="term-big">PostgreSQL</div><div class="said">post gress Q L</div>
-            <div class="plays"><button type="button" data-clip="audio/raw-3.m4a" data-say="PostgreSQL">As written</button><button type="button" class="ours" data-clip="audio/ours-3.m4a" data-say="post gress Q L">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">sudo</div><div class="said">sue doo</div>
+            <div class="plays"><button type="button" data-clip="audio/raw-sudo.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-sudo.m4a">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">npm</div><div class="said">N P M</div>
+            <div class="plays"><button type="button" data-clip="audio/raw-npm.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-npm.m4a">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">regex</div><div class="said">rej ex</div>
+            <div class="plays"><button type="button" data-clip="audio/raw-regex.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-regex.m4a">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">stdout</div><div class="said">standard out</div>
+            <div class="plays"><button type="button" data-clip="audio/raw-stdout.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-stdout.m4a">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">plugins</div><div class="said">plug ins</div>
-            <div class="plays"><button type="button" data-clip="audio/raw-plugins.m4a" data-say="plugins">As written</button><button type="button" class="ours" data-clip="audio/ours-plugins.m4a" data-say="plug ins">SpeakIt</button></div></div>
+            <div class="plays"><button type="button" data-clip="audio/raw-plugins.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-plugins.m4a">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">chmod</div><div class="said">change mod</div>
-            <div class="plays"><button type="button" data-clip="audio/raw-5.m4a" data-say="chmod">As written</button><button type="button" class="ours" data-clip="audio/ours-5.m4a" data-say="change mod">SpeakIt</button></div></div>
+            <div class="plays"><button type="button" data-clip="audio/raw-5.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-5.m4a">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">⌃⌥P</div><div class="said">Control Option P</div>
-            <div class="plays"><button type="button" data-clip="audio/raw-6.m4a" data-say="⌃⌥P">As written</button><button type="button" class="ours" data-clip="audio/ours-6.m4a" data-say="Control Option P">SpeakIt</button></div></div>
+            <div class="plays"><button type="button" data-clip="audio/raw-6.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-6.m4a">SpeakIt</button></div></div>
           <p class="foot">Recorded with SayIt's Kokoro voice, the one SpeakIt reads with in Claude Code.</p>
         </div>
       </div>
@@ -377,160 +167,111 @@
 
   <section>
     <div class="wrap cols">
-      <h2 class="sec">From reply to speech</h2>
-      <div class="body">
-        <ol class="steps">
-          <li><strong>Claude finishes a reply</strong> in the session you're looking at.</li>
-          <li><strong>SpeakIt rewrites it for the ear.</strong> Markdown goes away. A code block becomes "three lines of Typescript" instead of being read symbol by symbol. A link reads its words, a bare URL reads its site, <code>camelCase</code> and <code>snake_case</code> split into words, and the dictionary fixes terms like kubectl.</li>
-          <li><strong>Your Mac reads it aloud</strong>, through SayIt's natural voices, or the Mac's own voice if SayIt isn't installed.</li>
-        </ol>
-        <p>Send a new prompt and the reading stops. Everything runs on your Mac.</p>
+      <div>
+        <h2 class="sec">Every reply, a little podcast</h2>
+        <p class="aside">A player sits above the prompt box, right where you're already looking.</p>
       </div>
-    </div>
-  </section>
-
-  <section>
-    <div class="wrap cols">
-      <h2 class="sec">A player above the prompt</h2>
       <div class="body">
-        <figure class="shot">
-          <img src="player.png" width="1230" height="104" alt="The SpeakIt player in the Claude desktop app, above the prompt box: back 10 seconds, pause, stop, ahead 10 seconds, a progress bar at 0:16 of 0:29, and the speed, 1x.">
-          <figcaption>The player in the Claude desktop app, partway through a reply.</figcaption>
-        </figure>
-        <ul class="rules">
-          <li>Skip back or ahead 10 seconds, pause, stop, click anywhere on the bar, or change the speed.</li>
-          <li><kbd>⌃⌥P</kbd> (Control Option P) plays the last reply, or pauses and resumes it, in the Claude desktop app.</li>
-          <li>The <strong>〰 SpeakIt</strong> chip turns auto-read on and off.</li>
-          <li>Only the session on screen reads aloud. Replies in other sessions wait for you to press ▶.</li>
-          <li>After a restart, ▶ plays the session's last reply. Nothing plays until you ask.</li>
+        <img class="art top" src="img/podcast.jpg" width="1400" height="933" loading="lazy" alt="Chat reply cards rise from a prompt box and turn into little podcast episodes, each with a play button and a waveform.">
+        <div class="desk" aria-label="The Claude desktop app with the SpeakIt player above the prompt box">
+          <div class="desk-chat">
+            <p class="you">Make the onboarding test less flaky.</p>
+            <p class="desk-reply">The flake came from a race in the signup mock. I awaited the network call, added a retry around the email step, and ran the suite twenty times. It passed every time.</p>
+          </div>
+          <img src="player.png" width="1230" height="104" alt="The SpeakIt player: back 10 seconds, pause, stop, ahead 10 seconds, a progress bar at 0:16 of 0:29, and the speed, 1x.">
+        </div>
+        <ul class="perks">
+          <li><b>Scrub it.</b> Skip 10 seconds either way, pause, stop, click the bar, change the speed.</li>
+          <li><b>One key.</b> <kbd>⌃⌥P</kbd> plays, pauses and resumes from anywhere in the Claude desktop app.</li>
+          <li><b>Only the session you're watching speaks.</b> Other sessions wait for ▶.</li>
         </ul>
       </div>
     </div>
   </section>
 
-  <section class="say">
+  <section id="voices">
     <div class="wrap cols">
-      <h2 class="sec">When a word comes out wrong</h2>
-      <div class="body">
-        <p>Fix it in one line, right in Claude Code. The fix applies from the next reply.</p>
-        <div class="shell" aria-label="SpeakIt commands">
-          <div class="cmd slash"><span>/speakit say Ghostty ghost tee</span></div>
-          <div class="cmd slash"><span>/speakit list</span></div>
-          <div class="cmd slash"><span>/speakit forget Ghostty</span></div>
-        </div>
-        <p>Your fixes live in <code>~/.config/speakit/dictionary.json</code> and always beat the built-in dictionary. They stay on your Mac until you choose to share them.</p>
+      <div>
+        <h2 class="sec">Make it sound good</h2>
+        <p class="aside">The voice is half the experience. Pick the best one you can.</p>
       </div>
-    </div>
-  </section>
-
-  <section id="tips">
-    <div class="wrap cols">
-      <h2 class="sec">Tips</h2>
-      <div class="body tips">
-        <div class="tip lead">
-          <p class="kick">Listening</p>
-          <h3>Turn auto-read off and listen on demand</h3>
-          <p>Some days you don't want every reply read to you. Click the SpeakIt mark at the left of the player to turn auto-read off. Replies stay quiet, and the newest one waits behind ▶.</p>
-          <div class="modes">
-            <figure class="pl on">
-              <div class="pbar"><span class="chip"><span class="mk" data-mode="on"></span><span>Speak<b>It</b></span></span><span class="skip">↺<small>10</small></span><span class="pp">⏸</span><span class="sq">■</span><span class="skip">↻<small>10</small></span><span class="track"><i style="width:38%"></i></span><span class="tm">1:07 / 2:59</span><span class="rate">1×</span></div>
-              <figcaption>On: reads each reply as it finishes</figcaption>
-            </figure>
-            <figure class="pl off">
-              <div class="pbar"><span class="chip"><span class="mk" data-mode="off"></span><span>Speak<b>It</b></span></span><span class="skip">↺<small>10</small></span><span class="pp">▶</span><span class="sq">■</span><span class="skip">↻<small>10</small></span><span class="track"></span><span class="tm">0:00 / 2:59</span><span class="rate">1×</span></div>
-              <figcaption>Off: replies wait for you</figcaption>
-            </figure>
-          </div>
-          <p>When you want to hear one, press <kbd>⌃⌥P</kbd> (Control Option P) in the Claude desktop app, or click ▶. The same keys pause and resume it.</p>
+      <div class="body">
+        <img class="art top" src="img/sound.jpg" width="1400" height="933" loading="lazy" alt="Left: a rusty robot speaks jagged gray sound into a wincing developer's ear. Right: a friendly robot's smooth teal voice makes the same developer smile.">
+        <div class="voice best">
+          <p class="kick">Best</p>
+          <h3>Install SayIt</h3>
+          <p><a href="https://github.com/callebtc/sayit">SayIt</a> by callebtc runs natural voices locally on your Mac. Free, open source, no cloud. Install it and SpeakIt uses it on its own. Every clip on this page is SayIt.</p>
         </div>
-        <div class="tip" id="mac-voice">
+        <div class="voice">
           <p class="kick">No SayIt?</p>
-          <h3>Give the Mac voice a natural sound</h3>
-          <p>No SayIt? SpeakIt uses the best voice installed on your Mac, and a fresh Mac only has robotic ones. Siri's voices don't count: Apple keeps them for its own features. One download fixes it:</p>
-          <ol class="walk">
-            <li>Open <strong>System Settings</strong>, then <strong>Accessibility</strong>, then <strong>Read &amp; Speak</strong>.</li>
-            <li>On the <strong>System voice</strong> row, click the <strong>ⓘ</strong> button at the far right.</li>
-            <li>Click <strong>Voice</strong> at the top of the sheet. Every English voice is listed with its size.</li>
-            <li>Find <strong>Zoe (Premium)</strong> or <strong>Ava (Premium)</strong>, press ▶ to hear a sample, then click the <span class="cloud" aria-label="download">⤓</span> button. It's a few hundred MB.</li>
-          </ol>
-          <p>That's all. You don't have to change your system voice: SpeakIt picks the Premium voice by itself from the next reply.</p>
-        </div>
-        <p class="group">Teaching it words</p>
-        <div class="minis">
-          <div class="mini">
-            <h3>Just tell Claude</h3>
-            <div class="ex say">"You're saying Ghostty wrong, it's ghost tee."</div>
-            <p>No command needed. Claude saves the fix to your dictionary.</p>
+          <h3>Download a Premium Mac voice</h3>
+          <p>Without SayIt, SpeakIt falls back to your Mac's voice, and a fresh Mac only has robotic ones. A Premium voice is a big step up. It takes a minute:</p>
+          <div class="slides" id="slides">
+            <div class="slide-frame">
+              <img class="slide on" src="img/voice-1.jpg" width="1000" height="1040" alt="System Settings, Accessibility, with Read and Speak in the list.">
+              <img class="slide" src="img/voice-2.jpg" width="1000" height="1200" loading="lazy" alt="Read and Speak settings, with the info button at the end of the System voice row.">
+              <img class="slide" src="img/voice-3.jpg" width="1413" height="840" loading="lazy" alt="The voice sheet for English, with Voice at the top.">
+              <img class="slide" src="img/voice-4.jpg" width="1080" height="880" loading="lazy" alt="The list of English voices, each with a download button.">
+            </div>
+            <ol class="slide-steps">
+              <li class="on"><button type="button">Open <b>System Settings → Accessibility → Read &amp; Speak</b>.</button></li>
+              <li><button type="button">On <b>System voice</b>, click <b>ⓘ</b> at the end of the row.</button></li>
+              <li><button type="button">Click <b>Voice</b> at the top of the sheet.</button></li>
+              <li><button type="button">Scroll to <b>Zoe (Premium)</b> or <b>Ava (Premium)</b> and click the download cloud.</button></li>
+            </ol>
           </div>
-          <div class="mini">
-            <h3>Spell it how it sounds</h3>
-            <div class="ex">CLI <span class="to">→</span> C L I<br>kubectl <span class="to">→</span> kube control<br>nginx <span class="to">→</span> N gin X</div>
-            <p>Spaces for letters you say one by one, common words for odd ones.</p>
-          </div>
-          <div class="mini">
-            <h3>Mind the capitals</h3>
-            <div class="ex">nginx <span class="to">→</span> any case<br>Go <span class="to">→</span> exactly Go</div>
-            <p>Lowercase catches Nginx too. Capitals keep Go the language apart from go the verb.</p>
-          </div>
-          <div class="mini">
-            <h3>Fix a whole phrase</h3>
-            <div class="ex">lives next to <span class="to">=</span> livz next to</div>
-            <p>When a word depends on context. A phrase wins over its single words.</p>
-          </div>
-        </div>
-        <div class="tip">
-          <p class="kick">Something off?</p>
-          <h3>Report a quirk in two clicks</h3>
-          <p>Click the faint <strong>⚑</strong> at the right end of the player, or type <code>/speakit bug</code>. A request lands in your prompt box; press Enter and Claude reads SpeakIt's logs, asks what happened, and drafts a GitHub issue.</p>
-          <p>You see the exact issue before anything is posted. The logs never hold what Claude said: replies are recorded only as a short fingerprint and a length.</p>
-        </div>
-        <div class="tip">
-          <p class="kick">Give back</p>
-          <h3>Share your fixes without leaving Claude Code</h3>
-          <p>When your dictionary has fixes other developers would want, paste this into Claude Code. It drafts a GitHub issue with them and shows it to you before anything is posted.</p>
-          <div class="ask">
-            <div class="ask-box"><p>Read my SpeakIt dictionary at ~/.config/speakit/dictionary.json. Pick the entries that would help other developers, leaving out anything personal like names. Draft a GitHub issue for cesarnml/speakit titled "Dictionary: new entries" that lists each term and how it should sound. Show me the draft, and open it with gh only after I say yes.</p><button type="button" data-copy="Read my SpeakIt dictionary at ~/.config/speakit/dictionary.json. Pick the entries that would help other developers, leaving out anything personal like names. Draft a GitHub issue for cesarnml/speakit titled &quot;Dictionary: new entries&quot; that lists each term and how it should sound. Show me the draft, and open it with gh only after I say yes.">Copy</button></div>
-          </div>
+          <p class="note">No need to change your system voice. SpeakIt picks up the Premium voice from the next reply. Even so, SayIt sounds better.</p>
         </div>
       </div>
     </div>
   </section>
 
-  <section>
+  <section id="together">
     <div class="wrap cols">
-      <h2 class="sec">Voices</h2>
+      <div>
+        <h2 class="sec">Make it better together</h2>
+        <p class="aside">Every developer says a few words SpeakIt hasn't met yet. Teach it, and pass it on.</p>
+      </div>
       <div class="body">
-        <div class="voices">
-          <div class="voice best">
-            <h3>SayIt (recommended)</h3>
-            <p><a href="https://github.com/callebtc/sayit">SayIt</a> is an open-source macOS app by callebtc that runs natural voices locally. Install it and SpeakIt uses it automatically.</p>
-          </div>
-          <div class="voice">
-            <h3>Your Mac's voice</h3>
-            <p>Without SayIt, or while it's closed, SpeakIt reads with the best voice your Mac has. The same player and shortcut work.</p>
-            <p>Out of the box that's a robotic one. <a href="#mac-voice">Download a Premium voice</a> in a minute and SpeakIt switches to it on its own.</p>
-          </div>
+        <img class="art top" src="img/together.jpg" width="1400" height="933" loading="lazy" alt="Developers around the world send small word cards along teal lines into one shared, glowing dictionary.">
+        <div class="trio">
+          <article class="card">
+            <p class="kick">Teach it a word</p>
+            <h3>Just tell Claude</h3>
+            <div class="ex say">“You're saying Ghostty wrong. It's ghost tee.”</div>
+            <p>Claude saves the fix. Prefer typing it? <code>/speakit say Ghostty ghost tee</code></p>
+          </article>
+          <article class="card">
+            <p class="kick">Something off?</p>
+            <h3>Tell us how to improve</h3>
+            <p>Click the faint <b>⚑</b> on the player, or type <code>/speakit bug</code>. Claude drafts the GitHub issue, and you read every word before it's sent.</p>
+          </article>
+          <article class="card">
+            <p class="kick">Give back</p>
+            <h3>Share your fixes</h3>
+            <p>Paste this into Claude Code. It picks the fixes others would want and shows you the issue before posting.</p>
+            <div class="ask-box"><p>Share my SpeakIt dictionary fixes: draft a GitHub issue for cesarnml/speakit with the ones other developers would want, leaving out anything personal. Show me the draft and post it with gh only after I say yes.</p><button type="button" data-copy="Share my SpeakIt dictionary fixes: read ~/.config/speakit/dictionary.json and draft a GitHub issue for cesarnml/speakit titled &quot;Dictionary: new entries&quot; with the ones other developers would want, leaving out anything personal like names. Show me the draft and post it with gh only after I say yes.">Copy</button></div>
+          </article>
         </div>
+        <p class="more">Commands, dictionary rules and logs are in the <a href="docs.html">docs</a>.</p>
       </div>
     </div>
   </section>
 
   <section id="install">
     <div class="wrap cols">
-      <h2 class="sec">Install</h2>
+      <div>
+        <h2 class="sec">Get SpeakIt</h2>
+        <p class="aside">macOS and Claude Code, in the desktop app or the terminal.</p>
+      </div>
       <div class="body">
-        <p>You need macOS and Claude Code, in the desktop app or the terminal. In a terminal:</p>
-        <div class="shell" aria-label="Install commands" style="margin-bottom:24px">
+        <div class="shell" aria-label="Install commands">
           <div class="cmd"><span>claude plugin marketplace add cesarnml/speakit</span><button type="button" data-copy="claude plugin marketplace add cesarnml/speakit">Copy</button></div>
           <div class="cmd"><span>claude plugin install speakit@speakit</span><button type="button" data-copy="claude plugin install speakit@speakit">Copy</button></div>
         </div>
-        <div class="ask">
-          <p class="ask-label">Or paste this into Claude Code and let it install SpeakIt for you:</p>
-          <div class="ask-box"><p>Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.</p><button type="button" data-copy="Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.">Copy</button></div>
-        </div>
-        <p>In the desktop app, click + next to the prompt box, then Plugins. Add the marketplace <code>cesarnml/speakit</code>, then add SpeakIt. Start a new session and the player appears with the first reply.</p>
-        <p>To update later: <code>claude plugin marketplace update speakit</code>, then <code>claude plugin update speakit@speakit</code>.</p>
-        <p>SpeakIt is an early preview. Tell us what breaks on <a href="https://github.com/cesarnml/speakit/issues">GitHub</a>.</p>
+        <p class="or">Or let Claude do it. Paste this into Claude Code:</p>
+        <div class="ask-box"><p>Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.</p><button type="button" data-copy="Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.">Copy</button></div>
+        <p class="after">Start a new session and the player shows up with the first reply. In the desktop app you can also click <b>+</b> next to the prompt box, then <b>Plugins</b>, and add the marketplace <code>cesarnml/speakit</code>.</p>
       </div>
     </div>
   </section>
@@ -539,56 +280,39 @@
 <footer>
   <div class="wrap">
     <span>SpeakIt is MIT licensed. Voices by <a href="https://github.com/callebtc/sayit">SayIt</a>.</span>
-    <a href="https://github.com/cesarnml/speakit">github.com/cesarnml/speakit</a>
+    <nav><a href="docs.html">Docs</a><a href="https://github.com/cesarnml/speakit/issues">Issues</a><a href="https://github.com/cesarnml/speakit">GitHub</a></nav>
   </div>
 </footer>
 
+<script src="site.js"></script>
 <script>
-
-
-  // ── The SpeakIt mark, drawn inline so its wave can move ──
-  const BUBBLE = 'M12 9h40a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H29l-11 9v-9h-6a8 8 0 0 1-8-8V17a8 8 0 0 1 8-8z'
-  let mkN = 0
-  document.querySelectorAll('.mk').forEach(el => {
-    const id = 'mkc' + (++mkN), mode = el.dataset.mode
-    const off = mode === 'off', filled = mode !== 'hover'
-    const color = off ? '#5E5E5E' : '#13A08F', line = filled ? (off ? '#B8B8B8' : '#FFFFFF') : '#13A08F'
-    const bubble = filled
-      ? `<path d="${BUBBLE}" fill="${color}"/>`
-      : `<path d="${BUBBLE}" fill="none" stroke="${color}" stroke-width="5" stroke-linejoin="round"/>`
-    const wave = off
-      ? `<path d="M16 28h32" stroke="${line}" stroke-width="5" stroke-linecap="round"/>`
-      : `<g clip-path="url(#${id})"><path class="wv" d="M-2 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="${line}" stroke-width="5" stroke-linecap="round"/></g>`
-    el.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="${id}"><rect x="12.5" y="16" width="39" height="24" rx="4"/></clipPath></defs>${bubble}${wave}</svg>`
-  })
-
   // ── The live mock: a reply streams in, the player appears and reads it ──
   // Each piece: [written, said, kind]. A `said` marks a dictionary fix; kind 'code' is inline code.
   const REPLY = [
-    ['The'], ['pod'], ['keeps'], ['restarting'], ['because'], ['nginx', 'N gin X'], ["can't"], ['find'], ['its'], ['config.'],
-    ['Run'], ['kubectl', 'kube control', 'code'], ['describe', null, 'code'], ['pod', null, 'code'], ['web', null, 'code'],
-    ['and'], ['look'], ['at'], ['the'], ['events:'], ['the'], ['ConfigMap', 'Config Map'], ['is'], ['mounted'], ['at'], ['the'], ['wrong'], ['path.'],
-    ['Fix'], ['mountPath', 'mount Path'], ['in'], ['deployment.yaml,', null, 'code'], ['then'], ['run'], ['kubectl', 'kube control', 'code'], ['apply', null, 'code'], ['again.'],
+    ['Done.'], ['I'], ['fixed'], ['the'], ['regex', 'rej ex'], ['in'], ['the'], ['login'], ['form,'], ['ran'], ['npm test,', 'N P M test,', 'code'],
+    ['and'], ['pushed'], ['it'], ['to'], ['GitHub.', 'git hub.'], ['Everything'], ['passes.'],
+    ['And'], ['you'], ["didn't"], ['read'], ['a'], ['word'], ['of'], ['this:'], ['SpeakIt'], ['read'], ['it'], ['to'], ['you.'],
+    ['Keep'], ['your'], ['eyes'], ['on'], ['your'], ['code.'], ["I'll"], ['do'], ['the'], ['talking.'],
   ]
   const reply = document.getElementById('reply'), band = document.getElementById('band')
   const fill = document.getElementById('fill'), time = document.getElementById('time')
   const written = REPLY.map(([w, , kind]) => {
     const el = document.createElement(kind === 'code' ? 'code' : 'span')
-    el.textContent = w.replace(/,$/, '')
+    el.textContent = kind === 'code' ? w.replace(/,$/, '') : w
     el.className = 'w'
-    reply.append(el, w.endsWith(',') ? ', ' : ' ')
+    reply.append(el, kind === 'code' && w.endsWith(',') ? ', ' : ' ')
     return el
   })
   const heard = document.getElementById('heard')
   const words = REPLY.map(([w, said]) => {
     const el = document.createElement('span')
-    el.textContent = (said ?? w).replace(/,$/, '')
+    el.textContent = said ?? w
     el.className = 'h' + (said ? ' fix' : '')
-    heard.append(el, w.endsWith(',') ? ', ' : ' ')
+    heard.append(el, ' ')
     return el
   })
   const SPOKEN = REPLY.map(([w, said]) => said ?? w).join(' ')
-  const PACE = 360 // ms a word, about a voice's pace at 1x
+  const PACE = 330 // ms a word, about a voice's pace at 1x
   const total = Math.round(words.length * PACE / 1000)
   const clock = s => `0:${String(s).padStart(2, '0')}`
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -597,19 +321,19 @@
   const stopAll = () => { timers.forEach(clearTimeout); timers = [] }
 
   function at(i) {
-    words.forEach((el, j) => { el.classList.toggle('now', j === i); el.classList.toggle('read', j < i) })
+    words.forEach((el, j) => el.classList.toggle('now', j === i))
     fill.style.width = `${Math.min(100, (i + 1) / words.length * 100)}%`
     time.textContent = `${clock(Math.round((i + 1) * PACE / 1000))} / ${clock(total)}`
   }
   function reset(showText) {
-    words.forEach(el => el.classList.remove('now', 'read'))
+    words.forEach(el => el.classList.remove('now'))
     written.forEach(el => el.classList.toggle('hidden', !showText))
     band.classList.remove('on'); fill.style.width = '0%'; time.textContent = `0:00 / ${clock(total)}`
   }
   function read(from) {
     later(from, () => band.classList.add('on'))
     words.forEach((_, i) => later(from + 500 + i * PACE, () => at(i)))
-    later(from + 500 + words.length * PACE + 300, () => words.forEach(el => el.classList.remove('now', 'read')))
+    later(from + 500 + words.length * PACE + 300, () => words.forEach(el => el.classList.remove('now')))
   }
   function loop() {
     stopAll(); reset(false)
@@ -618,21 +342,22 @@
     read(done)
     later(done + 500 + words.length * PACE + 3500, loop)
   }
-  function showStill() { reset(true); band.classList.add('on'); fill.style.width = '40%' }
-  if (still) showStill()
-  else loop()
+  // Start the loop when the demo scrolls into view, so it begins at the top.
+  if (still) { reset(true); band.classList.add('on'); fill.style.width = '40%' }
+  else {
+    reset(false)
+    let started = false
+    new IntersectionObserver(([e]) => { if (e.isIntersecting && !started) { started = true; loop() } }, { threshold: .4 }).observe(document.getElementById('app'))
+  }
 
-  // One clip plays at a time: a reply recorded with SayIt, or a word from the board.
-  let clip = null
-  function stopClip() { if (clip) { clip.pause(); clip.onended?.(); clip = null } }
   const hear = document.getElementById('hear')
   const starts = []; { let pos = 0; REPLY.forEach(([w, said]) => { starts.push(pos); pos += (said ?? w).length + 1 }) }
-  hear.addEventListener('click', () => {
+  function playReply() {
     if (hear.dataset.playing) { stopClip(); return }
     stopAll(); stopClip(); reset(true); band.classList.add('on')
-    const a = new Audio('audio/reply.m4a')
-    clip = a
-    hear.dataset.playing = '1'; hear.textContent = 'Stop'
+    const a = new Audio('audio/reply-listen.m4a')
+    setClip(a)
+    hear.dataset.playing = '1'; hear.innerHTML = '<span aria-hidden="true">■</span> Stop'
     // The words follow the recording, spread by their length across its duration.
     a.ontimeupdate = () => {
       if (!a.duration) return
@@ -643,12 +368,18 @@
       time.textContent = `${clock(Math.floor(a.currentTime))} / ${clock(Math.round(a.duration))}`
     }
     a.onended = () => {
-      delete hear.dataset.playing; hear.textContent = 'Hear this reply'
-      words.forEach(el => el.classList.remove('now', 'read'))
+      delete hear.dataset.playing; hear.innerHTML = '<span aria-hidden="true">▶</span> Hear this reply'
+      words.forEach(el => el.classList.remove('now'))
       if (clip === a) clip = null
       if (!still) later(2500, loop)
     }
     a.play().catch(() => a.onended())
+  }
+  hear.addEventListener('click', playReply)
+  document.getElementById('hear-top').addEventListener('click', e => {
+    e.preventDefault()
+    document.getElementById('demo').scrollIntoView({ behavior: still ? 'auto' : 'smooth' })
+    if (!hear.dataset.playing) playReply()
   })
 
   // ── Why it exists: the speaker icon, clicked reply after reply ──
@@ -672,23 +403,20 @@
     new IntersectionObserver(([e]) => { if (e.isIntersecting && !shown) { shown = true; chore(); setInterval(chore, 1800) } }).observe(scene)
   }
 
-  // ── Hear the difference ──
-  document.querySelectorAll('[data-clip]').forEach(b => b.addEventListener('click', () => {
-    const again = b.getAttribute('aria-pressed') === 'true'
-    stopClip()
-    if (again) return // a second click stops it
-    const a = new Audio(b.dataset.clip)
-    clip = a
-    b.setAttribute('aria-pressed', 'true')
-    a.onended = () => { b.setAttribute('aria-pressed', 'false'); if (clip === a) clip = null }
-    a.play().catch(() => a.onended())
-  }))
-
-  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied' }
-    catch { b.textContent = 'Select and copy' }
-    setTimeout(() => (b.textContent = 'Copy'), 1600)
-  }))
+  // ── The Premium-voice slideshow: click a step, or let it advance ──
+  const slides = document.getElementById('slides')
+  const pics = [...slides.querySelectorAll('.slide')], steps = [...slides.querySelectorAll('.slide-steps li')]
+  let slide = 0, auto = null
+  function show(n) {
+    slide = (n + pics.length) % pics.length
+    pics.forEach((p, i) => p.classList.toggle('on', i === slide))
+    steps.forEach((s, i) => s.classList.toggle('on', i === slide))
+  }
+  steps.forEach((s, i) => s.querySelector('button').addEventListener('click', () => { clearInterval(auto); show(i) }))
+  if (!still) new IntersectionObserver(([e]) => {
+    clearInterval(auto)
+    if (e.isIntersecting) auto = setInterval(() => show(slide + 1), 3800)
+  }, { threshold: .5 }).observe(slides)
 </script>
 </body>
 </html>

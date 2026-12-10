@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>SpeakIt docs</title>
+<meta name="description" content="SpeakIt reference: commands, the pronunciation dictionary, the player, voices, logs and updating.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+<style>
+  .docs { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: clamp(24px, 5vw, 64px); padding-block: 24px 96px; }
+  .toc { position: sticky; top: 24px; align-self: start; display: grid; gap: 4px; font-size: 15.5px; }
+  .toc a { color: var(--muted); text-decoration: none; padding: 4px 0; }
+  .toc a:hover { color: var(--teal-text); }
+  .doc { min-width: 0; max-width: 760px; }
+  .doc h1 { font-size: clamp(36px, 4.4vw, 52px); margin-bottom: 10px; }
+  .doc .intro { color: var(--muted); margin: 0 0 8px; }
+  .doc h2 { font-size: 28px; letter-spacing: -.02em; margin: 56px 0 14px; padding-top: 24px; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+  .doc h3 { font-size: 19px; margin: 28px 0 8px; }
+  .doc p, .doc li { color: var(--muted); }
+  .doc p strong, .doc li strong, .doc td strong { color: var(--text); }
+  .doc ol, .doc ul { padding-left: 1.2em; }
+  .doc li { margin-bottom: 8px; }
+  .doc li::marker { color: var(--teal); }
+  .doc .shell { margin: 14px 0 18px; }
+  .tbl { width: 100%; border-collapse: collapse; margin: 14px 0 18px; font-size: 16px; }
+  .tbl th, .tbl td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .tbl th { font: 500 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .tbl td:first-child { white-space: nowrap; color: var(--text); }
+  .tbl-wrap { overflow-x: auto; }
+  @media (max-width: 860px) {
+    .docs { grid-template-columns: minmax(0, 1fr); }
+    .toc { position: static; display: flex; flex-wrap: wrap; gap: 6px 16px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+  }
+  @media (max-width: 600px) {
+    .tbl thead { display: none; }
+    .tbl tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .tbl td { display: block; border: 0; padding: 2px 0; }
+    .tbl td:first-child { white-space: normal; margin-bottom: 4px; }
+  }
+</style>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./"><span class="mk" data-mode="hover"></span><span>Speak<b>It</b></span></a>
+  <nav>
+    <a href="./">Home</a>
+    <a href="https://github.com/cesarnml/speakit">GitHub</a>
+    <a class="nav-cta" href="./#install">Get SpeakIt</a>
+  </nav>
+</header>
+
+<main class="wrap docs">
+  <nav class="toc" aria-label="On this page">
+    <a href="#commands">Commands</a>
+    <a href="#dictionary">Dictionary</a>
+    <a href="#player">Player and keys</a>
+    <a href="#reading">What gets read</a>
+    <a href="#voices">Voices</a>
+    <a href="#logs">Logs and bug reports</a>
+    <a href="#updating">Updating</a>
+  </nav>
+
+  <article class="doc">
+    <h1>Docs</h1>
+    <p class="intro">The details behind SpeakIt. New here? Start on the <a href="./">home page</a>.</p>
+
+    <h2 id="commands">Commands</h2>
+    <p>Type these in Claude Code. Or skip them and just tell Claude in plain words: “you're saying Ghostty wrong, it's ghost tee.”</p>
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>/speakit say &lt;word&gt; &lt;sounds like&gt;</code></td><td>Teach a word. <code>/speakit say nginx N gin X</code></td></tr>
+        <tr><td><code>/speakit say &lt;phrase&gt; = &lt;sounds like&gt;</code></td><td>Teach a phrase. <code>/speakit say lives next to = livz next to</code></td></tr>
+        <tr><td><code>/speakit forget &lt;word&gt;</code></td><td>Remove one of your fixes.</td></tr>
+        <tr><td><code>/speakit</code> or <code>/speakit list</code></td><td>List your fixes.</td></tr>
+        <tr><td><code>/speakit bug</code></td><td>Start a bug report. Claude reads the logs, asks what happened and drafts an issue you check before it's sent.</td></tr>
+      </tbody>
+    </table></div>
+    <p>Fixes apply from the next reply.</p>
+
+    <h2 id="dictionary">The dictionary</h2>
+    <p>Your fixes live in <code>~/.config/speakit/dictionary.json</code>, on your Mac only. They always beat the built-in dictionary.</p>
+    <h3>Spell it how it sounds</h3>
+    <p>Use spaces for letters said one by one and common words for the rest: <code>CLI → C L I</code>, <code>kubectl → kube control</code>, <code>nginx → N gin X</code>.</p>
+    <h3>Mind the capitals</h3>
+    <p>An all-lowercase word matches any case, so <code>nginx</code> also catches Nginx. A word with capitals matches exactly, so <code>Go</code> the language stays apart from <code>go</code> the verb.</p>
+    <h3>Fix a whole phrase</h3>
+    <p>When a word depends on context, fix the phrase: <code>lives next to = livz next to</code>. A phrase wins over its single words.</p>
+    <h3>Share your fixes</h3>
+    <p>Paste this into Claude Code. It drafts an issue with the fixes other developers would want and shows it to you before posting.</p>
+    <div class="ask-box"><p>Read my SpeakIt dictionary at ~/.config/speakit/dictionary.json. Pick the entries that would help other developers, leaving out anything personal like names. Draft a GitHub issue for cesarnml/speakit titled "Dictionary: new entries" that lists each term and how it should sound. Show me the draft, and open it with gh only after I say yes.</p><button type="button" data-copy="Read my SpeakIt dictionary at ~/.config/speakit/dictionary.json. Pick the entries that would help other developers, leaving out anything personal like names. Draft a GitHub issue for cesarnml/speakit titled &quot;Dictionary: new entries&quot; that lists each term and how it should sound. Show me the draft, and open it with gh only after I say yes.">Copy</button></div>
+
+    <h2 id="player">The player and keys</h2>
+    <ul>
+      <li>The player sits above the prompt box: back 10 seconds, pause, stop, ahead 10 seconds, a bar you can click, and the speed.</li>
+      <li>Click the <strong>SpeakIt</strong> mark at its left to turn auto-read on or off.</li>
+      <li><kbd>⌃⌥P</kbd> (Control Option P) plays the latest reply, or pauses and resumes it, in the Claude desktop app.</li>
+      <li>Only the session on screen reads aloud. Replies in other sessions wait for ▶.</li>
+      <li>Sending a new prompt stops the reading.</li>
+      <li>After a restart nothing plays until you ask. ▶ plays the session's last reply.</li>
+      <li>The faint <strong>⚑</strong> at the right starts a bug report.</li>
+    </ul>
+
+    <h2 id="reading">What gets read</h2>
+    <p>SpeakIt rewrites each reply for the ear before your Mac reads it:</p>
+    <ul>
+      <li>Markdown goes away.</li>
+      <li>A code block becomes a summary like “three lines of TypeScript” instead of being read symbol by symbol.</li>
+      <li>A link reads its words. A bare URL reads its site.</li>
+      <li><code>camelCase</code> and <code>snake_case</code> split into words.</li>
+      <li>The dictionary fixes terms like <code>sudo</code>, <code>npm</code> and <code>regex</code>.</li>
+    </ul>
+    <p>Everything runs on your Mac. Nothing is sent anywhere.</p>
+
+    <h2 id="voices">Voices</h2>
+    <p><strong><a href="https://github.com/callebtc/sayit">SayIt</a></strong> gives the best sound: natural voices that run locally. When it's installed and open, SpeakIt uses it.</p>
+    <p>Without SayIt, or while it's closed, SpeakIt reads with the best voice your Mac has, and tries SayIt again with each new reply. A fresh Mac only has robotic voices. To get a natural one:</p>
+    <ol>
+      <li>Open <strong>System Settings → Accessibility → Read &amp; Speak</strong>.</li>
+      <li>On the <strong>System voice</strong> row, click <strong>ⓘ</strong>.</li>
+      <li>Click <strong>Voice</strong> at the top of the sheet.</li>
+      <li>Download <strong>Zoe (Premium)</strong> or <strong>Ava (Premium)</strong>. It's a few hundred MB.</li>
+    </ol>
+    <p>You don't have to change your system voice. SpeakIt picks the Premium voice from the next reply. Siri's voices can't be used: Apple keeps them for its own features.</p>
+
+    <h2 id="logs">Logs and bug reports</h2>
+    <p>SpeakIt keeps its logs in <code>~/.claude/speakit/</code>:</p>
+    <ul>
+      <li><code>events.log</code>: what each session did (read, paused, switched voice). Replies appear only as a short fingerprint and a length, never their text.</li>
+      <li><code>keys.log</code>: the <kbd>⌃⌥P</kbd> helper.</li>
+      <li><code>voice.log</code>: the Mac-voice fallback.</li>
+    </ul>
+    <p>Click <strong>⚑</strong> or type <code>/speakit bug</code> and Claude reads these, asks what went wrong and drafts a GitHub issue. You see the exact text before anything is posted. You can also <a href="https://github.com/cesarnml/speakit/issues/new">open an issue</a> yourself.</p>
+
+    <h2 id="updating">Updating</h2>
+    <div class="shell" aria-label="Update commands">
+      <div class="cmd"><span>claude plugin marketplace update speakit</span><button type="button" data-copy="claude plugin marketplace update speakit">Copy</button></div>
+      <div class="cmd"><span>claude plugin update speakit@speakit</span><button type="button" data-copy="claude plugin update speakit@speakit">Copy</button></div>
+    </div>
+    <p>Then start a new session. SpeakIt is an early preview. Tell us what breaks on <a href="https://github.com/cesarnml/speakit/issues">GitHub</a>.</p>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>SpeakIt is MIT licensed. Voices by <a href="https://github.com/callebtc/sayit">SayIt</a>.</span>
+    <nav><a href="./">Home</a><a href="https://github.com/cesarnml/speakit/issues">Issues</a><a href="https://github.com/cesarnml/speakit">GitHub</a></nav>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
