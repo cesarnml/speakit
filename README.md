@@ -63,7 +63,7 @@ Click the `〰 SpeakIt` chip to switch. The player has back and ahead 10 seconds
 
 The voice is half the experience.
 
-- **Best: [SayIt](https://sayit.sh/).** Natural voices that run locally on your Mac. Free, open source, no cloud. Install it and SpeakIt uses it on its own.
+- **Best: [SayIt](https://sayit.sh/).** Natural voices that run locally on your Mac. Free, open source, no cloud. Install it and SpeakIt uses it on its own. For the cleanest reading, set SayIt's model to **Phonon 31M English** (SayIt › Voices › Model).
 - **No SayIt? Mac voices.** Replies are read with the best voice installed, with the same player. A fresh Mac only has robotic ones, so download a Premium voice: System Settings › Accessibility › Read & Speak, click ⓘ on the System voice row, then Voice, and get Zoe (Premium) or Ava (Premium). SpeakIt picks it up on its own.
 
 ## Teach it, and pass it on
