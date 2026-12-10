@@ -55,7 +55,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
   const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number; generated?: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
-  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false }
+  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, sayitDown: false }
 
   on('process.run', async (_, e) => {
     ran.push({ argv: e.argv, stdin: e.init?.stdin })
@@ -65,6 +65,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     const args = isMac ? e.argv.slice(2) : e.argv.slice(1)
     const [sub] = args
     if (isMac && sub === 'speak' && mode.macFails) return out(69, '', 'The Mac voice did not start.')
+    if (!isMac && mode.sayitDown) return out(69, '', 'Say It background service is unavailable.')
     const before = commandGates.get(sub ?? '')?.shift()
     if (before) await before
     if (sub === 'speak') {
@@ -686,6 +687,34 @@ test('a Mac voice that cannot start says so once, instead of staying silent', as
   await $.turn.complete(reply('two'))
   await clock.settle()
   expect(s.toasts).toEqual([expect.stringContaining('could not start the Mac')])
+})
+
+test('with SayIt installed but not running, the Mac voice reads instead, and says why once', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.sayitDown = true
+  await $.session.start(start())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.speaks().at(-1)?.argv[0]).toMatch(/\/helper\/speakit-helper$/)
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
+  await $.turn.complete(reply('Another one.'))
+  await clock.settle()
+  expect(s.speaks().at(-1)?.argv[0]).toMatch(/\/helper\/speakit-helper$/)
+  expect(s.toasts).toEqual([expect.stringContaining('SayIt isn’t running')])
+})
+
+test('with SayIt not running and no Mac voice to fall back on, it says so once', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.sayitDown = true
+  s.mode.hasKeys = false
+  await $.session.start(start())
+  await $.turn.complete(reply('one'))
+  await clock.settle()
+  await $.turn.complete(reply('two'))
+  await clock.settle()
+  expect(s.toasts).toEqual([expect.stringContaining('SayIt isn’t running')])
 })
 
 test('with SayIt installed, the Mac voice is never used', async ($, on) => {

@@ -6,7 +6,7 @@ import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { CLOCK_COLUMNS } from './clock'
 import type { ClockProps } from './clock'
 import { SCRUB_COLUMNS } from './scrub'
-import { SAYIT_CLI, control, isLive, listJobs, speak, status, stopIfLive, useVoice } from './sayit'
+import { SAYIT_CLI, SayItNotRunning, control, isLive, listJobs, speak, status, stopIfLive, useVoice } from './sayit'
 import type { Host, Playback } from './sayit'
 import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
 import type { DictionaryHost } from './dictionary'
@@ -508,14 +508,19 @@ async function startReading(
     // A newer reply or replay sent meanwhile wins: this one is dropped before SayIt hears of it.
     const taken = await inLine(async () => {
       if (session.starts !== start) return OVERTAKEN
-      const job = await speak($, text, rate)
+      const job = await speakOrFallBack($ as unknown as Parameters<typeof speakOrFallBack>[0], text, rate)
       if (job) session.taken = { id: job.id, title: job.title, rate: rate ?? 1, offset: 0, charOffset: 0, seq: ++session.takenSeq }
       return job
     })
     if (taken === OVERTAKEN) return
     job = taken
-  } catch {
+  } catch (err) {
     // The CLI could not start, or SayIt took too long. Only a missing CLI changes the chip.
+    if (err instanceof SayItNotRunning) {
+      tellSayItDownOnce($)
+      await followIfOrphaned($)
+      return
+    }
     const found = await findVoice($ as unknown as FsHost & { plugin: { root: string } })
     if (found === undefined) {
       await update($, hasSayIt, () => false)
@@ -795,9 +800,39 @@ async function findVoice($: FsHost & { plugin: { root: string } }): Promise<'say
   return voice
 }
 
+const SAYIT_DOWN = 'SayIt isn’t running, so SpeakIt is using the Mac’s voice. Open SayIt and start a new session to switch back.'
+const SAYIT_DOWN_NO_MAC = 'SayIt isn’t running. Open it to hear replies.'
+let sayItDown = false
+let toldSayItDown = false
+
+function tellSayItDownOnce($: ToastHost): void {
+  if (toldSayItDown) return
+  toldSayItDown = true
+  $.ui.toast(voice === 'mac' ? SAYIT_DOWN : SAYIT_DOWN_NO_MAC)
+}
+
+/**
+ * Speaks with the chosen voice. When SayIt is installed but not running, the Mac's voice takes
+ * over for the rest of this load (a reading never switches engines mid-way), and says why once.
+ */
+async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: string } }, text: string, rate: number | undefined) {
+  try {
+    return await speak($, text, rate)
+  } catch (err) {
+    if (!(err instanceof SayItNotRunning)) throw err
+    const helper = `${$.plugin.root}/helper/speakit-helper`
+    if (!(await $.fs.exists(helper).catch(() => false))) throw err
+    sayItDown = true
+    voice = 'mac'
+    useVoice([helper, 'voice'])
+    tellSayItDownOnce($)
+    return speak($, text, rate)
+  }
+}
+
 /** The first reading with the Mac's voice says so, once ever, pointing to SayIt. */
 async function tellMacVoiceOnce($: StoreHost & ToastHost): Promise<void> {
-  if (voice !== 'mac' || (await $.store.get(MAC_VOICE_KEY)) === true) return
+  if (voice !== 'mac' || sayItDown || (await $.store.get(MAC_VOICE_KEY)) === true) return
   await $.store.set(MAC_VOICE_KEY, true)
   $.ui.toast(MAC_VOICE)
 }

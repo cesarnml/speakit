@@ -13,8 +13,11 @@ export function useVoice(prefix: readonly string[]): void {
   cli = prefix
 }
 
-/** The helper's exit code when its speaker could not start (helper/voice.swift). */
+/** The helper's exit code when its speaker could not start (helper/voice.swift); SayIt's CLI uses it when the app is not running. */
 export const VOICE_DID_NOT_START = 69
+
+/** SayIt is installed, but its app is not running, so it cannot speak. */
+export class SayItNotRunning extends Error {}
 
 type RunResult = { exitCode: number; stdout: string; stderr: string }
 
@@ -50,6 +53,7 @@ export async function speak(host: Host, text: string, rate?: number): Promise<Jo
   })
   // The Mac voice could not start (the helper's own code): a failure to say, not a refusal.
   if (ran.exitCode === VOICE_DID_NOT_START && cli[0] !== SAYIT_CLI) throw new Error(ran.stderr.trim() || 'The Mac voice did not start.')
+  if (ran.exitCode === VOICE_DID_NOT_START) throw new SayItNotRunning(ran.stderr.trim())
   if (ran.exitCode !== 0) return undefined
   return parseJob(ran.stdout)
 }
