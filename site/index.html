@@ -175,6 +175,37 @@
   .tip p { margin: 0 0 10px; }
   .tip .ask { margin: 12px 0 0; }
 
+
+  /* Why: the hover speaker, clicked reply after reply */
+  .chore { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px; margin: 26px 0 0; }
+  .scene { position: relative; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 16px 16px 10px; overflow: hidden; }
+  .msg { position: relative; border-radius: 10px; padding: 10px 12px 18px; margin-bottom: 8px; font-size: 14.5px; line-height: 1.5; color: var(--muted); transition: background .2s; }
+  .msg.hover { background: var(--raised); }
+  .msg .spk { position: absolute; left: 12px; bottom: 2px; width: 14px; height: 14px; opacity: 0; color: var(--muted); transition: opacity .15s; }
+  .msg.hover .spk { opacity: 1; }
+  .msg.hit .spk { color: var(--teal-text); }
+  .cursor { position: absolute; width: 16px; height: 20px; left: 0; top: 0; transition: transform .6s cubic-bezier(.4,0,.2,1); pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+  .cursor.click::after { content: ''; position: absolute; left: -9px; top: -9px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--teal); animation: ring .35s ease-out; }
+  @keyframes ring { from { transform: scale(.3); opacity: 1 } to { transform: scale(1.4); opacity: 0 } }
+  .tally { display: grid; gap: 12px; align-content: center; }
+  .count { border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; background: var(--surface); }
+  .count b { display: block; font: 600 40px/1.1 var(--sans); letter-spacing: -.02em; }
+  .count span { font-size: 15px; color: var(--muted); }
+  .count.ours { border-color: var(--teal); }
+  .count.ours b { color: var(--teal-text); }
+
+  /* Auto-read on and off */
+  .modes { display: grid; gap: 10px; margin: 14px 0 10px; }
+  .mode { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px; background: var(--raised); font: 500 14px var(--sans); }
+  .mode .chip { font-weight: 600; white-space: nowrap; }
+  .mode.on .chip { color: var(--teal-text); }
+  .mode.off .chip { color: var(--muted); }
+  .mode .bar { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .mode .bar i { display: block; height: 100%; width: 45%; background: var(--teal); }
+  .mode .what { font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+  @media (max-width: 720px) { .chore { grid-template-columns: 1fr; } .tally { grid-template-columns: 1fr 1fr; } .count b { font-size: 32px; } }
+  @media (max-width: 520px) { .mode .what { display: none; } }
+
   .voices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   .voice { border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; background: var(--surface); }
   .voice.best { border: 1.5px solid var(--teal); }
@@ -252,6 +283,28 @@
     </div>
   </div>
 
+  <section id="why">
+    <div class="wrap cols">
+      <h2 class="sec">Why it exists</h2>
+      <div class="body">
+        <p>Claude can already read a reply aloud. You hover over the reply, find the small speaker icon that only shows up then, and click it. Then you do it again for the next reply, and the one after that.</p>
+        <p>I got tired of hunting for that button, so I made Claude Code read every reply on its own.</p>
+        <div class="chore" aria-hidden="true">
+          <div class="scene" id="scene">
+            <div class="msg">Added the retry to the upload worker and updated the test.<svg class="spk" viewBox="0 0 16 16"><path d="M2 6h3l4-3v10L5 10H2z" fill="currentColor"/><path d="M11 5.5q2 2.5 0 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></div>
+            <div class="msg">The build fails because the lockfile is out of date. Run npm install.<svg class="spk" viewBox="0 0 16 16"><path d="M2 6h3l4-3v10L5 10H2z" fill="currentColor"/><path d="M11 5.5q2 2.5 0 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></div>
+            <div class="msg">Done. All 42 tests pass.<svg class="spk" viewBox="0 0 16 16"><path d="M2 6h3l4-3v10L5 10H2z" fill="currentColor"/><path d="M11 5.5q2 2.5 0 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></div>
+            <svg class="cursor" id="cursor" viewBox="0 0 16 20"><path d="M1 1v15l4-4 3 7 3-1-3-7h6z" fill="#fff" stroke="#14181A" stroke-width="1.2" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="tally">
+            <div class="count"><b id="clicks">0</b><span>clicks on the speaker</span></div>
+            <div class="count ours"><b>0</b><span>clicks with SpeakIt</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section>
     <div class="wrap cols">
       <h2 class="sec">Hear the difference</h2>
@@ -327,6 +380,15 @@
     <div class="wrap cols">
       <h2 class="sec">Tips</h2>
       <div class="body tips">
+        <div class="tip">
+          <h3>Turn auto-read off and listen on demand</h3>
+          <p>Some days you don't want every reply read to you. Click the <strong>〰 SpeakIt</strong> chip to turn auto-read off. Replies stay quiet, and the newest one waits behind ▶.</p>
+          <div class="modes" aria-label="The player with auto-read on, then off">
+            <div class="mode on"><span class="chip">〰 SpeakIt</span><span>⏸</span><span class="bar"><i></i></span><span class="what">reads each reply as it finishes</span></div>
+            <div class="mode off"><span class="chip">〰 SpeakIt (off)</span><span>▶</span><span class="bar"></span><span class="what">waits for you</span></div>
+          </div>
+          <p>When you want to hear one, press <kbd>⌃⌥P</kbd> (Control Option P) in the Claude desktop app, or click ▶. The same keys pause and resume it.</p>
+        </div>
         <div class="tip">
           <h3>Let Claude fix it</h3>
           <p>You don't need the command. Say "you're saying Ghostty wrong, it's ghost tee" and Claude saves the fix to your dictionary.</p>
@@ -484,6 +546,28 @@
     synth.speak(u)
     words.forEach((_, i) => later(i * PACE, () => { if (!followed) at(i) }))
   })
+
+
+  // ── Why it exists: the speaker icon, clicked reply after reply ──
+  const scene = document.getElementById('scene'), cursor = document.getElementById('cursor'), clicks = document.getElementById('clicks')
+  const msgs = [...scene.querySelectorAll('.msg')]
+  let tally = 0, turn = 0
+  function chore() {
+    const m = msgs[turn % msgs.length]; turn++
+    msgs.forEach(x => x.classList.remove('hover', 'hit'))
+    const sb = scene.getBoundingClientRect(), ib = m.querySelector('.spk').getBoundingClientRect()
+    cursor.style.transform = `translate(${ib.left - sb.left + 6}px, ${ib.top - sb.top + 6}px)`
+    setTimeout(() => m.classList.add('hover'), 450)
+    setTimeout(() => {
+      m.classList.add('hit'); cursor.classList.remove('click'); void cursor.offsetWidth; cursor.classList.add('click')
+      clicks.textContent = ++tally
+    }, 900)
+  }
+  if (still) { msgs[2].classList.add('hover'); clicks.textContent = '1,000+' }
+  else {
+    let shown = false
+    new IntersectionObserver(([e]) => { if (e.isIntersecting && !shown) { shown = true; chore(); setInterval(chore, 1800) } }).observe(scene)
+  }
 
   // ── Hear the difference ──
   let pressed = null
