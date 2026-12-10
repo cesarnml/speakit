@@ -1,0 +1,191 @@
+# Launch plan — getting SpeakIt seen
+
+Started 2026-12-10. This is the working handoff for promoting SpeakIt. Claude: read it first in any launch session, update the **Tracker** after each posting (date, link, status), and keep the copy below in step with what's actually built (check the README before reusing a claim).
+
+Links to use everywhere:
+- Repo: https://github.com/cesarnml/speakit
+- Site: https://speakit-mod.vercel.app
+- Install: `/plugin install speakit --marketplace cesarnml/speakit` (or: Add marketplace `cesarnml/speakit` in the desktop app)
+- SayIt (the voice it uses): https://github.com/callebtc/sayit
+
+## Positioning (decide once, reuse everywhere)
+
+There are already a dozen read-aloud tools for Claude Code (claude-voice, aloud, cc-vox, VoiceCode, herald, punt-tts…). Most speak a **summary** through a hook, or read only on request. SpeakIt's honest edge:
+
+1. **It's a mod, not just a hook.** A real player above the prompt: ±10 s, pause, scrub bar, speed, and a key (⌃⌥P). Mods are new, so few tools do this yet.
+2. **Developer pronunciation.** "kube control", "N gin X", "post gress Q L"; code blocks become "32 lines of Java"; camelCase is split; URLs read as their site. Open dictionary, your own fixes win, and you can say "you're pronouncing X wrong" and Claude fixes it.
+3. **The whole reply, the moment it finishes**, with natural local voices (SayIt/Kokoro), nothing sent to a cloud TTS. Falls back to the Mac's own voices.
+
+Lead with #2 (it's the memorable demo: hear kubectl said right) and show #1 in the video.
+
+Don't claim: Windows/Linux support, "the first", accessibility certification, or install counts we don't have.
+
+## Before posting anything (blockers)
+
+- [ ] **A 30–45 s demo video with sound.** It's an audio product, so a silent GIF undersells it. Show a reply finishing → it speaks → kubectl/nginx said right → scrub/pause in the player → ⌃⌥P. Put it on the site, the README top, and attach it natively to LinkedIn/X (native video beats links).
+- [ ] **GitHub repo polish:** add topics (`claude-code`, `claude-code-plugin`, `claude-code-mod`, `text-to-speech`, `macos`, `tts`, `developer-tools`), set the homepage URL to the site, and put a screenshot of the player at the top of the README. Aggregator sites index by these topics. *(Claude can do this with `gh` once you OK it.)*
+- [ ] **Add a description to `.claude-plugin/marketplace.json`'s plugin entry** (directories show it).
+- [ ] Run the pre-submission checklist for the official directory (below) and fix anything it flags.
+
+## Venues, in order of payoff
+
+### 1. Official Claude plugin directory (highest leverage: people find it inside Claude)
+- Submit at **claude.ai/directory/manage** → Submit new (the old Console form is retired). One plugin per submission.
+- Read first: https://claude.com/docs/plugins/submit and https://claude.com/docs/plugins/pre-submission-checklist
+- Approved community plugins install as `speakit@claude-community` (marketplace `anthropics/claude-plugins-community`). PRs to that repo are rejected; use the portal.
+- Expect scrutiny on: the bundled, notarized Swift binary (`mod/helper/speakit-helper`), what it does, and that nothing leaves the Mac. Have the answer ready (copy below: "What runs on your Mac").
+- **You** submit (it's your account). Claude drafts the answers.
+
+### 2. Awesome lists (PRs or forms; Claude can prepare most of it)
+| List | How | Notes |
+|---|---|---|
+| [hesreallyhim/awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | Its recommendation issue form, not a PR (check CONTRIBUTING; it automates submissions) | The biggest list. Backlog is long; submit early |
+| [ComposioHQ/awesome-claude-plugins](https://github.com/ComposioHQ/awesome-claude-plugins) | Pull request ("PRs welcome") | Plugin-focused |
+| [jqueryscript/awesome-claude-code](https://github.com/jqueryscript/awesome-claude-code) | Pull request | Broad: tools, plugins, extensions |
+
+Check each list's CONTRIBUTING right before submitting; rules change. One entry per list, in that list's format.
+
+### 3. Directory / ranking sites
+- [claudemarketplaces.com](https://claudemarketplaces.com) and [pluginmarketplace.ai](https://pluginmarketplace.ai): see whether they auto-index GitHub marketplaces (topics help) or take submissions.
+- The "best Claude Code plugins 2026" listicles (bito.ai, fastero, simular, ayautomate…) mostly rank by official-marketplace installs. Getting into the official directory is what gets us into these; emailing authors after that is optional.
+
+### 4. Posts (you post; Claude writes the copy)
+| Where | Format | When |
+|---|---|---|
+| dev.to | Article: the story + how the pronunciation works | Day 1 |
+| LinkedIn | Short post + native video | Day 1 |
+| r/ClaudeAI, r/ClaudeCode | Text post + video, read each sub's self-promo rules first | Day 1–2, not the same hour |
+| Hacker News | Show HN | A weekday morning US time, once the video and README are solid; be around to reply for 2 hours |
+| X / Bluesky | Video + one line, tag SayIt's author | Day 1 |
+
+### 5. Allies
+- **SayIt's author (callebtc):** SpeakIt sends people to SayIt. Open a friendly issue or DM showing the integration; ask if they'd mention it in SayIt's README. Best single boost available.
+- Anthropic's mods launch is recent: a polished mod is a candidate for their examples or a retweet. Tag @AnthropicAI / @claudeai in the X post. No asks beyond that.
+
+## What Claude can automate (each public action still needs your OK at the time)
+- Repo topics, homepage, README tweaks, marketplace description: `gh` + commits.
+- Awesome-list PRs: fork, add the entry, open the PR with `gh` (shows you the diff and text first).
+- The hesreallyhim issue form: fill the text; you click submit, or Claude opens it with `gh issue create` if the form allows.
+- Drafting every post, and the directory-submission answers.
+- Can't/shouldn't: log in to or post on dev.to, LinkedIn, Reddit, HN, X as you. You paste those.
+
+## Tracker
+| Date | Venue | Status | Link |
+|---|---|---|---|
+| | Demo video | todo | |
+| 2026-12-10 | Repo topics + homepage | done | topics: claude-code, claude-code-plugin, claude-code-mod, text-to-speech, tts, macos, developer-tools, accessibility |
+| | Official directory | todo | |
+| | hesreallyhim/awesome-claude-code | todo | |
+| | ComposioHQ/awesome-claude-plugins | todo | |
+| | jqueryscript/awesome-claude-code | todo | |
+| | dev.to | todo | |
+| | LinkedIn | todo | |
+| | r/ClaudeAI | todo | |
+| | r/ClaudeCode | todo | |
+| | Show HN | todo | |
+| | X / Bluesky | todo | |
+| 2026-12-10 | SayIt author | posted, awaiting reply | https://github.com/callebtc/sayit/issues/73 |
+
+---
+
+# Copy, ready to paste
+
+## One-liner
+SpeakIt: Claude Code reads its replies aloud, and says kubectl, nginx and PostgreSQL the way developers do.
+
+## Short description (lists, directory, ~200 chars)
+A Claude Code mod that reads each reply aloud the moment it finishes, with a player above the prompt and an open dictionary that pronounces developer terms right. macOS, free, open source.
+
+## Awesome-list entry
+```
+- [SpeakIt](https://github.com/cesarnml/speakit) - Reads each Claude Code reply aloud when it finishes, with a player above the prompt (pause, scrub, speed, ⌃⌥P) and an open pronunciation dictionary for developer terms. macOS; local voices via SayIt or the Mac's own.
+```
+
+## What runs on your Mac (for the directory review and skeptical commenters)
+SpeakIt is a Claude Code mod (TypeScript) plus one small signed and notarized Swift helper. The mod cleans each reply into speech (markdown, code blocks, links, identifiers) and applies the pronunciation dictionary, then hands the text to SayIt's local CLI, or, without SayIt, to the helper, which speaks with the Mac's built-in voices. The helper also listens for the ⌃⌥P shortcut. No text leaves the Mac; there is no network call and no telemetry. Your own pronunciation fixes stay in `~/.config/speakit/dictionary.json`.
+
+## LinkedIn
+> I built a Claude Code mod that reads Claude's replies out loud.
+>
+> I kept looking away from the screen while Claude worked, then scrolling back to catch up. Now each reply is read the moment it finishes, and I can listen while I review the diff.
+>
+> The hard part wasn't the voice. It was getting a speech engine to say "kubectl", "nginx" and "useEffect" without sounding like it's sneezing. SpeakIt cleans each reply for speech (code blocks become "32 lines of TypeScript", links read as words) and runs it through an open pronunciation dictionary. If it says something wrong, tell Claude and it adds the fix.
+>
+> There's a little player above the prompt: pause, scrub, change speed, or hit ⌃⌥P to replay.
+>
+> Free and open source, macOS, voices run locally on your machine.
+> 🔗 speakit-mod.vercel.app
+>
+> #ClaudeCode #DeveloperTools #AI #OpenSource
+
+## dev.to article
+Title: **I taught Claude Code to read its replies aloud (and say kubectl right)**
+Tags: `claudecode`, `ai`, `productivity`, `opensource`
+
+> Claude Code is great at doing work while I'm not watching. The problem is the part where I come back and read. I wanted to hear each reply the way I'd hear a colleague: as soon as it's done, while my eyes are on the diff.
+>
+> So I built **SpeakIt**, a Claude Code mod that reads every reply aloud when it finishes.
+>
+> *[demo video]*
+>
+> ## Text-to-speech is easy. Developer text-to-speech isn't.
+> Hand a reply to any TTS engine and you'll hear "kub-ect-ul", "en-jinx", a URL spelled letter by letter, and forty lines of code read symbol by symbol. So before anything is spoken, SpeakIt rewrites the reply for the ear:
+> - Code blocks become "32 lines of TypeScript". You're not going to listen to code.
+> - Links read their words; bare URLs read their site.
+> - `camelCase` and `snake_case` split into words.
+> - An open dictionary fixes the terms engines get wrong: kubectl → "kube control", nginx → "N gin X", PostgreSQL → "post gress Q L". Language packs load for the code in the reply.
+>
+> When it still gets one wrong, tell Claude "you're pronouncing X wrong" and it adds the fix to your own dictionary, which always wins.
+>
+> ## A player, not just a voice
+> Claude Code's new mods can draw UI, so SpeakIt puts a small player above the prompt: back and ahead 10 s, pause, a scrub bar, speed, and ⌃⌥P to play or pause the last reply. Typing a new prompt stops it.
+>
+> ## Local voices
+> Speech comes from [SayIt](https://github.com/callebtc/sayit), a native macOS app running natural voices on your machine. Without SayIt, SpeakIt uses the best voice installed on your Mac. Nothing is sent anywhere.
+>
+> ## Try it
+> ```
+> /plugin install speakit --marketplace cesarnml/speakit
+> ```
+> Then start a new session. macOS only for now. Repo: github.com/cesarnml/speakit
+>
+> If it mispronounces something in your stack, a PR to the dictionary is the most useful contribution there is.
+
+## Show HN
+Title: **Show HN: SpeakIt – Claude Code reads its replies aloud, with dev terms said right**
+> I built a Claude Code mod that reads each reply aloud when it finishes, with a small player above the prompt (pause, scrub, speed, a global shortcut).
+>
+> Most of the work went into making developer text listenable: code blocks are summarized ("32 lines of Java"), links read as words, identifiers are split, and an open dictionary fixes terms like kubectl, nginx and PostgreSQL. You can tell Claude a word is wrong and it adds the fix.
+>
+> Voices run locally on macOS via SayIt (Kokoro), falling back to the system voices. No network calls.
+>
+> Repo: https://github.com/cesarnml/speakit. Happy to hear which terms it gets wrong in your stack.
+
+## Reddit (r/ClaudeAI, r/ClaudeCode)
+Title: **I made a mod so Claude Code reads its replies out loud (and pronounces kubectl correctly)**
+> Body: the Show HN text, plus the video, plus "Free/open source, macOS only for now. Feedback on mispronounced terms welcome."
+
+## X / Bluesky
+> Claude Code now reads its replies to me, and finally says kubectl right.
+> SpeakIt: a free mod with a little player above the prompt, local voices, and an open dev-pronunciation dictionary. macOS.
+> github.com/cesarnml/speakit  🔊 [video]
+> (tag @callebtc for SayIt; @claudeai)
+
+## Thank-you note to SayIt's author (callebtc)
+Contact: no public email (GitHub profile, sayit.sh and the README list none; Discussions are off). Send it as a GitHub issue on callebtc/sayit, or by DM if you find a channel they publish. Don't dig an address out of commit metadata.
+
+Title: **Thank you, and a Claude Code mod built on SayIt**
+> Hi @callebtc,
+>
+> I wanted to say thanks for SayIt. I've been using it daily, and it ended up becoming the voice of a small project of mine.
+>
+> I built **SpeakIt**, a free, open-source Claude Code mod that reads each of Claude's replies aloud the moment it finishes: https://github.com/cesarnml/speakit (site: https://speakit-mod.vercel.app). It cleans the reply up for listening (code blocks become "32 lines of TypeScript", links read as words) and runs it through a developer pronunciation dictionary, so kubectl, nginx and PostgreSQL come out right. Then it hands the text to SayIt's CLI.
+>
+> Your CLI is what made it work well. `speak --detach --json` gives me a job to track, and `status --json` with its spoken chunks and timings lets SpeakIt draw a small player above Claude's prompt, with pause, seek, a progress bar and speed, all driven by SayIt. Anyone who installs SpeakIt without SayIt gets pointed to your repo, since the local voices are the reason it sounds good.
+>
+> If you think it's a good fit, I'd be grateful for a short mention somewhere, like an "Integrations" or "Built with SayIt" line in the README. No pressure at all; mostly I wanted you to know it exists and say thank you.
+>
+> And if there's anything in how SpeakIt drives the CLI you'd rather it did differently, I'm happy to change it.
+>
+> Thanks again,
+> Cesar
