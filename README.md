@@ -2,7 +2,7 @@
 
 Claude Code reads its replies aloud the moment they finish, with developer terms said the way developers say them: *kube control*, *N gin X*, *post gress Q L*.
 
-SpeakIt is a Claude Code mod plus an open pronunciation dictionary. Speech comes from [SayIt](https://github.com/callebtc/sayit), a native macOS text-to-speech app with natural local voices. Without SayIt, SpeakIt falls back to the Mac's own voices.
+SpeakIt is a Claude Code mod plus an open pronunciation dictionary. Speech comes from [SayIt](https://sayit.sh/), a native macOS text-to-speech app with natural local voices. Without SayIt, SpeakIt falls back to the Mac's own voices.
 
 **Website:** [speakit-mod.vercel.app](https://speakit-mod.vercel.app). **Status:** preview. It works in the Claude desktop app and the terminal on macOS. The helper behind the shortcut and the Mac-voice fallback is signed and notarized.
 
