@@ -17,9 +17,12 @@ test('markdown marks are dropped; headings and list items end as sentences', () 
 
 test('a code block becomes how long it is and in what language', () => {
   const block = '```ts\nconst a = 1\nconst b = 2\n```'
-  expect(toSpeech(`Here:\n\n${block}\n\nDone.`, none)).toBe('Here:\n\n2 lines of Typescript.\n\nDone.')
-  expect(toSpeech('```\nonly\n```', none)).toBe('1 line of code.')
-  expect(toSpeech('```python\nprint(1)\n', none)).toBe('1 line of Python.') // never closed
+  expect(toSpeech(`Here:\n\n${block}\n\nDone.`, none)).toBe('Here:\n\ntwo lines of Typescript.\n\nDone.')
+  expect(toSpeech('```\nonly\n```', none)).toBe('one line of code.')
+  expect(toSpeech('```python\nprint(1)\n', none)).toBe('one line of Python.') // never closed
+  const many = (n: number) => '```js\n' + 'x\n'.repeat(n) + '```'
+  expect(toSpeech(many(20), none)).toBe('twenty lines of Javascript.')
+  expect(toSpeech(many(21), none)).toBe('21 lines of Javascript.')
 })
 
 test('links read their words; a bare URL reads its site', () => {

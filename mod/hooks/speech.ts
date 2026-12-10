@@ -16,6 +16,10 @@ export type Lexicon = { pattern: RegExp; terms: Map<string, string>; anyCase: Ma
 // ── Languages ──────────────────────────────────────────────────────────────────────────────
 
 /** A code block's tag → [pack name, the name read aloud: one word each, so no identifier split]. */
+// Small counts as words: a voice can slur a lone digit in a long reply ("3 lines" heard as "X lines").
+const COUNT_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve',
+  'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty']
+
 const LANGUAGES: Record<string, [string, string]> = {}
 for (const [pack, spoken, tags] of [
   ['typescript', 'Typescript', 'ts tsx typescript mts cts'],
@@ -145,7 +149,7 @@ const ENDS_SENTENCE = /[.!?:;…]["')\]]*$/
 function codeBlock(lang: string, body: string): string {
   const lines = body.replace(/\n$/, '').split('\n').length
   const spoken = LANGUAGES[lang.toLowerCase()]?.[1] ?? 'code'
-  return `${lines} ${lines === 1 ? 'line' : 'lines'} of ${spoken}.`
+  return `${(lines >= 1 && COUNT_WORDS.at(lines - 1)) || lines} ${lines === 1 ? 'line' : 'lines'} of ${spoken}.`
 }
 
 /** Markdown read as speech. */

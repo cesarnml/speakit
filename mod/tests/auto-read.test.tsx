@@ -2905,7 +2905,7 @@ test('a reply is cleaned and read by the dictionaries before SayIt hears it, the
   await $.session.start(start())
   await $.turn.complete(reply('## Restart `nginx`\n\nRun npm in app.tsx:\n\n```ts\nlet a\n```'))
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('Restart engine x.\n\nRun node package manager in app.T S X:\n\n1 line of Typescript.')
+  expect(s.speaks().at(-1)?.stdin).toBe('Restart engine x.\n\nRun node package manager in app.T S X:\n\none line of Typescript.')
 })
 
 test('with no dictionary to read, the reply is still cleaned', async ($, on) => {
