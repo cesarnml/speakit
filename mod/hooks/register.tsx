@@ -800,7 +800,7 @@ async function findVoice($: FsHost & { plugin: { root: string } }): Promise<'say
   return voice
 }
 
-const SAYIT_DOWN = 'SayIt isn’t running, so SpeakIt is using the Mac’s voice. Open SayIt and start a new session to switch back.'
+const SAYIT_DOWN = 'SayIt isn’t running, so SpeakIt is using the Mac’s voice. Open SayIt and the next reply reads with it.'
 const SAYIT_DOWN_NO_MAC = 'SayIt isn’t running. Open it to hear replies.'
 let sayItDown = false
 let toldSayItDown = false
@@ -813,14 +813,24 @@ function tellSayItDownOnce($: ToastHost): void {
 
 /**
  * Speaks with the chosen voice. When SayIt is installed but not running, the Mac's voice takes
- * over for the rest of this load (a reading never switches engines mid-way), and says why once.
+ * over and says why once. Each new reading tries SayIt first again, so opening SayIt brings it
+ * back from the next reply on (a reading never switches engines mid-way).
  */
 async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: string } }, text: string, rate: number | undefined) {
+  const helper = helperPath($)
+  if (sayItDown) useVoice([SAYIT_CLI])
   try {
-    return await speak($, text, rate)
+    const job = await speak($, text, rate)
+    if (sayItDown) {
+      // SayIt is back: hush the Mac voice's last reading, if it is still talking.
+      sayItDown = false
+      toldSayItDown = false
+      voice = 'sayit'
+      await $.process.run([helper, 'voice', 'stop'], { timeoutMs: 5_000 }).catch(() => undefined)
+    }
+    return job
   } catch (err) {
     if (!(err instanceof SayItNotRunning)) throw err
-    const helper = `${$.plugin.root}/helper/speakit-helper`
     if (!(await $.fs.exists(helper).catch(() => false))) throw err
     sayItDown = true
     voice = 'mac'
