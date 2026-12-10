@@ -84,7 +84,7 @@ Check each list's CONTRIBUTING right before submitting; rules change. One entry 
 | | r/ClaudeCode | todo | |
 | | Show HN | todo | |
 | | X / Bluesky | todo | |
-| 2026-12-10 | SayIt author | posted, awaiting reply | https://github.com/callebtc/sayit/issues/73 |
+| 2026-12-10 | SayIt author | **replied** 10:21 UTC: wants to add SpeakIt's pre-processing to SayIt; see `notes/sayit-upstream-followup.md` | https://github.com/callebtc/sayit/issues/73 |
 
 ---
 

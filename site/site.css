@@ -289,4 +289,5 @@ footer nav { display: flex; gap: 20px; }
   html { scroll-behavior: auto; }
   .band, .reply .w, .heard .h, .slide { transition: none; }
   .mk .wv, .caret { animation: none; }
+  .cursor { transition: none; }
 }

@@ -397,11 +397,10 @@
       clicks.textContent = ++tally
     }, 900)
   }
-  if (still) { msgs[2].classList.add('hover'); clicks.textContent = '1,000+' }
-  else {
-    let shown = false
-    new IntersectionObserver(([e]) => { if (e.isIntersecting && !shown) { shown = true; chore(); setInterval(chore, 1800) } }).observe(scene)
-  }
+  // This scene is the reason SpeakIt exists, so it plays even with Reduce Motion on:
+  // there the cursor jumps from reply to reply instead of gliding (see site.css).
+  let shown = false
+  new IntersectionObserver(([e]) => { if (e.isIntersecting && !shown) { shown = true; chore(); setInterval(chore, still ? 2200 : 1800) } }).observe(scene)
 
   // ── The Premium-voice slideshow: click a step, or let it advance ──
   const slides = document.getElementById('slides')
