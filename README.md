@@ -4,7 +4,7 @@ Claude Code reads its replies aloud the moment they finish, with developer terms
 
 SpeakIt is a Claude Code mod plus an open pronunciation dictionary. Speech comes from [SayIt](https://github.com/callebtc/sayit), a native macOS text-to-speech app with natural local voices. Without SayIt, SpeakIt falls back to the Mac's own voices.
 
-**Status:** preview. It works in the Claude desktop app and the terminal on macOS. The helper behind the shortcut and the Mac-voice fallback is not yet signed, so a marketplace install has neither until it is.
+**Status:** preview. It works in the Claude desktop app and the terminal on macOS. The helper behind the shortcut and the Mac-voice fallback is signed and notarized.
 
 ## What it does
 
@@ -47,7 +47,6 @@ In the desktop app: click + next to the prompt box, then Plugins, Add marketplac
 
 ## Still to come
 
-- Sign and notarize the helper, and ship it.
 - Session rules: read only the session on screen, unread markers, split view.
 - A landing page and a marketplace listing.
 

@@ -21,7 +21,7 @@ All work is committed on `main`; **nothing is pushed**. Don't push until the use
 - **Spoken language names** are one word each ("Typescript", "Javascript") so the identifier splitter leaves them whole.
 - **Mac voice pace:** time is estimated at 15 characters a second at 1×; each check corrects the clock. Speeds map to Apple's rate: 1× is the voice's default, 3× its fastest.
 - **Mac voice notice:** shown once ever (store key `toldMacVoice`), on the first reading with it.
-- **Version** 0.1.0. The built helper is gitignored (`mod/helper/speakit-helper`) until signed.
+- **Version** 0.1.0. The signed, notarized helper is committed at `mod/helper/speakit-helper`.
 
 ## For the user to check live
 - ⌃⌥P after switching sessions A → B → back to A: does it act on A? (If the desktop app keeps A's band alive while hidden, A may not take the key back. Sonnet flagged it; the API docs don't say.)
@@ -30,7 +30,7 @@ All work is committed on `main`; **nothing is pushed**. Don't push until the use
 - The band loads in a new session: the dev-mods links now point to `/Users/cesar/code/speakit/mod` as `speakit`.
 
 ## Next
-1. The user signs and notarizes the helper: `SIGN_ID="Developer ID Application: … (TEAMID)" NOTARY_PROFILE=speakit mod/helper/build.sh` (the user runs it; credentials are theirs). Then drop the `.gitignore` line and commit `mod/helper/speakit-helper`.
+1. ~~Sign and notarize the helper~~ Done 2026-12-10: signed with "Developer ID Application: Cesar Napoleon Mejia Leiva (928CA6F2BP)" and notarized (Accepted) with the `speakit` keychain profile (an App Store Connect API key). Rebuild with `SIGN_ID="Developer ID Application: Cesar Napoleon Mejia Leiva (928CA6F2BP)" NOTARY_PROFILE=speakit mod/helper/build.sh` after any helper change, and commit the binary.
 2. Update the decisions doc artifact (https://claude.ai/artifact/3oaf3zkpg5fi5Jy4WKNfBB): still "Make It Known" and out of date.
 3. Later: step 6 (session rules: only the session on screen, unread markers, split view), the landing page, the marketplace listing; outline the wordmark's letters before print.
 

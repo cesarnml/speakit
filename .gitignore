@@ -4,5 +4,3 @@ mod/.claude-plugin/types/
 node_modules/
 *.log
 
-# The built helper: committed only once it is signed and notarized (helper/build.sh).
-mod/helper/speakit-helper
