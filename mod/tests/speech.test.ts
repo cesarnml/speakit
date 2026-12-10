@@ -119,6 +119,11 @@ test('a leading dot keeps the space before it: .gitignore, ./bar', () => {
   )
 })
 
+test('an entry that starts with a dot reads its dot: .gitignore', () => {
+  const d = { '.gitignore': 'dot git ignore' }
+  expect(say('Add it to .gitignore, then commit `.gitignore`.', d)).toBe('Add it to dot git ignore, then commit dot git ignore.')
+})
+
 test('tags inside inline code, and generics, keep their words', () => {
   expect(toSpeech('Wrap it in a `<div>` or `<span>`; use Vec<S> or Option<I>.', none)).toBe(
     'Wrap it in a <div> or <span>; use Vec<S> or Option<I>.',

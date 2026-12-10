@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>SpeakIt: stop reading Claude. Listen.</title>
-<meta name="description" content="A Claude Code mod that reads every reply aloud the moment it's done, with src, stderr and i18n said the way developers say them. Free and open source, for macOS.">
+<meta name="description" content="A Claude Code mod that reads every reply aloud the moment it's done, with .gitignore, SQLite and stderr said the way developers say them. Free and open source, for macOS.">
 <meta property="og:title" content="SpeakIt: stop reading Claude. Listen.">
 <meta property="og:description" content="Your agent talks back. SpeakIt reads every Claude Code reply aloud the moment it's done, with dev terms said right.">
 <meta property="og:type" content="website">
@@ -41,7 +41,7 @@
     <div class="hero-copy">
       <p class="eyebrow">A Claude Code mod for macOS</p>
       <h1>Stop reading Claude. <span>Listen.</span></h1>
-      <p class="lede">Your agent talks back. SpeakIt reads every Claude Code reply aloud the moment it's done, with <em>src</em>, <em>stderr</em> and <em>i18n</em> said the way you say them.</p>
+      <p class="lede">Your agent talks back. SpeakIt reads every Claude Code reply aloud the moment it's done, with <em>.gitignore</em>, <em>SQLite</em> and <em>stderr</em> said the way you say them.</p>
       <div class="ctas">
         <a class="btn primary" href="#install">Get SpeakIt</a>
         <a class="btn" href="#demo" id="hear-top"><span aria-hidden="true">▶</span> Hear a reply</a>
@@ -152,10 +152,12 @@
       </div>
       <div class="body">
         <div class="board" id="board">
+          <div class="row"><div class="term-big">.gitignore</div><div class="said">dot git ignore</div>
+            <div class="plays"><button type="button" data-clip="audio/raw-gitignore.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-gitignore.m4a">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">SQLite</div><div class="said">sequel lite</div>
+            <div class="plays"><button type="button" data-clip="audio/raw-sqlite.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-sqlite.m4a">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">stderr</div><div class="said">standard error</div>
             <div class="plays"><button type="button" data-clip="audio/raw-stderr.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-stderr.m4a">SpeakIt</button></div></div>
-          <div class="row"><div class="term-big">i18n</div><div class="said">internationalization</div>
-            <div class="plays"><button type="button" data-clip="audio/raw-i18n.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-i18n.m4a">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">stdout</div><div class="said">standard out</div>
             <div class="plays"><button type="button" data-clip="audio/raw-stdout.m4a">As written</button><button type="button" class="ours" data-clip="audio/ours-stdout.m4a">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">plugins</div><div class="said">plug ins</div>
