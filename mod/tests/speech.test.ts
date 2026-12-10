@@ -126,3 +126,49 @@ test('a glob keeps its star', () => {
 test('a link whose address has parentheses reads its words alone', () => {
   expect(toSpeech('See [Foo](https://en.wikipedia.org/wiki/Foo_(bar)) now.', none)).toBe('See Foo now.')
 })
+
+// ── "read": past tense sounds like "red" ───────────────────────────────────────────────────
+
+test('"read" after a helper word for the past says "red"', () => {
+  expect(toSpeech("I've read it. It was read aloud. She has already read the docs.", none)).toBe(
+    "I've red it. It was red aloud. She has already red the docs.",
+  )
+  expect(toSpeech("It hasn't been read yet, and they're read in order.", none)).toBe(
+    "It hasn't been red yet, and they're red in order.",
+  )
+})
+
+test('"read" after to, will, can, do and the like, or opening a sentence, stays "read"', () => {
+  const present = "I want to read it. You can read the log. Did you read it? Don't read that. Let's read. Read the docs. I'll read it."
+  expect(toSpeech(present, none)).toBe(present)
+  expect(toSpeech('Then read the diff. A good read.', none)).toBe('Then read the diff. A good read.')
+})
+
+test('I, he, she, it or a name before "read" is the past: the present would be "reads"', () => {
+  expect(toSpeech('I read the config and found the bug.', none)).toBe('I red the config and found the bug.')
+  expect(toSpeech('And you didn\'t read a word of this: SpeakIt read it to you.', none)).toBe(
+    'And you didn\'t read a word of this: Speak It red it to you.',
+  )
+  expect(toSpeech('He also read it. Claude read both files.', none)).toBe('He also red it. Claude red both files.')
+  expect(toSpeech('Give the app GitHub read access. Let me read it.', none)).toBe('Give the app Git Hub read access. Let me read it.')
+})
+
+test('you, we and they read in the present unless the sentence is in the past', () => {
+  expect(toSpeech('If you read the docs, they read from stdin.', none)).toBe('If you read the docs, they read from stdin.')
+  expect(toSpeech('We read it yesterday. We opened the file and read it.', none)).toBe(
+    'We red it yesterday. We opened the file and red it.',
+  )
+  expect(toSpeech('Open the file and read it.', none)).toBe('Open the file and read it.')
+})
+
+test('identifiers, read-only and code calls keep "read"', () => {
+  expect(toSpeech('It is read-only; call `read()` or `readFile`, then reread.', none)).toBe(
+    'It is read-only; call read() or read File, then reread.',
+  )
+})
+
+test('a dictionary entry for "read" wins over the rule, and the rule is idempotent', () => {
+  expect(say('I read it.', { read: 'reed' })).toBe('I reed it.')
+  const once = toSpeech('SpeakIt read it to you.', none)
+  expect(toSpeech(once, none)).toBe(once)
+})

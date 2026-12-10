@@ -205,9 +205,57 @@ function stripEmphasis(s: string): string {
     .replace(/(^|[^\w])_(?=\S)([^_\n]*?\S)_(?!\w)/g, '$1$2')
 }
 
+// ── "read": "reed" or "red" ───────────────────────────────────────────────────────────────
+// Voices say "reed" every time. The words just before it usually tell the past apart, so the
+// past is respelled "red". What stays unclear ("you read the docs") keeps "reed", the commoner.
+
+const words = (s: string) => new Set(s.split(' '))
+/** Before "read": a present or infinitive follows. */
+const READ_PRESENT = words('to will would can could should must might may shall do does did let\'s lets please cannot')
+/** Before "read": a perfect or a passive follows, so the past participle. */
+const READ_PAST = words('have has had having been was were is are am be being get gets got gotten getting')
+/** A subject whose present would be "reads", or that is "I" in a reply about work done. */
+const READ_SUBJECT_PAST = words('i he she it claude speakit')
+const READ_SUBJECT = words('you we they who')
+/** Skipped on the way back to the word that decides. */
+const READ_SKIP = words('already just never not also all actually carefully quickly first only now ever once both each still really fully then next')
+const PAST_VERB = /^(?:[a-z]{2,}[^e\W]ed|[a-z]+ied|found|saw|ran|got|made|wrote|took|went|did|had|said|told|thought|knew|left|put|set|kept|built|sent|spent|began|brought|caught|felt|heard|held|lost|meant|met|paid|sat|stood|understood|came|became)$/
+const PAST_TIME = /\b(?:yesterday|ago|earlier|last (?:night|week|month|year|time)|this morning)\b/i
+
+function readSound(before: string, after: string): 'red' | 'read' {
+  const clause = before.split(/[.!?:;\n]/).pop() ?? ''
+  const all = clause.match(/[A-Za-z][A-Za-z']*/g) ?? []
+  let i = all.length - 1
+  while (i >= 0 && READ_SKIP.has(all[i].toLowerCase())) i--
+  if (i < 0) return 'read' // opens the sentence: "Read the docs."
+  const raw = all[i]
+  const w = raw.toLowerCase().replace(/[’]/g, "'")
+  if (READ_PRESENT.has(w) || /'ll$|'d$/.test(w)) return 'read'
+  if (w.endsWith("n't")) return /^(?:has|have|had|was|were|is|are)n't$/.test(w) ? 'red' : 'read'
+  if (READ_PAST.has(w) || /'ve$|'re$|'m$/.test(w) || (/'s$/.test(w) && w !== "let's")) return 'red'
+  if (READ_SUBJECT_PAST.has(w)) return 'red'
+  if (READ_SUBJECT.has(w)) return PAST_TIME.test(clause + after.split(/[.!?\n]/)[0]) ? 'red' : 'read'
+  if (w === 'and' || w === 'or' || w === 'but') {
+    // "We opened the file and read it": the first verb sets the tense.
+    const [subject, verb] = all.slice(0, 2).map(x => x.toLowerCase())
+    return (READ_SUBJECT_PAST.has(subject ?? '') || READ_SUBJECT.has(subject ?? '')) && PAST_VERB.test(verb ?? '') ? 'red' : 'read'
+  }
+  // A name mid-sentence: "SpeakIt read it to you."
+  if (/^[A-Z]/.test(raw) && i > 0 && /^\s+(?:it|them|the|a|an|this|that|these|those|your|my|our|its|both|all|every|each|through|over)\b/i.test(after)) return 'red'
+  return 'read'
+}
+
+/** Respells past-tense "read" as "red". Leaves read-only, read(), readFile and reread alone. */
+function readTense(text: string, lex: Lexicon): string {
+  if (lex.terms.has('read') || lex.terms.has('Read')) return text // the person's own fix wins
+  return text.replace(/(?<![A-Za-z0-9_.\/'’-])read(?![A-Za-z0-9_'’(-]|\.[A-Za-z])/g, (found, at: number, all: string) =>
+    readSound(all.slice(Math.max(0, at - 200), at), all.slice(at + found.length, at + found.length + 200)) === 'red' ? 'red' : found,
+  )
+}
+
 /** The reply as it should sound: cleaned, then each term and identifier read by the dictionary. */
 export function toSpeech(text: string, lexicon: Lexicon): string {
-  const spoken = applyLexicon(cleanMarkdown(text), lexicon)
+  const spoken = applyLexicon(readTense(cleanMarkdown(text), lexicon), lexicon)
   return spoken
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([.,;:!?])(?=\s|$)/g, '$1') // "Command ." from a symbol's padding; .gitignore keeps its space
