@@ -22,6 +22,7 @@
   "stdout": "standard out",
   "stderr": "standard error",
   "stdin": "standard in",
+  "opt-in": "opt in",
   "src": "source",
   "i18n": "internationalization",
   "README": "reed me",
