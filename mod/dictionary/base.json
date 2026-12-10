@@ -22,6 +22,8 @@
   "stdout": "standard out",
   "stderr": "standard error",
   "stdin": "standard in",
+  "src": "source",
+  "i18n": "internationalization",
   "regex": "rej ex",
   "async": "a sink",
   "repo": "reepo",

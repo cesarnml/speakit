@@ -170,6 +170,8 @@ function cleanMarkdown(input: string): string {
   text = text.replace(/<br\s*\/?>/g, ' ')
   text = text.replace(new RegExp(`</?(?:${HTML_TAGS})(?:\\s[^>\\n]*)?/?>`, 'g'), '')
 
+  text = readTables(text)
+
   const lines = text.split('\n').flatMap(line => {
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) return [] // a rule
     if (/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line) && line.includes('-') && line.includes('|')) return []
@@ -195,6 +197,41 @@ function cleanMarkdown(input: string): string {
     return [out]
   })
   return lines.join('\n').replace(/\u0001(\d+)\u0001/g, (_m, i: string) => codes[Number(i)] ?? '')
+}
+
+const TABLE_ROW = /^\s*\|.*\|\s*$|^[^|\n]*[^\\|\n]\|[^\n]*$/
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+const isTableLine = (line: string) => line.includes('|') && TABLE_ROW.test(line)
+/** A header row's names; a column only numbering the rows (#, No.) has none worth saying. */
+const columnsOf = (row: string) =>
+  row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/)
+    .map(c => stripEmphasis(c.trim().replace(/\\\|/g, '|')).replace(/[.:]+$/, ''))
+    .filter(c => c !== '' && !/^(#|no|n)$/i.test(c))
+
+/**
+ * A table is named, not read: heard cell by cell it is a spreadsheet read aloud. One line says how
+ * many rows and what its columns are, as a code block says how long it is, so the listener knows
+ * there is one to look at. "| Term | Says |" over two rows → "A table, two rows: Term, Says."
+ */
+function readTables(text: string): string {
+  const lines = text.split('\n')
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const head = lines[i] ?? ''
+    const rule = lines[i + 1] ?? ''
+    if (!(isTableLine(head) && TABLE_RULE.test(rule) && rule.includes('-') && rule.includes('|'))) {
+      out.push(head)
+      continue
+    }
+    let j = i + 2
+    while (j < lines.length && isTableLine(lines[j] ?? '')) j++
+    const rows = j - i - 2
+    const columns = columnsOf(head)
+    const size = rows === 0 ? '' : `, ${(rows <= 20 && COUNT_WORDS[rows - 1]) || rows} ${rows === 1 ? 'row' : 'rows'}`
+    out.push(`A table${size}${columns.length > 0 ? `: ${columns.join(', ')}` : ''}.`)
+    i = j - 1
+  }
+  return out.join('\n')
 }
 
 function stripEmphasis(s: string): string {

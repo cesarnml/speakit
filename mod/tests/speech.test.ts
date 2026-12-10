@@ -39,8 +39,16 @@ test('inline code keeps its words; identifiers split into words', () => {
   expect(toSpeech('A plain Word, an ID, and v2 stay as they are.', none)).toBe('A plain Word, an ID, and v2 stay as they are.')
 })
 
-test('table rows read as lists; html tags go', () => {
-  expect(toSpeech('| Name | Size |\n| --- | ---: |\n| a | 1 |', none)).toBe('Name, Size.\na, 1.')
+test('a table is named in one line, its rows not read; html tags go', () => {
+  expect(toSpeech('| Name | Size |\n| --- | ---: |\n| a | 1 |', none)).toBe('A table, one row: Name, Size.')
+  const rows = Array.from({ length: 20 }, (_, i) => `| ${i + 1} | \`t${i}\` | sound | ✓ |`)
+  const table = ['| # | **Term** | Sounds like | |', '|---|---|---|---|', ...rows].join('\n')
+  expect(toSpeech(`Pick from these:\n\n${table}\n\nDone.`, none)).toBe(
+    'Pick from these:\n\nA table, twenty rows: Term, Sounds like.\n\nDone.',
+  )
+  expect(toSpeech('a | b\n--|--\n1 | 2\n3 | 4', none)).toBe('A table, two rows: a, b.') // no outer pipes
+  expect(toSpeech('| a | b |\n|---|---|', none)).toBe('A table: a, b.')
+  expect(toSpeech('Use a | b to pipe.', none)).toBe('Use a | b to pipe.') // a pipe in prose is no table
   expect(toSpeech('One<br>two <kbd>Esc</kbd>.', none)).toBe('One two Esc.')
 })
 
