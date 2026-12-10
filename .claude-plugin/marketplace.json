@@ -1,5 +1,13 @@
 {
   "name": "speakit",
-  "owner": { "name": "CesarNML" },
-  "plugins": [{ "name": "speakit", "source": "./mod" }]
+  "owner": {
+    "name": "CesarNML"
+  },
+  "plugins": [
+    {
+      "name": "speakit",
+      "source": "./mod",
+      "description": "Reads each Claude Code reply aloud the moment it finishes, with a player above the prompt and an open dictionary that says developer terms right. macOS."
+    }
+  ]
 }

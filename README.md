@@ -30,7 +30,8 @@ Claude Code ──reply──▶ SpeakIt mod ──cleaned text──▶ sayit C
 In Claude Code:
 
 ```
-/plugin install speakit --marketplace cesarnml/speakit
+/plugin marketplace add cesarnml/speakit
+/plugin install speakit@speakit
 ```
 
 Or paste this into a Claude Code session and let Claude install it:
@@ -54,7 +55,7 @@ In the desktop app: click + next to the prompt box, then Plugins, Add marketplac
 
 ## Still to come
 
-- Session rules: read only the session on screen, unread markers, split view.
+- Session rules: unread markers, split view.
 - A marketplace listing.
 
 ## Contributing pronunciations
