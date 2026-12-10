@@ -79,7 +79,7 @@ Check each list's CONTRIBUTING right before submitting; rules change. One entry 
 | | ComposioHQ/awesome-claude-plugins | todo | |
 | | jqueryscript/awesome-claude-code | todo | |
 | 2026-12-11 | dev.to | **posted**: "Stop reading Claude. Listen instead." (tags claude, ai, opensource, productivity; og.jpg cover, player-bar image) | https://dev.to/cesarnml/stop-reading-claude-listen-instead-39i1 |
-| | LinkedIn | todo | |
+| 2026-12-10 | LinkedIn | **posted** (link card shows the old title "SpeakIt: stop reading Claude. Listen."; 107 impressions at 3 h) | linkedin.com/in/cesarnml/recent-activity |
 | | r/ClaudeAI | todo | |
 | | r/ClaudeCode | todo | |
 | | Show HN | todo | |
