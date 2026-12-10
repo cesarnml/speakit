@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>SpeakIt: Claude Code reads its replies to you</title>
 <meta name="description" content="A Claude Code mod that reads each reply aloud when it finishes, and says developer terms the way developers say them. Free and open source, for macOS.">
 <meta property="og:title" content="SpeakIt: Claude Code reads its replies to you">
@@ -14,137 +15,179 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
+  /* Dark first; a light page for people whose system is set to light. */
   :root {
-    --paper: #F6F5F0;
-    --ink: #14181A;
+    --bg: #14181A;
+    --surface: #1B2124;
+    --raised: #242C30;
+    --line: #2F393D;
+    --text: #ECEAE3;
+    --muted: #9EA8AB;
     --teal: #13A08F;
-    --teal-text: #0E7C6F;
-    --slate: #5A6265;
-    --line: #DCDAD2;
-    --panel: #ECEAE3;
+    --teal-text: #4FD1BE;
+    --on-teal: #06110E;
+    --hl: rgba(79, 209, 190, .28);
+    --glow: rgba(19, 160, 143, .24);
+    --shell: #0F1315;
+    --shell-text: #DDE3E1;
+    --shell-line: #2A3337;
     --sans: 'Space Grotesk', system-ui, sans-serif;
     --mono: 'JetBrains Mono', ui-monospace, monospace;
   }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body {
-    margin: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font: 400 18px/1.6 var(--sans);
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #F6F5F0;
+      --surface: #FBFAF7;
+      --raised: #ECEAE3;
+      --line: #DCDAD2;
+      --text: #14181A;
+      --muted: #5A6265;
+      --teal-text: #0E7C6F;
+      --on-teal: #FFFFFF;
+      --hl: rgba(19, 160, 143, .22);
+      --glow: rgba(19, 160, 143, .15);
+      --shell: #14181A;
+      --shell-text: #ECEAE3;
+      --shell-line: #2F393D;
+    }
+    .plays button.ours { background: var(--teal-text); border-color: var(--teal-text); }
   }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 18px/1.6 var(--sans); }
   a { color: var(--teal-text); text-underline-offset: 3px; }
-  a:hover { color: var(--ink); }
+  a:hover { color: var(--text); }
   :focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; border-radius: 4px; }
   code, kbd { font-family: var(--mono); font-size: .88em; }
-  p code { background: var(--panel); padding: .1em .35em; border-radius: 4px; }
+  p code, li code { background: var(--raised); padding: .1em .35em; border-radius: 4px; }
 
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
 
   /* Header */
-  .top { display: flex; align-items: center; justify-content: space-between; padding: 28px 0; }
-  .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 21px; letter-spacing: -.01em; }
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 26px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 21px; letter-spacing: -.01em; }
   .brand img { width: 34px; height: 34px; }
-  .top nav a { color: var(--ink); font-weight: 500; text-decoration: none; margin-left: 24px; }
+  .top nav a { color: var(--text); font-weight: 500; text-decoration: none; margin-left: 24px; }
   .top nav a:hover { color: var(--teal-text); }
 
-  /* Hero */
-  .hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 48px; align-items: start; padding: 48px 0 88px; }
-  h1 { font-size: clamp(42px, 6vw, 68px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; margin: 0 0 24px; }
-  .lede { font-size: 21px; line-height: 1.5; color: var(--slate); margin: 0 0 32px; max-width: 34ch; }
-
-  .shell {
-    background: var(--ink); color: var(--paper); border-radius: 12px;
-    padding: 18px 20px; font: 400 15px/1.75 var(--mono); overflow-x: auto;
+  /* Hero: the pitch on the left, Claude Code reading a reply on the right */
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 56px; align-items: center; padding: 36px 0 100px; position: relative; isolation: isolate; }
+  .hero::before {
+    content: ''; position: absolute; z-index: -1; right: -12%; top: -25%; width: 72%; height: 140%;
+    background: radial-gradient(closest-side, var(--glow), transparent);
+    pointer-events: none;
   }
+  .wave { display: block; width: 132px; height: 22px; margin: 0 0 22px; color: var(--teal); }
+  h1 { font-size: clamp(42px, 5.6vw, 70px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; margin: 0 0 24px; }
+  .lede { font-size: 20px; line-height: 1.55; color: var(--muted); margin: 0 0 30px; max-width: 36ch; }
+
+  .shell { background: var(--shell); color: var(--shell-text); border: 1px solid var(--shell-line); border-radius: 12px; padding: 16px 18px; font: 400 14px/1.75 var(--mono); }
   .shell .cmd { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
   .shell .cmd span { min-width: 0; overflow-wrap: anywhere; }
-  .shell .cmd button { flex: none; }
   .shell .cmd span::before { content: '$ '; color: var(--teal); }
-  .shell .note { color: #9AA3A6; white-space: normal; }
+  .shell .cmd.slash span::before { content: ''; }
   .shell button {
-    font: 500 13px var(--sans); color: var(--paper); background: transparent;
-    border: 1px solid #3A4245; border-radius: 6px; padding: 2px 10px; cursor: pointer;
+    flex: none; font: 500 13px var(--sans); color: var(--shell-text); background: transparent;
+    border: 1px solid #3A4549; border-radius: 6px; padding: 2px 10px; cursor: pointer;
   }
-  .shell button:hover { border-color: var(--teal); }
-  .ask { margin: 18px 0 0; }
-  .ask-label { margin: 0 0 8px; font-size: 15px; color: var(--slate); }
-  .ask-box { display: flex; gap: 16px; align-items: flex-start; border: 1.5px solid var(--ink); border-radius: 12px; padding: 14px 16px; background: #FBFAF7; }
-  .ask-box p { margin: 0; font-size: 15px; line-height: 1.5; }
-  .ask-box button { flex: none; font: 500 13px var(--sans); background: var(--ink); color: var(--paper); border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
-  .ask-box button:hover { background: var(--teal-text); }
-  .body .ask { margin: 0 0 24px; }
-  .hero .shell { font-size: 13.5px; padding: 16px 18px; }
-  .hero .small { font-size: 15px; color: var(--slate); margin-top: 14px; }
+  .shell button:hover { border-color: var(--teal); color: #4FD1BE; }
 
-  /* The pronunciation board */
-  .board { border: 2px solid var(--ink); border-radius: 16px; background: #FBFAF7; overflow: hidden; }
-  .board h2 { font-size: 17px; font-weight: 600; margin: 0; padding: 16px 22px; border-bottom: 2px solid var(--ink); letter-spacing: 0; }
-  .row { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: center; padding: 14px 22px; border-bottom: 1px solid var(--line); }
-  .row:last-of-type { border-bottom: 0; }
-  .term { font: 500 clamp(22px, 2.6vw, 28px)/1.2 var(--mono); letter-spacing: -.02em; }
-  .said { grid-column: 1; font-size: 17px; color: var(--teal-text); }
-  .said::before { content: 'said '; color: var(--slate); }
-  .plays { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 8px; }
-  .plays button {
-    font: 500 14px var(--sans); border-radius: 999px; padding: 7px 14px; cursor: pointer;
-    border: 1.5px solid var(--ink); background: transparent; color: var(--ink);
-  }
-  .plays button.ours { background: var(--teal-text); border-color: var(--teal-text); color: #fff; }
-  .plays button:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-  .plays button[aria-pressed="true"] { box-shadow: 0 0 0 3px rgba(19,160,143,.35); }
-  .board .foot { font-size: 14px; color: var(--slate); padding: 12px 22px; background: var(--panel); margin: 0; }
-  .no-voice .plays { display: none; }
+  .ask { margin: 18px 0 0; }
+  .ask-label { margin: 0 0 8px; font-size: 15px; color: var(--muted); }
+  .ask-box { display: flex; gap: 16px; align-items: flex-start; border: 1px dashed var(--teal); border-radius: 12px; padding: 14px 16px; background: var(--surface); }
+  .ask-box p { margin: 0; font-size: 15px; line-height: 1.5; }
+  .ask-box button { flex: none; font: 500 13px var(--sans); color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+  .ask-box button:hover { border-color: var(--teal); color: var(--teal-text); }
+  .hero .shell { font-size: 13px; padding: 15px 16px; }
+  .hero .small { font-size: 15px; color: var(--muted); margin: 16px 0 0; }
+
+  /* The live mock of Claude Code */
+  .app { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 30px 80px -30px rgba(0,0,0,.6); overflow: hidden; }
+  .app-bar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .app-bar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+  .app-bar span { margin-left: 10px; }
+  .chat { padding: 26px 22px 8px; min-height: 262px; }
+  .you { margin: 0 0 18px auto; width: fit-content; max-width: 80%; background: var(--raised); border-radius: 12px; padding: 9px 14px; font-size: 15.5px; }
+  .reply { margin: 0; font-size: 16px; line-height: 1.9; }
+  .reply .w { transition: opacity .2s; }
+  .reply .w.hidden { opacity: 0; }
+  .reply code.w { background: var(--raised); padding: .12em .3em; border-radius: 4px; font-size: .86em; }
+
+  .heard { margin: 18px 4px 0; font-size: 15px; line-height: 1.75; color: var(--muted); }
+  .heard b { display: block; font-weight: 500; color: var(--text); margin-bottom: 4px; }
+  .heard .h { border-radius: 4px; transition: background .12s, color .12s; }
+  .heard .fix { color: var(--teal-text); font-weight: 500; }
+  .heard .h.now { background: var(--hl); box-shadow: 0 0 0 3px var(--hl); color: var(--text); }
+  .band { display: flex; align-items: center; gap: 12px; margin: 10px 14px 0; padding: 9px 12px; border-radius: 10px; background: var(--raised); font: 500 14px var(--sans); opacity: 0; transform: translateY(6px); transition: opacity .35s, transform .35s; }
+  .band.on { opacity: 1; transform: none; }
+  .band .chip { color: var(--teal-text); font-weight: 600; white-space: nowrap; }
+  .band .ctl { display: flex; gap: 10px; color: var(--muted); font-size: 14px; }
+  .band .bar { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .band .bar i { display: block; height: 100%; width: 0; background: var(--teal); border-radius: 2px; }
+  .band .time { font: 400 12.5px var(--mono); color: var(--muted); white-space: nowrap; }
+  .prompt { margin: 10px 14px 14px; border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; color: var(--muted); font-size: 15px; }
+  .app-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 16px 14px; font-size: 13.5px; color: var(--muted); }
+  .app-foot button { font: 500 13.5px var(--sans); color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; cursor: pointer; }
+  .app-foot button:hover { border-color: var(--teal); color: var(--teal-text); }
 
   /* Sections */
-  section { padding: 72px 0; border-top: 1px solid var(--line); }
-  .cols { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 48px; }
-  h2.sec { font-size: 30px; line-height: 1.15; letter-spacing: -.02em; font-weight: 600; margin: 0; }
-  .body { max-width: 66ch; }
+  section { padding: 80px 0; border-top: 1px solid var(--line); }
+  .cols { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 48px; }
+  h2.sec { font-size: 32px; line-height: 1.12; letter-spacing: -.02em; font-weight: 600; margin: 0; }
+  .body { max-width: 68ch; }
   .body p { margin: 0 0 18px; }
   .body p:last-child { margin-bottom: 0; }
 
+  /* Hear the difference */
+  .board { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: center; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  .row:last-of-type { border-bottom: 0; }
+  .term-big { font: 500 clamp(22px, 2.6vw, 28px)/1.2 var(--mono); letter-spacing: -.02em; }
+  .said { grid-column: 1; font-size: 16px; color: var(--teal-text); }
+  .said::before { content: 'said '; color: var(--muted); }
+  .plays { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 8px; }
+  .plays button { font: 500 14px var(--sans); border-radius: 999px; padding: 7px 14px; cursor: pointer; border: 1.5px solid var(--line); background: transparent; color: var(--text); }
+  .plays button.ours { background: var(--teal); border-color: var(--teal); color: var(--on-teal); }
+  .plays button:hover { border-color: var(--teal-text); }
+  .plays button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--glow); }
+  .board .foot { font-size: 14px; color: var(--muted); padding: 12px 22px; background: var(--raised); margin: 0; }
+  .no-voice .plays, .no-voice .app-foot button { display: none; }
+
   ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0 0 22px; }
   ol.steps li { counter-increment: s; position: relative; padding: 0 0 22px 56px; }
-  ol.steps li::before {
-    content: counter(s); position: absolute; left: 0; top: -2px;
-    width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--teal);
-    display: grid; place-items: center; font-weight: 600; color: var(--teal-text);
-  }
+  ol.steps li::before { content: counter(s); position: absolute; left: 0; top: -2px; width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--teal); display: grid; place-items: center; font-weight: 600; color: var(--teal-text); }
   ol.steps li:not(:last-child)::after { content: ''; position: absolute; left: 17px; top: 38px; bottom: 6px; width: 2px; background: var(--line); }
   ol.steps strong { font-weight: 600; }
 
-  /* The player, drawn */
-  .band {
-    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-    background: #1E2427; color: #E8E6DF; border-radius: 12px; padding: 12px 16px; margin: 0 0 24px;
-    font: 500 15px var(--sans);
-  }
-  .band .chip { color: var(--teal); font-weight: 600; }
-  .band .ctl { display: flex; gap: 12px; font-size: 17px; }
-  .band .bar { flex: 1 1 120px; height: 4px; background: #3A4245; border-radius: 2px; position: relative; min-width: 100px; }
-  .band .bar i { position: absolute; inset: 0 45% 0 0; background: var(--teal); border-radius: 2px; }
-  .band .time { font-family: var(--mono); font-size: 13px; color: #B5BCBE; }
-  .band .speed { border: 1px solid #5A6265; border-radius: 5px; padding: 0 6px; font-size: 13px; }
-
+  figure.shot { margin: 0 0 26px; }
+  figure.shot img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+  figure.shot figcaption { font-size: 14px; color: var(--muted); margin-top: 8px; }
   .rules { margin: 0; padding-left: 1.1em; }
   .rules li { margin-bottom: 10px; }
-  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 .35em; background: #fff; }
+  .rules li::marker { color: var(--teal); }
+  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 .35em; background: var(--raised); }
 
   .say .shell { margin: 0 0 24px; }
 
-  .voices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 0 0 8px; }
-  .voice { border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; background: #FBFAF7; }
-  .voice.best { border: 2px solid var(--teal); }
+  /* Tips */
+  .tips { display: grid; gap: 28px; }
+  .tip h3 { margin: 0 0 6px; font-size: 19px; font-weight: 600; }
+  .tip p { margin: 0 0 10px; }
+  .tip .ask { margin: 12px 0 0; }
+
+  .voices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .voice { border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; background: var(--surface); }
+  .voice.best { border: 1.5px solid var(--teal); }
   .voice h3 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
-  .voice p { margin: 0; font-size: 16px; color: var(--slate); }
+  .voice p { margin: 0; font-size: 16px; color: var(--muted); }
   .voice p + p { margin-top: 10px; }
 
-  footer { border-top: 1px solid var(--line); padding: 32px 0 56px; color: var(--slate); font-size: 15px; }
+  .body .ask { margin: 0 0 24px; }
+  footer { border-top: 1px solid var(--line); padding: 32px 0 56px; color: var(--muted); font-size: 15px; }
   footer .wrap { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
 
-  @media (max-width: 880px) {
-    .hero { grid-template-columns: 1fr; gap: 44px; padding-top: 24px; }
+  @media (max-width: 920px) {
+    .hero { grid-template-columns: 1fr; gap: 48px; padding-top: 16px; }
     .cols { grid-template-columns: 1fr; gap: 20px; }
     .voices { grid-template-columns: 1fr; }
   }
@@ -154,9 +197,12 @@
     .row { grid-template-columns: 1fr; }
     .plays { grid-column: 1; grid-row: auto; margin-top: 6px; }
     .top nav a:first-child { display: none; }
+    .band .ctl { display: none; }
+    .chat { padding: 22px 16px 6px; min-height: 320px; }
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .plays button { transition: background .15s, color .15s; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .band, .reply .w, .heard .h { transition: none; }
   }
 </style>
 </head>
@@ -172,6 +218,7 @@
 <main>
   <div class="wrap hero">
     <div>
+      <svg class="wave" viewBox="0 0 132 22" aria-hidden="true"><path d="M3 11q8-14 16 0t16 0t16 0t16 0t16 0t16 0t16 0t16 0" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>
       <h1>Claude Code reads its replies to you.</h1>
       <p class="lede">SpeakIt is a Claude Code mod that reads each reply aloud as soon as it finishes. It says developer terms the way developers say them, and you can teach it the ones it gets wrong.</p>
       <div class="shell" aria-label="Install commands">
@@ -185,35 +232,48 @@
       <p class="small">Free and open source (MIT). macOS, in the Claude desktop app or the terminal. Sounds best with <a href="https://github.com/callebtc/sayit">SayIt</a>.</p>
     </div>
 
-    <div class="board" id="board">
-      <h2>Hear the difference</h2>
-      <div class="row">
-        <div class="term">kubectl</div><div class="said">kube control</div>
-        <div class="plays"><button type="button" data-say="kubectl">As written</button><button type="button" class="ours" data-say="kube control">SpeakIt</button></div>
+    <div>
+    <div class="app" id="app" role="img" aria-label="A Claude Code session: a reply finishes and the SpeakIt player appears above the prompt and reads it.">
+      <div class="app-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude Code</span></div>
+      <div class="chat" aria-hidden="true">
+        <p class="you">Why does my web pod keep restarting?</p>
+        <p class="reply" id="reply"></p>
       </div>
-      <div class="row">
-        <div class="term">nginx</div><div class="said">N gin X</div>
-        <div class="plays"><button type="button" data-say="nginx">As written</button><button type="button" class="ours" data-say="N gin X">SpeakIt</button></div>
+      <div class="band" id="band" aria-hidden="true">
+        <span class="chip">〰 SpeakIt</span>
+        <span class="ctl"><span>↺</span><span>⏸</span><span>■</span><span>↻</span></span>
+        <span class="bar"><i id="fill"></i></span>
+        <span class="time" id="time">0:00 / 0:00</span>
       </div>
-      <div class="row">
-        <div class="term">PostgreSQL</div><div class="said">post gress Q L</div>
-        <div class="plays"><button type="button" data-say="PostgreSQL">As written</button><button type="button" class="ours" data-say="post gress Q L">SpeakIt</button></div>
-      </div>
-      <div class="row">
-        <div class="term">useEffect</div><div class="said">use effect</div>
-        <div class="plays"><button type="button" data-say="useEffect">As written</button><button type="button" class="ours" data-say="use effect">SpeakIt</button></div>
-      </div>
-      <div class="row">
-        <div class="term">chmod</div><div class="said">change mod</div>
-        <div class="plays"><button type="button" data-say="chmod">As written</button><button type="button" class="ours" data-say="change mod">SpeakIt</button></div>
-      </div>
-      <div class="row">
-        <div class="term">⌃⌥P</div><div class="said">Control Option P</div>
-        <div class="plays"><button type="button" data-say="⌃⌥P">As written</button><button type="button" class="ours" data-say="Control Option P">SpeakIt</button></div>
-      </div>
-      <p class="foot">These play in your browser's voice. In Claude Code, SayIt reads with a much more natural one.</p>
+      <div class="prompt" aria-hidden="true">Reply to Claude…</div>
+      <div class="app-foot"><span>The player reads each reply as it finishes.</span><button type="button" id="hear">Hear this reply</button></div>
+    </div>
+    <p class="heard" id="heard"><b>What your Mac hears, with the dictionary fixes in teal:</b></p>
     </div>
   </div>
+
+  <section>
+    <div class="wrap cols">
+      <h2 class="sec">Hear the difference</h2>
+      <div class="body">
+        <div class="board" id="board">
+          <div class="row"><div class="term-big">kubectl</div><div class="said">kube control</div>
+            <div class="plays"><button type="button" data-say="kubectl">As written</button><button type="button" class="ours" data-say="kube control">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">nginx</div><div class="said">N gin X</div>
+            <div class="plays"><button type="button" data-say="nginx">As written</button><button type="button" class="ours" data-say="N gin X">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">PostgreSQL</div><div class="said">post gress Q L</div>
+            <div class="plays"><button type="button" data-say="PostgreSQL">As written</button><button type="button" class="ours" data-say="post gress Q L">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">useEffect</div><div class="said">use effect</div>
+            <div class="plays"><button type="button" data-say="useEffect">As written</button><button type="button" class="ours" data-say="use effect">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">chmod</div><div class="said">change mod</div>
+            <div class="plays"><button type="button" data-say="chmod">As written</button><button type="button" class="ours" data-say="change mod">SpeakIt</button></div></div>
+          <div class="row"><div class="term-big">⌃⌥P</div><div class="said">Control Option P</div>
+            <div class="plays"><button type="button" data-say="⌃⌥P">As written</button><button type="button" class="ours" data-say="Control Option P">SpeakIt</button></div></div>
+          <p class="foot">These play in your browser's voice. In Claude Code, SayIt reads with a much more natural one.</p>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <section>
     <div class="wrap cols">
@@ -233,13 +293,10 @@
     <div class="wrap cols">
       <h2 class="sec">A player above the prompt</h2>
       <div class="body">
-        <div class="band" role="img" aria-label="The SpeakIt player: back 10 seconds, pause, stop, ahead 10 seconds, a progress bar, 0:16 of 0:29, speed 1x">
-          <span class="chip">〰 SpeakIt</span>
-          <span class="ctl" aria-hidden="true"><span>↺10</span><span>⏸</span><span>■</span><span>10↻</span></span>
-          <span class="bar" aria-hidden="true"><i></i></span>
-          <span class="time" aria-hidden="true">0:16 / 0:29</span>
-          <span class="speed" aria-hidden="true">1×</span>
-        </div>
+        <figure class="shot">
+          <img src="player.png" width="1230" height="104" alt="The SpeakIt player in the Claude desktop app, above the prompt box: back 10 seconds, pause, stop, ahead 10 seconds, a progress bar at 0:16 of 0:29, and the speed, 1x.">
+          <figcaption>The player in the Claude desktop app, partway through a reply.</figcaption>
+        </figure>
         <ul class="rules">
           <li>Skip back or ahead 10 seconds, pause, stop, click anywhere on the bar, or change the speed.</li>
           <li><kbd>⌃⌥P</kbd> (Control Option P) plays the last reply, or pauses and resumes it, in the Claude desktop app.</li>
@@ -257,12 +314,42 @@
       <div class="body">
         <p>Fix it in one line, right in Claude Code. The fix applies from the next reply.</p>
         <div class="shell" aria-label="SpeakIt commands">
-          <div class="cmd"><span>/speakit say Ghostty ghost tee</span></div>
-          <div class="cmd"><span>/speakit list</span></div>
-          <div class="cmd"><span>/speakit forget Ghostty</span></div>
+          <div class="cmd slash"><span>/speakit say Ghostty ghost tee</span></div>
+          <div class="cmd slash"><span>/speakit list</span></div>
+          <div class="cmd slash"><span>/speakit forget Ghostty</span></div>
         </div>
-        <p>Or tell Claude a word sounds wrong, and it saves the fix for you.</p>
-        <p>Your fixes live in <code>~/.config/speakit/dictionary.json</code> and always beat the built-in dictionary. They stay on your Mac. If a fix would help everyone, <a href="https://github.com/cesarnml/speakit/issues">open an issue</a> or send a pull request to the <a href="https://github.com/cesarnml/speakit/tree/main/mod/dictionary">shared dictionary</a>.</p>
+        <p>Your fixes live in <code>~/.config/speakit/dictionary.json</code> and always beat the built-in dictionary. They stay on your Mac until you choose to share them.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="tips">
+    <div class="wrap cols">
+      <h2 class="sec">Tips</h2>
+      <div class="body tips">
+        <div class="tip">
+          <h3>Let Claude fix it</h3>
+          <p>You don't need the command. Say "you're saying Ghostty wrong, it's ghost tee" and Claude saves the fix to your dictionary.</p>
+        </div>
+        <div class="tip">
+          <h3>Spell it the way it sounds</h3>
+          <p>Write letters you say one by one with spaces, like <code>C L I</code>. Break odd words into common ones, like <code>kube control</code>. If the voice still stumbles, try another spelling: nginx reads best as <code>N gin X</code>.</p>
+        </div>
+        <div class="tip">
+          <h3>Mind the capitals</h3>
+          <p>An entry written all in lowercase matches any case, so <code>nginx</code> also catches Nginx. An entry with capitals matches only that exact spelling, which keeps <code>Go</code> the language apart from go the verb.</p>
+        </div>
+        <div class="tip">
+          <h3>Fix a phrase when the word depends on context</h3>
+          <p>Put an equals sign between the phrase and its sound: <code>/speakit say lives next to = livz next to</code>. A phrase wins over its single words.</p>
+        </div>
+        <div class="tip">
+          <h3>Share your fixes without leaving Claude Code</h3>
+          <p>When your dictionary has fixes other developers would want, paste this into Claude Code. It drafts a GitHub issue with them and shows it to you before anything is posted.</p>
+          <div class="ask">
+            <div class="ask-box"><p>Read my SpeakIt dictionary at ~/.config/speakit/dictionary.json. Pick the entries that would help other developers, leaving out anything personal like names. Draft a GitHub issue for cesarnml/speakit titled "Dictionary: new entries" that lists each term and how it should sound. Show me the draft, and open it with gh only after I say yes.</p><button type="button" data-copy="Read my SpeakIt dictionary at ~/.config/speakit/dictionary.json. Pick the entries that would help other developers, leaving out anything personal like names. Draft a GitHub issue for cesarnml/speakit titled &quot;Dictionary: new entries&quot; that lists each term and how it should sound. Show me the draft, and open it with gh only after I say yes.">Copy</button></div>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -315,12 +402,93 @@
 </footer>
 
 <script>
-  // The board speaks with the browser's own voice; without one, it hides its buttons.
   const synth = window.speechSynthesis
-  if (!synth) document.getElementById('board').classList.add('no-voice')
+  if (!synth) document.body.classList.add('no-voice')
+
+  // ── The live mock: a reply streams in, the player appears and reads it ──
+  // Each piece: [written, said, kind]. A `said` marks a dictionary fix; kind 'code' is inline code.
+  const REPLY = [
+    ['The'], ['pod'], ['keeps'], ['restarting'], ['because'], ['nginx', 'N gin X'], ["can't"], ['find'], ['its'], ['config.'],
+    ['Run'], ['kubectl', 'kube control', 'code'], ['describe', null, 'code'], ['pod', null, 'code'], ['web', null, 'code'],
+    ['and'], ['look'], ['at'], ['the'], ['events:'], ['the'], ['ConfigMap', 'Config Map'], ['is'], ['mounted'], ['at'], ['the'], ['wrong'], ['path.'],
+    ['Fix'], ['mountPath', 'mount Path'], ['in'], ['deployment.yaml,', null, 'code'], ['then'], ['run'], ['kubectl', 'kube control', 'code'], ['apply', null, 'code'], ['again.'],
+  ]
+  const reply = document.getElementById('reply'), band = document.getElementById('band')
+  const fill = document.getElementById('fill'), time = document.getElementById('time')
+  const written = REPLY.map(([w, , kind]) => {
+    const el = document.createElement(kind === 'code' ? 'code' : 'span')
+    el.textContent = w.replace(/,$/, '')
+    el.className = 'w'
+    reply.append(el, w.endsWith(',') ? ', ' : ' ')
+    return el
+  })
+  const heard = document.getElementById('heard')
+  const words = REPLY.map(([w, said]) => {
+    const el = document.createElement('span')
+    el.textContent = (said ?? w).replace(/,$/, '')
+    el.className = 'h' + (said ? ' fix' : '')
+    heard.append(el, w.endsWith(',') ? ', ' : ' ')
+    return el
+  })
+  const SPOKEN = REPLY.map(([w, said]) => said ?? w).join(' ')
+  const PACE = 360 // ms a word, about a voice's pace at 1x
+  const total = Math.round(words.length * PACE / 1000)
+  const clock = s => `0:${String(s).padStart(2, '0')}`
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  let timers = []
+  const later = (ms, fn) => timers.push(setTimeout(fn, ms))
+  const stopAll = () => { timers.forEach(clearTimeout); timers = []; if (synth) synth.cancel() }
+
+  function at(i) {
+    words.forEach((el, j) => { el.classList.toggle('now', j === i); el.classList.toggle('read', j < i) })
+    fill.style.width = `${Math.min(100, (i + 1) / words.length * 100)}%`
+    time.textContent = `${clock(Math.round((i + 1) * PACE / 1000))} / ${clock(total)}`
+  }
+  function reset(showText) {
+    words.forEach(el => el.classList.remove('now', 'read'))
+    written.forEach(el => el.classList.toggle('hidden', !showText))
+    band.classList.remove('on'); fill.style.width = '0%'; time.textContent = `0:00 / ${clock(total)}`
+  }
+  function read(from) {
+    later(from, () => band.classList.add('on'))
+    words.forEach((_, i) => later(from + 500 + i * PACE, () => at(i)))
+    later(from + 500 + words.length * PACE + 300, () => words.forEach(el => el.classList.remove('now', 'read')))
+  }
+  function loop() {
+    stopAll(); reset(false)
+    written.forEach((el, i) => later(300 + i * 45, () => el.classList.remove('hidden')))
+    const done = 300 + words.length * 45 + 600
+    read(done)
+    later(done + 500 + words.length * PACE + 3500, loop)
+  }
+  function showStill() { reset(true); band.classList.add('on'); fill.style.width = '40%' }
+  if (still) showStill()
+  else loop()
+
+  document.getElementById('hear').addEventListener('click', () => {
+    stopAll(); reset(true); band.classList.add('on')
+    const u = new SpeechSynthesisUtterance(SPOKEN)
+    u.lang = 'en-US'
+    // Follow the voice word by word where the browser reports it; otherwise keep the usual pace.
+    const starts = []; let pos = 0
+    REPLY.forEach(([w, said]) => { starts.push(pos); pos += (said ?? w).length + 1 })
+    let followed = false
+    u.onboundary = e => {
+      if (e.name && e.name !== 'word') return
+      if (!followed) { followed = true; timers.forEach(clearTimeout); timers = [] }
+      let i = 0
+      while (i + 1 < starts.length && starts[i + 1] <= e.charIndex) i++
+      at(i)
+    }
+    u.onend = () => { words.forEach(el => el.classList.remove('now', 'read')); if (!still) later(2500, loop) }
+    synth.speak(u)
+    words.forEach((_, i) => later(i * PACE, () => { if (!followed) at(i) }))
+  })
+
+  // ── Hear the difference ──
   let pressed = null
   document.querySelectorAll('[data-say]').forEach(b => b.addEventListener('click', () => {
-    synth.cancel()
+    if (synth) synth.cancel()
     if (pressed) pressed.setAttribute('aria-pressed', 'false')
     const u = new SpeechSynthesisUtterance(b.dataset.say)
     u.lang = 'en-US'
@@ -329,11 +497,10 @@
     pressed = b
     synth.speak(u)
   }))
+
   document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(b.dataset.copy)
-      b.textContent = 'Copied'
-    } catch { b.textContent = 'Select and copy' }
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied' }
+    catch { b.textContent = 'Select and copy' }
     setTimeout(() => (b.textContent = 'Copy'), 1600)
   }))
 </script>
