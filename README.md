@@ -1,67 +1,119 @@
-# SpeakIt
+<div align="center">
 
-Claude Code reads its replies aloud the moment they finish, with developer terms said the way developers say them: *kube control*, *N gin X*, *post gress Q L*.
+<img src="site/img/hero-1.jpg" alt="A developer leaning back in a chair while SpeakIt reads Claude Code aloud" width="100%">
 
-SpeakIt is a Claude Code mod plus an open pronunciation dictionary. Speech comes from [SayIt](https://sayit.sh/), a native macOS text-to-speech app with natural local voices. Without SayIt, SpeakIt falls back to the Mac's own voices.
+# Stop reading Claude. Listen.
 
-**Website:** [speakit-mod.vercel.app](https://speakit-mod.vercel.app). **Status:** preview. It works in the Claude desktop app and the terminal on macOS. The helper behind the shortcut and the Mac-voice fallback is signed and notarized.
+**SpeakIt reads every Claude Code reply aloud the moment it finishes,<br>with developer terms said the way developers say them.**
 
-## What it does
+<br>
 
-- **Auto-read:** each finished reply is read aloud. A new prompt stops it. The `〰 SpeakIt` chip turns auto-read on and off.
-- **A player above the prompt:** back and ahead 10 seconds, play and pause, stop, a progress bar you can click, the time, and the speed.
-- **One shortcut, ⌃⌥P** (Control Option P, desktop app): plays the last reply, or pauses and resumes. Hover ▶ to see it.
-- **Ready on open:** after a restart, ▶ and ⌃⌥P play the session's last reply. Nothing plays by itself.
-- **Developer pronunciation:** markdown is read as speech, code blocks become "32 lines of Java", links read their words and URLs their site, `camelCase` and `snake_case` split into words, and a dictionary fixes terms like kubectl and nginx.
-- **Your own fixes:** `/speakit say nginx N gin X`, or tell Claude "you're pronouncing X wrong" and it adds the fix. Yours always win, and stay on your Mac.
-- **Report a quirk:** click the faint ⚑ at the right of the player, or type `/speakit bug`. Claude reads SpeakIt's logs (`~/.claude/speakit/`, which record replies only as a fingerprint and length), asks what happened, and shows you the GitHub issue before posting it.
-- **Mac-voice fallback:** without SayIt, or while SayIt is closed, replies are read with the best voice installed on the Mac, with the same player. A fresh Mac only has robotic voices, and Siri's can't be used by other apps, so download a Premium one: System Settings › Accessibility › Read & Speak, click ⓘ on the System voice row, then Voice, and download Zoe (Premium) or Ava (Premium). SpeakIt picks it up on its own. SayIt still sounds better.
+[![Website](https://img.shields.io/badge/Hear_it-speakit--mod.vercel.app-13A08F?style=for-the-badge)](https://speakit-mod.vercel.app)
+[![Install](https://img.shields.io/badge/Install-2_commands-14181A?style=for-the-badge)](#install)
 
-## How it fits
+![macOS](https://img.shields.io/badge/macOS-14181A?logo=apple&logoColor=white)
+![Claude Code](https://img.shields.io/badge/Claude_Code-mod-13A08F)
+![License](https://img.shields.io/github/license/cesarnml/speakit?color=13A08F)
+![Stars](https://img.shields.io/github/stars/cesarnml/speakit?style=flat&color=13A08F)
+![Status](https://img.shields.io/badge/status-preview-lightgrey)
 
-```
-Claude Code ──reply──▶ SpeakIt mod ──cleaned text──▶ sayit CLI ──▶ SayIt
-                       (cleanup + dictionary)    ◀── progress and timings ──┘
-                                     └──▶ speakit-helper voice ──▶ the Mac's voice (no SayIt)
-```
+</div>
 
-## Install (preview)
+<br>
 
-In Claude Code:
+<p align="center">
+  <img src="brand/social/linkedin-player.png" alt="The SpeakIt player above the Claude Code prompt: play, pause, skip 10 seconds, progress bar, speed" width="860">
+</p>
 
-```
+## Your agent talks back
+
+Every sci-fi ship had a computer that answered out loud while your hands stayed on the controls. Dictate a prompt, let Claude work, then hear the report. SpeakIt closes the loop.
+
+<p align="center">
+  <img src="brand/readme/flow.svg" alt="Claude Code to the SpeakIt mod to SayIt to your ears" width="860">
+</p>
+
+## Code, said like a developer
+
+Generic text-to-speech trips over everything you type all day. SpeakIt cleans the reply first: markdown becomes speech, code blocks become "32 lines of Java", `camelCase` splits into words, and a dictionary fixes the terms.
+
+<p align="center">
+  <img src="brand/readme/said.svg" alt="kubectl, nginx, PostgreSQL, .gitignore, SQLite and stderr, and how SpeakIt says each one" width="860">
+</p>
+
+<p align="center"><b><a href="https://speakit-mod.vercel.app">▶ Hear the difference on the site</a></b></p>
+
+## Two ways to listen
+
+<p align="center">
+  <img src="site/img/modes.jpg" alt="Left: lean back while replies play. Right: replies wait behind a play button" width="760">
+</p>
+
+| 🎧 **Auto-read** | 🔇 **Quiet mode** |
+| --- | --- |
+| Every reply plays the moment it finishes. Send a new prompt and it stops. | Replies wait behind ▶. Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>P</kbd> when you want the latest one. |
+
+Click the `〰 SpeakIt` chip to switch. The player has back and ahead 10 seconds, play and pause, stop, a clickable progress bar, the time, and speed. After a restart, ▶ and <kbd>⌃⌥P</kbd> play the session's last reply.
+
+## It sounds good
+
+<p align="center">
+  <img src="site/img/sound.jpg" alt="Left: a rusty robot voice. Right: a warm natural voice" width="760">
+</p>
+
+The voice is half the experience.
+
+- **Best: [SayIt](https://sayit.sh/).** Natural voices that run locally on your Mac. Free, open source, no cloud. Install it and SpeakIt uses it on its own.
+- **No SayIt? Mac voices.** Replies are read with the best voice installed, with the same player. A fresh Mac only has robotic ones, so download a Premium voice: System Settings › Accessibility › Read & Speak, click ⓘ on the System voice row, then Voice, and get Zoe (Premium) or Ava (Premium). SpeakIt picks it up on its own.
+
+## Teach it, and pass it on
+
+<p align="center">
+  <img src="site/img/together.jpg" alt="Developers around the world adding pronunciations to one shared dictionary" width="760">
+</p>
+
+Every developer says a few words SpeakIt hasn't met yet.
+
+| | |
+| --- | --- |
+| **Fix a word** | `/speakit say nginx N gin X`, or tell Claude "you're pronouncing X wrong" and it adds the fix. Yours always win, and stay on your Mac. |
+| **Report a quirk** | Click the faint ⚑ on the player, or type `/speakit bug`. Claude drafts the GitHub issue and shows it to you before posting. Logs in `~/.claude/speakit/` record replies only as a fingerprint and length. |
+| **Share your fixes** | Add a term to [`mod/dictionary/base.json`](mod/dictionary/base.json) or a language pack, then open a PR. See the [dictionary guide](mod/dictionary/README.md). |
+
+## Install
+
+Preview. Works in the Claude desktop app and the terminal on macOS. The helper behind the shortcut and the Mac-voice fallback is signed and notarized.
+
+```text
 /plugin marketplace add cesarnml/speakit
 /plugin install speakit@speakit
 ```
 
-Or paste this into a Claude Code session and let Claude install it:
+Or paste this into Claude Code and let it do the work:
 
 ```text
 Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.
 ```
 
-In the desktop app: click + next to the prompt box, then Plugins, Add marketplace with `cesarnml/speakit`, then Add plugin.
+In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `cesarnml/speakit`, then **Add plugin**. Start a new session and the player appears with the first reply.
 
-## Repository layout
+## Under the hood
 
 | Folder | What's in it |
 | --- | --- |
-| `mod/` | The Claude Code mod: hooks, tests, types |
-| `mod/dictionary/` | The pronunciation dictionary: `base.json` plus language packs (shipped inside the mod) |
-| `mod/helper/` | `speakit-helper`, in Swift: the ⌃⌥P key and the Mac-voice fallback. `build.sh` builds, signs and notarizes it |
-| `brand/` | The mark, icon and wordmark |
-| `site/` | Landing page: speakit-mod.vercel.app and cesarnml.github.io/speakit |
-| `.claude-plugin/marketplace.json` | Makes this repo installable as a plugin marketplace |
+| [`mod/`](mod) | The Claude Code mod: hooks, tests, types |
+| [`mod/dictionary/`](mod/dictionary) | The pronunciation dictionary: `base.json` plus language packs |
+| [`mod/helper/`](mod/helper) | `speakit-helper`, in Swift: the ⌃⌥P key and the Mac-voice fallback |
+| [`brand/`](brand) | The mark, icon and wordmark |
+| [`site/`](site) | The landing page |
 
-## Still to come
+**Coming:** session rules (unread markers, split view) and a marketplace listing.
 
-- Session rules: unread markers, split view.
-- A marketplace listing.
+---
 
-## Contributing pronunciations
+<div align="center">
 
-Add a term to `mod/dictionary/base.json` or a language pack in `mod/dictionary/packs/`. See [mod/dictionary/README.md](mod/dictionary/README.md).
+<img src="brand/logo.svg" width="40" alt="SpeakIt"><br>
+MIT licensed. Speech by <a href="https://sayit.sh/">SayIt</a>. Made for people who'd rather listen.
 
-## License
-
-MIT
+</div>
