@@ -105,18 +105,25 @@ A Claude Code mod that reads each reply aloud the moment it finishes, with a pla
 SpeakIt is a Claude Code mod (TypeScript) plus one small signed and notarized Swift helper. The mod cleans each reply into speech (markdown, code blocks, links, identifiers) and applies the pronunciation dictionary, then hands the text to SayIt's local CLI, or, without SayIt, to the helper, which speaks with the Mac's built-in voices. The helper also listens for the ⌃⌥P shortcut. No text leaves the Mac; there is no network call and no telemetry. Your own pronunciation fixes stay in `~/.config/speakit/dictionary.json`.
 
 ## LinkedIn
-> I built a Claude Code mod that reads Claude's replies out loud.
+Updated 2026-12-10 for the redesign ("your agent talks back", sudo/npm/regex, quiet mode). Put the link in the post body so the og.jpg card shows; swap in native video once the demo exists.
+
+> I talk to Claude Code all day. Now it talks back.
 >
-> I kept looking away from the screen while Claude worked, then scrolling back to catch up. Now each reply is read the moment it finishes, and I can listen while I review the diff.
+> My routine was always the same: dictate a prompt, look away while Claude works, then come back and hunt for the little speaker icon that only appears when you hover over a reply. Click. Next reply. Hover, click. Again.
 >
-> The hard part wasn't the voice. It was getting a speech engine to say "kubectl", "nginx" and "useEffect" without sounding like it's sneezing. SpeakIt cleans each reply for speech (code blocks become "32 lines of TypeScript", links read as words) and runs it through an open pronunciation dictionary. If it says something wrong, tell Claude and it adds the fix.
+> So I built SpeakIt, a free mod for Claude Code that reads every reply out loud the moment it finishes. My eyes stay on the diff while Claude tells me what it did, like a colleague reporting from across the desk.
 >
-> There's a little player above the prompt: pause, scrub, change speed, or hit ⌃⌥P to replay.
+> Most of the work went into making it sound like a developer. Speech engines mangle sudo, npm and regex. SpeakIt says them right, reads a code block as "32 lines of TypeScript" instead of every bracket, and when it gets a word wrong you tell Claude and it saves the fix.
 >
-> Free and open source, macOS, voices run locally on your machine.
-> 🔗 speakit-mod.vercel.app
+> A small player sits above the prompt for pause, skip and speed. If you'd rather not hear every reply, switch to quiet mode and press Control-Option-P when you want the latest one.
 >
-> #ClaudeCode #DeveloperTools #AI #OpenSource
+> It's open source, runs locally on macOS, and sounds best with SayIt, a free local voice app for the Mac.
+>
+> 🔊 speakit-mod.vercel.app
+>
+> If it mispronounces something from your stack, tell me. That's how the dictionary grows.
+>
+> #ClaudeCode #DeveloperTools #OpenSource
 
 ## dev.to article
 Title: **I taught Claude Code to read its replies aloud (and say kubectl right)**
