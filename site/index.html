@@ -189,6 +189,10 @@
   .tip h3 { margin: 0 0 6px; font-size: 19px; font-weight: 600; }
   .tip p { margin: 0 0 10px; }
   .tip .ask { margin: 12px 0 0; }
+  ol.walk { margin: 4px 0 14px; padding: 0; list-style: none; counter-reset: w; }
+  ol.walk li { counter-increment: w; position: relative; padding: 6px 0 6px 40px; }
+  ol.walk li::before { content: counter(w); position: absolute; left: 0; top: 5px; width: 26px; height: 26px; border-radius: 50%; background: var(--raised); border: 1.5px solid var(--teal); color: var(--teal-text); font: 600 14px/23px var(--sans); text-align: center; }
+  .cloud { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--teal-text); color: var(--teal-text); font-size: 13px; vertical-align: -3px; }
 
 
   /* Why: the hover speaker, clicked reply after reply */
@@ -423,6 +427,17 @@
           </div>
           <p>When you want to hear one, press <kbd>⌃⌥P</kbd> (Control Option P) in the Claude desktop app, or click ▶. The same keys pause and resume it.</p>
         </div>
+        <div class="tip" id="mac-voice">
+          <h3>Give the Mac voice a natural sound</h3>
+          <p>No SayIt? SpeakIt uses the best voice installed on your Mac, and a fresh Mac only has robotic ones. Siri's voices don't count: Apple keeps them for its own features. One download fixes it:</p>
+          <ol class="walk">
+            <li>Open <strong>System Settings</strong>, then <strong>Accessibility</strong>, then <strong>Read &amp; Speak</strong>.</li>
+            <li>On the <strong>System voice</strong> row, click the <strong>ⓘ</strong> button at the far right.</li>
+            <li>Click <strong>Voice</strong> at the top of the sheet. Every English voice is listed with its size.</li>
+            <li>Find <strong>Zoe (Premium)</strong> or <strong>Ava (Premium)</strong>, press ▶ to hear a sample, then click the <span class="cloud" aria-label="download">⤓</span> button. It's a few hundred MB.</li>
+          </ol>
+          <p>That's all. You don't have to change your system voice: SpeakIt picks the Premium voice by itself from the next reply.</p>
+        </div>
         <div class="tip">
           <h3>Let Claude fix it</h3>
           <p>You don't need the command. Say "you're saying Ghostty wrong, it's ghost tee" and Claude saves the fix to your dictionary.</p>
@@ -461,8 +476,8 @@
           </div>
           <div class="voice">
             <h3>Your Mac's voice</h3>
-            <p>Without SayIt, SpeakIt reads with the voice set in System Settings, Accessibility, Spoken Content. The same player and shortcut work.</p>
-            <p>The default voices sound robotic. Pick an Enhanced or Premium voice there.</p>
+            <p>Without SayIt, or while it's closed, SpeakIt reads with the best voice your Mac has. The same player and shortcut work.</p>
+            <p>Out of the box that's a robotic one. <a href="#mac-voice">Download a Premium voice</a> in a minute and SpeakIt switches to it on its own.</p>
           </div>
         </div>
       </div>
