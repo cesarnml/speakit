@@ -126,37 +126,58 @@ Updated 2026-12-10 for the redesign ("your agent talks back", sudo/npm/regex, qu
 > #ClaudeCode #DeveloperTools #OpenSource
 
 ## dev.to article
-Title: **I taught Claude Code to read its replies aloud (and say kubectl right)**
-Tags: `claudecode`, `ai`, `productivity`, `opensource`
+Rewritten 2026-12-10 after the redesign. Before posting: swap in the demo video (or a GIF), set `site/og.jpg` as the cover image, and check each tag exists on dev.to (`claudecode` may not; `claude` is the fallback). dev.to allows 4 tags.
 
-> Claude Code is great at doing work while I'm not watching. The problem is the part where I come back and read. I wanted to hear each reply the way I'd hear a colleague: as soon as it's done, while my eyes are on the diff.
+Title: **I taught Claude Code to read its replies aloud (and say .gitignore right)**
+Tags: `claudecode`, `ai`, `productivity`, `opensource`
+Cover: `site/og.jpg`
+
+> My routine with Claude Code is always the same. I dictate a prompt, look away while it works, then come back and hunt for the little speaker icon that only shows up when I hover over a reply. Click. Next reply. Hover, click.
 >
-> So I built **SpeakIt**, a Claude Code mod that reads every reply aloud when it finishes.
+> I wanted to hear each reply the way I'd hear a colleague across the desk: as soon as it's done, while my eyes stay on the diff. So I built **SpeakIt**, a free, open-source Claude Code mod that reads every reply aloud the moment it finishes.
 >
 > *[demo video]*
 >
 > ## Text-to-speech is easy. Developer text-to-speech isn't.
-> Hand a reply to any TTS engine and you'll hear "kub-ect-ul", "en-jinx", a URL spelled letter by letter, and forty lines of code read symbol by symbol. So before anything is spoken, SpeakIt rewrites the reply for the ear:
-> - Code blocks become "32 lines of TypeScript". You're not going to listen to code.
-> - Links read their words; bare URLs read their site.
-> - `camelCase` and `snake_case` split into words.
-> - An open dictionary fixes the terms engines get wrong: kubectl → "kube control", nginx → "N gin X", PostgreSQL → "post gress Q L". Language packs load for the code in the reply.
+> Hand a Claude reply to a speech engine and you'll hear "dot git ignore" read as a word salad, SQLite as "S Q lite", kubectl as "kub-ect-ul", a URL spelled out letter by letter, and forty lines of code read one bracket at a time. So before anything is spoken, SpeakIt rewrites the reply for the ear:
 >
-> When it still gets one wrong, tell Claude "you're pronouncing X wrong" and it adds the fix to your own dictionary, which always wins.
+> - A code block becomes "32 lines of TypeScript". Nobody wants to listen to code.
+> - A link reads its words; a bare URL reads its site.
+> - `camelCase` and `snake_case` names split into words.
+> - An open dictionary fixes the terms engines get wrong: SQLite → "sequel lite", kubectl → "kube control", nginx → "N gin X", sudo → "sue doo", regex → "rej ex". Language packs load for whatever code is in the reply.
 >
-> ## A player, not just a voice
-> Claude Code's new mods can draw UI, so SpeakIt puts a small player above the prompt: back and ahead 10 s, pause, a scrub bar, speed, and ⌃⌥P to play or pause the last reply. Typing a new prompt stops it.
+> When it still gets a word wrong, tell Claude "you're pronouncing X wrong". It saves the fix to your own dictionary (`~/.config/speakit/dictionary.json`), which always wins over the shared one.
 >
-> ## Local voices
-> Speech comes from [SayIt](https://github.com/callebtc/sayit), a native macOS app running natural voices on your machine. Without SayIt, SpeakIt uses the best voice installed on your Mac. Nothing is sent anywhere.
+> ## A player above the prompt
+> Claude Code mods can draw their own UI, so SpeakIt puts a small player above the prompt: back and ahead 10 seconds, pause, a scrub bar and speed. Sending a new prompt stops it.
+>
+> If you'd rather not hear every reply, click the SpeakIt mark to switch to quiet mode. Replies then wait behind the play button, and **⌃⌥P** (Control-Option-P) plays the latest one when you want it. Claude has no keyboard shortcut for its own speaker; this adds one.
+>
+> ## How it works
+> A reply goes through three steps:
+>
+> 1. **Cleanup.** When Claude finishes a reply, the mod turns its markdown into plain speech: code blocks summarized, links and URLs shortened, identifiers split.
+> 2. **Dictionary.** It applies the shared dictionary, the packs for the reply's languages, then your own fixes on top.
+> 3. **Speech.** It hands the text to [SayIt](https://sayit.sh/)'s command-line tool. `speak --detach --json` starts a job and returns at once, and `status --json` reports the chunks SayIt has spoken and their timings. That's what drives the progress bar and lets the player pause and seek.
+>
+> Without SayIt, a small signed Swift helper answers the same commands using the Mac's built-in voices, so the player works the same either way. The same helper listens for ⌃⌥P.
+>
+> Everything runs on your Mac. There are no network calls and no telemetry.
+>
+> ## About the voices
+> SayIt runs natural voices locally and is what makes SpeakIt sound good. The Mac's built-in voices work, but a fresh Mac only has robotic ones. If you skip SayIt, download a Premium voice (System Settings › Accessibility › Read & Speak, then Zoe or Ava Premium) and SpeakIt will pick it up.
 >
 > ## Try it
+> In Claude Code on macOS:
 > ```
-> /plugin install speakit --marketplace cesarnml/speakit
+> /plugin marketplace add cesarnml/speakit
+> /plugin install speakit@speakit
 > ```
-> Then start a new session. macOS only for now. Repo: github.com/cesarnml/speakit
+> Then start a new session. In the desktop app you can also click + next to the prompt box, then Plugins, and add the `cesarnml/speakit` marketplace.
 >
-> If it mispronounces something in your stack, a PR to the dictionary is the most useful contribution there is.
+> Site: [speakit-mod.vercel.app](https://speakit-mod.vercel.app) · Repo: [github.com/cesarnml/speakit](https://github.com/cesarnml/speakit)
+>
+> If it mispronounces something in your stack, tell me, or send a PR to the dictionary. That's how it gets better.
 
 ## Show HN
 Title: **Show HN: SpeakIt – Claude Code reads its replies aloud, with dev terms said right**
