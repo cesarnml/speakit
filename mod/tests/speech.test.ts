@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { compileLexicon, languagesIn, parseCommandArgs, toSpeech } from '../hooks/speech'
+import { compileLexicon, languagesIn, lowerOpeners, parseCommandArgs, toSpeech } from '../hooks/speech'
 
 const none = compileLexicon([])
 const say = (text: string, ...layers: Record<string, unknown>[]) => toSpeech(text, compileLexicon(layers))
@@ -184,4 +184,26 @@ test('a dictionary entry for "read" wins over the rule, and the rule is idempote
   expect(say('I read it.', { read: 'reed' })).toBe('I reed it.')
   const once = toSpeech('SpeakIt read it to you.', none)
   expect(toSpeech(once, none)).toBe(once)
+})
+
+// ── Capitalized openers ────────────────────────────────────────────────────────────────────
+
+test('a plain word that opens a sentence is lowercased, so the voice does not garble it', () => {
+  expect(lowerOpeners('Where do you live these days? Careful, that is a live wire. Done!')).toBe(
+    'where do you live these days? careful, that is a live wire. done!',
+  )
+  expect(lowerOpeners('First line.\nSecond line.\n\n  Third, indented.')).toBe('first line.\nsecond line.\n\n  third, indented.')
+  expect(lowerOpeners('He said. "Where to?" (Maybe here.)')).toBe('he said. "where to?" (maybe here.)')
+})
+
+test('I, acronyms, inner capitals, digits and mid-sentence capitals are left as written', () => {
+  expect(lowerOpeners("I think SQL is fine. SpeakIt reads it. V2 is out. I'm sure. NASA agrees. Node.js works.")).toBe(
+    "I think SQL is fine. SpeakIt reads it. V2 is out. I'm sure. NASA agrees. node.js works.",
+  )
+  expect(lowerOpeners('We met Alice in Paris.')).toBe('we met Alice in Paris.')
+})
+
+test('lowercasing keeps the text the same length', () => {
+  const text = 'Where do you live? Careful now.'
+  expect(lowerOpeners(text).length).toBe(text.length)
 })

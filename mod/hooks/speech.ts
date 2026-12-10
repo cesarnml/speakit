@@ -290,6 +290,20 @@ function readTense(text: string, lex: Lexicon): string {
   )
 }
 
+/**
+ * The voice engine garbles some capitalized openers ("Where do you live" comes out "air do you live").
+ * Lowercases the first word of each sentence when it is a plain word: Capital then lowercase, nothing
+ * else. "I", acronyms (SQL), names with inner capitals (SpeakIt) and anything with digits are left as written.
+ * Same length in, same length out, so the player's text positions still line up. Applied to what is sent
+ * to the voice (register.tsx), after toSpeech, so the dictionary still sees the reply as written.
+ */
+export function lowerOpeners(text: string): string {
+  return text.replace(
+    /(^|[.!?…]["'”’)\]]*[ \t]+|\n[ \t]*)(["'“‘(\[]?)([A-Z][a-z]+)(?![A-Za-z0-9_])/g,
+    (_, lead: string, quote: string, word: string) => lead + quote + word.toLowerCase(),
+  )
+}
+
 /** The reply as it should sound: cleaned, then each term and identifier read by the dictionary. */
 export function toSpeech(text: string, lexicon: Lexicon): string {
   const spoken = applyLexicon(readTense(cleanMarkdown(text), lexicon), lexicon)
