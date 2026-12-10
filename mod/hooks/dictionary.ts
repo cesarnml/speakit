@@ -120,7 +120,7 @@ export async function listEntries($: DictionaryHost): Promise<string> {
 }
 
 export const HELP = [
-  '/speakit say <word> <sounds like>        e.g. /speakit say nginx engine x',
+  '/speakit say <word> <sounds like>        e.g. /speakit say nginx N gin X',
   '/speakit say <phrase> = <sounds like>    e.g. /speakit say lives next to = livz next to',
   '/speakit forget <word or phrase>',
   '/speakit                                  lists your own entries',

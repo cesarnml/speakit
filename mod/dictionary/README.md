@@ -23,7 +23,7 @@ How SpeakIt pronounces developer terms, written as sound-alike spellings that ev
 
 ## Adding your own
 
-In Claude Code, `/speakit say nginx engine x`, or for a phrase `/speakit say lives next to = livz next to`. `/speakit forget nginx` takes one away, and `/speakit` lists yours. Or tell Claude "you're pronouncing X wrong": it can add the fix for you.
+In Claude Code, `/speakit say nginx N gin X`, or for a phrase `/speakit say lives next to = livz next to`. `/speakit forget nginx` takes one away, and `/speakit` lists yours. Or tell Claude "you're pronouncing X wrong": it can add the fix for you.
 
 ## Sharing a fix
 

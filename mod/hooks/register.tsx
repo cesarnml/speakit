@@ -1004,7 +1004,7 @@ async function registerDictionaryTools($: {
         "Adds a fix to the user's own SpeakIt pronunciation dictionary, used when Claude's replies are read aloud. " +
         'Call it when the user says a word or phrase is pronounced wrong. `term` is the word as written ' +
         '(a whole phrase when the sound depends on context, e.g. "lives next to"); `sounds_like` is a ' +
-        'sound-alike spelling that any voice reads right, e.g. "engine x" for nginx. ' +
+        'sound-alike spelling that any voice reads right, e.g. "N gin X" for nginx. ' +
         'An entry written all in lowercase matches any case. It never shares anything upstream.',
       inputSchema: {
         type: 'object',
