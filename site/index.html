@@ -163,7 +163,6 @@
   .plays button:hover { border-color: var(--teal-text); }
   .plays button[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--glow); }
   .board .foot { font-size: 14px; color: var(--muted); padding: 12px 22px; background: var(--raised); margin: 0; }
-  .no-voice .plays, .no-voice .app-foot button { display: none; }
 
   ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0 0 22px; }
   ol.steps li { counter-increment: s; position: relative; padding: 0 0 22px 56px; }
@@ -340,18 +339,18 @@
       <div class="body">
         <div class="board" id="board">
           <div class="row"><div class="term-big">kubectl</div><div class="said">kube control</div>
-            <div class="plays"><button type="button" data-say="kubectl">As written</button><button type="button" class="ours" data-say="kube control">SpeakIt</button></div></div>
+            <div class="plays"><button type="button" data-clip="audio/raw-1.m4a" data-say="kubectl">As written</button><button type="button" class="ours" data-clip="audio/ours-1.m4a" data-say="kube control">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">nginx</div><div class="said">N gin X</div>
-            <div class="plays"><button type="button" data-say="nginx">As written</button><button type="button" class="ours" data-say="N gin X">SpeakIt</button></div></div>
+            <div class="plays"><button type="button" data-clip="audio/raw-2.m4a" data-say="nginx">As written</button><button type="button" class="ours" data-clip="audio/ours-2.m4a" data-say="N gin X">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">PostgreSQL</div><div class="said">post gress Q L</div>
-            <div class="plays"><button type="button" data-say="PostgreSQL">As written</button><button type="button" class="ours" data-say="post gress Q L">SpeakIt</button></div></div>
+            <div class="plays"><button type="button" data-clip="audio/raw-3.m4a" data-say="PostgreSQL">As written</button><button type="button" class="ours" data-clip="audio/ours-3.m4a" data-say="post gress Q L">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">useEffect</div><div class="said">use effect</div>
-            <div class="plays"><button type="button" data-say="useEffect">As written</button><button type="button" class="ours" data-say="use effect">SpeakIt</button></div></div>
+            <div class="plays"><button type="button" data-clip="audio/raw-4.m4a" data-say="useEffect">As written</button><button type="button" class="ours" data-clip="audio/ours-4.m4a" data-say="use effect">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">chmod</div><div class="said">change mod</div>
-            <div class="plays"><button type="button" data-say="chmod">As written</button><button type="button" class="ours" data-say="change mod">SpeakIt</button></div></div>
+            <div class="plays"><button type="button" data-clip="audio/raw-5.m4a" data-say="chmod">As written</button><button type="button" class="ours" data-clip="audio/ours-5.m4a" data-say="change mod">SpeakIt</button></div></div>
           <div class="row"><div class="term-big">⌃⌥P</div><div class="said">Control Option P</div>
-            <div class="plays"><button type="button" data-say="⌃⌥P">As written</button><button type="button" class="ours" data-say="Control Option P">SpeakIt</button></div></div>
-          <p class="foot">These play in your browser's voice. In Claude Code, SayIt reads with a much more natural one.</p>
+            <div class="plays"><button type="button" data-clip="audio/raw-6.m4a" data-say="⌃⌥P">As written</button><button type="button" class="ours" data-clip="audio/ours-6.m4a" data-say="Control Option P">SpeakIt</button></div></div>
+          <p class="foot">Recorded with SayIt's Kokoro voice, the one SpeakIt reads with in Claude Code.</p>
         </div>
       </div>
     </div>
@@ -499,8 +498,6 @@
 </footer>
 
 <script>
-  const synth = window.speechSynthesis
-  if (!synth) document.body.classList.add('no-voice')
 
 
   // ── The SpeakIt mark, drawn inline so its wave can move ──
@@ -551,7 +548,7 @@
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches
   let timers = []
   const later = (ms, fn) => timers.push(setTimeout(fn, ms))
-  const stopAll = () => { timers.forEach(clearTimeout); timers = []; if (synth) synth.cancel() }
+  const stopAll = () => { timers.forEach(clearTimeout); timers = [] }
 
   function at(i) {
     words.forEach((el, j) => { el.classList.toggle('now', j === i); el.classList.toggle('read', j < i) })
@@ -579,26 +576,34 @@
   if (still) showStill()
   else loop()
 
-  document.getElementById('hear').addEventListener('click', () => {
-    stopAll(); reset(true); band.classList.add('on')
-    const u = new SpeechSynthesisUtterance(SPOKEN)
-    u.lang = 'en-US'
-    // Follow the voice word by word where the browser reports it; otherwise keep the usual pace.
-    const starts = []; let pos = 0
-    REPLY.forEach(([w, said]) => { starts.push(pos); pos += (said ?? w).length + 1 })
-    let followed = false
-    u.onboundary = e => {
-      if (e.name && e.name !== 'word') return
-      if (!followed) { followed = true; timers.forEach(clearTimeout); timers = [] }
+  // One clip plays at a time: a reply recorded with SayIt, or a word from the board.
+  let clip = null
+  function stopClip() { if (clip) { clip.pause(); clip.onended?.(); clip = null } }
+  const hear = document.getElementById('hear')
+  const starts = []; { let pos = 0; REPLY.forEach(([w, said]) => { starts.push(pos); pos += (said ?? w).length + 1 }) }
+  hear.addEventListener('click', () => {
+    if (hear.dataset.playing) { stopClip(); return }
+    stopAll(); stopClip(); reset(true); band.classList.add('on')
+    const a = new Audio('audio/reply.m4a')
+    clip = a
+    hear.dataset.playing = '1'; hear.textContent = 'Stop'
+    // The words follow the recording, spread by their length across its duration.
+    a.ontimeupdate = () => {
+      if (!a.duration) return
+      const c = a.currentTime / a.duration * SPOKEN.length
       let i = 0
-      while (i + 1 < starts.length && starts[i + 1] <= e.charIndex) i++
+      while (i + 1 < starts.length && starts[i + 1] <= c) i++
       at(i)
+      time.textContent = `${clock(Math.floor(a.currentTime))} / ${clock(Math.round(a.duration))}`
     }
-    u.onend = () => { words.forEach(el => el.classList.remove('now', 'read')); if (!still) later(2500, loop) }
-    synth.speak(u)
-    words.forEach((_, i) => later(i * PACE, () => { if (!followed) at(i) }))
+    a.onended = () => {
+      delete hear.dataset.playing; hear.textContent = 'Hear this reply'
+      words.forEach(el => el.classList.remove('now', 'read'))
+      if (clip === a) clip = null
+      if (!still) later(2500, loop)
+    }
+    a.play().catch(() => a.onended())
   })
-
 
   // ── Why it exists: the speaker icon, clicked reply after reply ──
   const scene = document.getElementById('scene'), cursor = document.getElementById('cursor'), clicks = document.getElementById('clicks')
@@ -622,16 +627,15 @@
   }
 
   // ── Hear the difference ──
-  let pressed = null
-  document.querySelectorAll('[data-say]').forEach(b => b.addEventListener('click', () => {
-    if (synth) synth.cancel()
-    if (pressed) pressed.setAttribute('aria-pressed', 'false')
-    const u = new SpeechSynthesisUtterance(b.dataset.say)
-    u.lang = 'en-US'
-    u.onend = u.onerror = () => b.setAttribute('aria-pressed', 'false')
+  document.querySelectorAll('[data-clip]').forEach(b => b.addEventListener('click', () => {
+    const again = b.getAttribute('aria-pressed') === 'true'
+    stopClip()
+    if (again) return // a second click stops it
+    const a = new Audio(b.dataset.clip)
+    clip = a
     b.setAttribute('aria-pressed', 'true')
-    pressed = b
-    synth.speak(u)
+    a.onended = () => { b.setAttribute('aria-pressed', 'false'); if (clip === a) clip = null }
+    a.play().catch(() => a.onended())
   }))
 
   document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
