@@ -9,6 +9,8 @@
 <meta property="og:title" content="SpeakIt: Claude Code reads its replies to you">
 <meta property="og:description" content="A Claude Code mod that reads each reply aloud when it finishes, with kubectl, nginx and useEffect said right.">
 <meta property="og:type" content="website">
+<meta property="og:image" content="https://speakit-mod.vercel.app/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -66,7 +68,15 @@
   /* Header */
   .top { display: flex; align-items: center; justify-content: space-between; padding: 26px 0; }
   .brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 21px; letter-spacing: -.01em; }
-  .brand img { width: 34px; height: 34px; }
+  .brand .mk { width: 34px; height: 34px; }
+  .brand b { color: var(--teal-text); font-weight: 700; }
+
+  /* The SpeakIt mark: a speech bubble with a wave that moves while it speaks */
+  .mk { display: inline-block; flex: none; }
+  .mk svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .mk .wv { animation: wave 1.1s linear infinite; animation-play-state: paused; }
+  .mk[data-mode="on"] .wv, .brand:hover .mk .wv, .band.on .mk .wv { animation-play-state: running; }
+  @keyframes wave { to { transform: translateX(-17px); } }
   .top nav a { color: var(--text); font-weight: 500; text-decoration: none; margin-left: 24px; }
   .top nav a:hover { color: var(--teal-text); }
 
@@ -120,7 +130,9 @@
   .heard .h.now { background: var(--hl); box-shadow: 0 0 0 3px var(--hl); color: var(--text); }
   .band { display: flex; align-items: center; gap: 12px; margin: 10px 14px 0; padding: 9px 12px; border-radius: 10px; background: var(--raised); font: 500 14px var(--sans); opacity: 0; transform: translateY(6px); transition: opacity .35s, transform .35s; }
   .band.on { opacity: 1; transform: none; }
-  .band .chip { color: var(--teal-text); font-weight: 600; white-space: nowrap; }
+  .band .chip { display: flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; }
+  .band .chip b { color: var(--teal-text); font-weight: 700; }
+  .band .chip .mk { width: 22px; height: 22px; }
   .band .ctl { display: flex; gap: 10px; color: var(--muted); font-size: 14px; }
   .band .bar { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
   .band .bar i { display: block; height: 100%; width: 0; background: var(--teal); border-radius: 2px; }
@@ -170,13 +182,18 @@
   .say .shell { margin: 0 0 24px; }
 
   /* Tips */
-  .tips { display: grid; gap: 28px; }
+  .tips { display: grid; gap: 16px; }
+  .tip { border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; background: var(--surface); }
+  .tip.lead { border-color: var(--teal); }
+  .tip p:last-child { margin-bottom: 0; }
+  .tip .ask-box { background: var(--bg); }
   .tip h3 { margin: 0 0 6px; font-size: 19px; font-weight: 600; }
   .tip p { margin: 0 0 10px; }
   .tip .ask { margin: 12px 0 0; }
 
 
   /* Why: the hover speaker, clicked reply after reply */
+  img.art { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); margin: 26px 0 0; }
   .chore { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px; margin: 26px 0 0; }
   .scene { position: relative; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); padding: 16px 16px 10px; overflow: hidden; }
   .msg { position: relative; border-radius: 10px; padding: 10px 12px 18px; margin-bottom: 8px; font-size: 14.5px; line-height: 1.5; color: var(--muted); transition: background .2s; }
@@ -194,15 +211,25 @@
   .count.ours { border-color: var(--teal); }
   .count.ours b { color: var(--teal-text); }
 
-  /* Auto-read on and off */
-  .modes { display: grid; gap: 10px; margin: 14px 0 10px; }
-  .mode { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px; background: var(--raised); font: 500 14px var(--sans); }
-  .mode .chip { font-weight: 600; white-space: nowrap; }
-  .mode.on .chip { color: var(--teal-text); }
-  .mode.off .chip { color: var(--muted); }
-  .mode .bar { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
-  .mode .bar i { display: block; height: 100%; width: 45%; background: var(--teal); }
-  .mode .what { font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+  /* Auto-read on and off: the player as it looks in the Claude desktop app */
+  .modes { display: grid; gap: 14px; margin: 16px 0 14px; }
+  .pl { margin: 0; }
+  .pl figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .pbar { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: 12px; background: #242424; color: #E6E6E6; font: 500 16px var(--sans); }
+  .pbar .chip { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .pbar .chip b { font-weight: 700; color: #4FD1BE; }
+  .pl.off .pbar .chip, .pl.off .pbar .chip b { color: #9A9A9A; }
+  .pbar .mk { width: 26px; height: 26px; }
+  .pbar .skip { position: relative; color: #6E6E6E; font-size: 18px; }
+  .pbar .skip small { position: absolute; left: 50%; top: 56%; transform: translate(-50%, -50%); font-size: 7px; font-weight: 700; }
+  .pbar .pp { font-size: 17px; color: #D0D0D0; }
+  .pbar .sq { color: #6E6E6E; font-size: 15px; }
+  .pbar .track { flex: 1; min-width: 40px; height: 5px; border-radius: 3px; background: #4A4A4A; overflow: hidden; }
+  .pbar .track i { display: block; height: 100%; background: #13A08F; }
+  .pbar .tm { font: 400 14px var(--mono); color: #C8C8C8; white-space: nowrap; }
+  .pbar .rate { border: 1.5px solid #9A9A9A; border-radius: 6px; padding: 0 7px; font-size: 13px; color: #D0D0D0; }
+  @media (max-width: 620px) { .pbar .skip, .pbar .sq, .pbar .rate { display: none; } .pbar { gap: 10px; } }
+
   @media (max-width: 720px) { .chore { grid-template-columns: 1fr; } .tally { grid-template-columns: 1fr 1fr; } .count b { font-size: 32px; } }
   @media (max-width: 520px) { .mode .what { display: none; } }
 
@@ -234,12 +261,13 @@
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
     .band, .reply .w, .heard .h { transition: none; }
+    .mk .wv { animation: none; }
   }
 </style>
 </head>
 <body>
 <header class="wrap top">
-  <a class="brand" href="./"><img src="logo.svg" alt="">SpeakIt</a>
+  <a class="brand" href="./"><span class="mk" data-mode="hover"></span><span>Speak<b>It</b></span></a>
   <nav>
     <a href="#install">Install</a>
     <a href="https://github.com/cesarnml/speakit">GitHub</a>
@@ -271,7 +299,7 @@
         <p class="reply" id="reply"></p>
       </div>
       <div class="band" id="band" aria-hidden="true">
-        <span class="chip">〰 SpeakIt</span>
+        <span class="chip"><span class="mk" data-mode="band"></span><span>Speak<b>It</b></span></span>
         <span class="ctl"><span>↺</span><span>⏸</span><span>■</span><span>↻</span></span>
         <span class="bar"><i id="fill"></i></span>
         <span class="time" id="time">0:00 / 0:00</span>
@@ -289,6 +317,7 @@
       <div class="body">
         <p>Claude can already read a reply aloud. You hover over the reply, find the small speaker icon that only shows up then, and click it. Then you do it again for the next reply, and the one after that.</p>
         <p>I got tired of hunting for that button, so I made Claude Code read every reply on its own.</p>
+        <img class="art" src="why.jpg" width="1200" height="800" loading="lazy" alt="A tired developer at a laptop late at night, clicking a tiny speaker icon again and again, with a trail of speaker icons filling the screen and the air around him.">
         <div class="chore" aria-hidden="true">
           <div class="scene" id="scene">
             <div class="msg">Added the retry to the upload worker and updated the test.<svg class="spk" viewBox="0 0 16 16"><path d="M2 6h3l4-3v10L5 10H2z" fill="currentColor"/><path d="M11 5.5q2 2.5 0 5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg></div>
@@ -380,12 +409,18 @@
     <div class="wrap cols">
       <h2 class="sec">Tips</h2>
       <div class="body tips">
-        <div class="tip">
+        <div class="tip lead">
           <h3>Turn auto-read off and listen on demand</h3>
-          <p>Some days you don't want every reply read to you. Click the <strong>〰 SpeakIt</strong> chip to turn auto-read off. Replies stay quiet, and the newest one waits behind ▶.</p>
-          <div class="modes" aria-label="The player with auto-read on, then off">
-            <div class="mode on"><span class="chip">〰 SpeakIt</span><span>⏸</span><span class="bar"><i></i></span><span class="what">reads each reply as it finishes</span></div>
-            <div class="mode off"><span class="chip">〰 SpeakIt (off)</span><span>▶</span><span class="bar"></span><span class="what">waits for you</span></div>
+          <p>Some days you don't want every reply read to you. Click the SpeakIt mark at the left of the player to turn auto-read off. Replies stay quiet, and the newest one waits behind ▶.</p>
+          <div class="modes">
+            <figure class="pl on">
+              <div class="pbar"><span class="chip"><span class="mk" data-mode="on"></span><span>Speak<b>It</b></span></span><span class="skip">↺<small>10</small></span><span class="pp">⏸</span><span class="sq">■</span><span class="skip">↻<small>10</small></span><span class="track"><i style="width:38%"></i></span><span class="tm">1:07 / 2:59</span><span class="rate">1×</span></div>
+              <figcaption>On: reads each reply as it finishes</figcaption>
+            </figure>
+            <figure class="pl off">
+              <div class="pbar"><span class="chip"><span class="mk" data-mode="off"></span><span>Speak<b>It</b></span></span><span class="skip">↺<small>10</small></span><span class="pp">▶</span><span class="sq">■</span><span class="skip">↻<small>10</small></span><span class="track"></span><span class="tm">0:00 / 2:59</span><span class="rate">1×</span></div>
+              <figcaption>Off: replies wait for you</figcaption>
+            </figure>
           </div>
           <p>When you want to hear one, press <kbd>⌃⌥P</kbd> (Control Option P) in the Claude desktop app, or click ▶. The same keys pause and resume it.</p>
         </div>
@@ -466,6 +501,23 @@
 <script>
   const synth = window.speechSynthesis
   if (!synth) document.body.classList.add('no-voice')
+
+
+  // ── The SpeakIt mark, drawn inline so its wave can move ──
+  const BUBBLE = 'M12 9h40a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H29l-11 9v-9h-6a8 8 0 0 1-8-8V17a8 8 0 0 1 8-8z'
+  let mkN = 0
+  document.querySelectorAll('.mk').forEach(el => {
+    const id = 'mkc' + (++mkN), mode = el.dataset.mode
+    const off = mode === 'off', filled = mode !== 'hover'
+    const color = off ? '#5E5E5E' : '#13A08F', line = filled ? (off ? '#B8B8B8' : '#FFFFFF') : '#13A08F'
+    const bubble = filled
+      ? `<path d="${BUBBLE}" fill="${color}"/>`
+      : `<path d="${BUBBLE}" fill="none" stroke="${color}" stroke-width="5" stroke-linejoin="round"/>`
+    const wave = off
+      ? `<path d="M16 28h32" stroke="${line}" stroke-width="5" stroke-linecap="round"/>`
+      : `<g clip-path="url(#${id})"><path class="wv" d="M-2 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="${line}" stroke-width="5" stroke-linecap="round"/></g>`
+    el.innerHTML = `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="${id}"><rect x="12.5" y="16" width="39" height="24" rx="4"/></clipPath></defs>${bubble}${wave}</svg>`
+  })
 
   // ── The live mock: a reply streams in, the player appears and reads it ──
   // Each piece: [written, said, kind]. A `said` marks a dictionary fix; kind 'code' is inline code.
