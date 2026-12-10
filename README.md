@@ -4,7 +4,7 @@ Claude Code reads its replies aloud the moment they finish, with developer terms
 
 SpeakIt is a Claude Code mod plus an open pronunciation dictionary. Speech comes from [SayIt](https://github.com/callebtc/sayit), a native macOS text-to-speech app with natural local voices. Without SayIt, SpeakIt falls back to the Mac's own voices.
 
-**Status:** preview. It works in the Claude desktop app and the terminal on macOS. The helper behind the shortcut and the Mac-voice fallback is signed and notarized.
+**Website:** [speakit-mod.vercel.app](https://speakit-mod.vercel.app). **Status:** preview. It works in the Claude desktop app and the terminal on macOS. The helper behind the shortcut and the Mac-voice fallback is signed and notarized.
 
 ## What it does
 
@@ -32,6 +32,12 @@ In Claude Code:
 /plugin install speakit --marketplace cesarnml/speakit
 ```
 
+Or paste this into a Claude Code session and let Claude install it:
+
+```text
+Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.
+```
+
 In the desktop app: click + next to the prompt box, then Plugins, Add marketplace with `cesarnml/speakit`, then Add plugin.
 
 ## Repository layout
@@ -42,13 +48,13 @@ In the desktop app: click + next to the prompt box, then Plugins, Add marketplac
 | `mod/dictionary/` | The pronunciation dictionary: `base.json` plus language packs (shipped inside the mod) |
 | `mod/helper/` | `speakit-helper`, in Swift: the ⌃⌥P key and the Mac-voice fallback. `build.sh` builds, signs and notarizes it |
 | `brand/` | The mark, icon and wordmark |
-| `site/` | Landing page (planned) |
+| `site/` | Landing page: speakit-mod.vercel.app and cesarnml.github.io/speakit |
 | `.claude-plugin/marketplace.json` | Makes this repo installable as a plugin marketplace |
 
 ## Still to come
 
 - Session rules: read only the session on screen, unread markers, split view.
-- A landing page and a marketplace listing.
+- A marketplace listing.
 
 ## Contributing pronunciations
 

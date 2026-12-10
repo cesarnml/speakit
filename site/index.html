@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SpeakIt: Claude Code reads its replies to you</title>
+<meta name="description" content="A Claude Code mod that reads each reply aloud when it finishes, and says developer terms the way developers say them. Free and open source, for macOS.">
+<meta property="og:title" content="SpeakIt: Claude Code reads its replies to you">
+<meta property="og:description" content="A Claude Code mod that reads each reply aloud when it finishes, with kubectl, nginx and useEffect said right.">
+<meta property="og:type" content="website">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #F6F5F0;
+    --ink: #14181A;
+    --teal: #13A08F;
+    --teal-text: #0E7C6F;
+    --slate: #5A6265;
+    --line: #DCDAD2;
+    --panel: #ECEAE3;
+    --sans: 'Space Grotesk', system-ui, sans-serif;
+    --mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 18px/1.6 var(--sans);
+  }
+  a { color: var(--teal-text); text-underline-offset: 3px; }
+  a:hover { color: var(--ink); }
+  :focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; border-radius: 4px; }
+  code, kbd { font-family: var(--mono); font-size: .88em; }
+  p code { background: var(--panel); padding: .1em .35em; border-radius: 4px; }
+
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 28px; }
+
+  /* Header */
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 28px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 21px; letter-spacing: -.01em; }
+  .brand img { width: 34px; height: 34px; }
+  .top nav a { color: var(--ink); font-weight: 500; text-decoration: none; margin-left: 24px; }
+  .top nav a:hover { color: var(--teal-text); }
+
+  /* Hero */
+  .hero { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 48px; align-items: start; padding: 48px 0 88px; }
+  h1 { font-size: clamp(42px, 6vw, 68px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; margin: 0 0 24px; }
+  .lede { font-size: 21px; line-height: 1.5; color: var(--slate); margin: 0 0 32px; max-width: 34ch; }
+
+  .shell {
+    background: var(--ink); color: var(--paper); border-radius: 12px;
+    padding: 18px 20px; font: 400 15px/1.75 var(--mono); overflow-x: auto;
+  }
+  .shell .cmd { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .shell .cmd span { min-width: 0; overflow-wrap: anywhere; }
+  .shell .cmd button { flex: none; }
+  .shell .cmd span::before { content: '$ '; color: var(--teal); }
+  .shell .note { color: #9AA3A6; white-space: normal; }
+  .shell button {
+    font: 500 13px var(--sans); color: var(--paper); background: transparent;
+    border: 1px solid #3A4245; border-radius: 6px; padding: 2px 10px; cursor: pointer;
+  }
+  .shell button:hover { border-color: var(--teal); }
+  .ask { margin: 18px 0 0; }
+  .ask-label { margin: 0 0 8px; font-size: 15px; color: var(--slate); }
+  .ask-box { display: flex; gap: 16px; align-items: flex-start; border: 1.5px solid var(--ink); border-radius: 12px; padding: 14px 16px; background: #FBFAF7; }
+  .ask-box p { margin: 0; font-size: 15px; line-height: 1.5; }
+  .ask-box button { flex: none; font: 500 13px var(--sans); background: var(--ink); color: var(--paper); border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  .ask-box button:hover { background: var(--teal-text); }
+  .body .ask { margin: 0 0 24px; }
+  .hero .shell { font-size: 13.5px; padding: 16px 18px; }
+  .hero .small { font-size: 15px; color: var(--slate); margin-top: 14px; }
+
+  /* The pronunciation board */
+  .board { border: 2px solid var(--ink); border-radius: 16px; background: #FBFAF7; overflow: hidden; }
+  .board h2 { font-size: 17px; font-weight: 600; margin: 0; padding: 16px 22px; border-bottom: 2px solid var(--ink); letter-spacing: 0; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: center; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  .row:last-of-type { border-bottom: 0; }
+  .term { font: 500 clamp(22px, 2.6vw, 28px)/1.2 var(--mono); letter-spacing: -.02em; }
+  .said { grid-column: 1; font-size: 17px; color: var(--teal-text); }
+  .said::before { content: 'said '; color: var(--slate); }
+  .plays { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 8px; }
+  .plays button {
+    font: 500 14px var(--sans); border-radius: 999px; padding: 7px 14px; cursor: pointer;
+    border: 1.5px solid var(--ink); background: transparent; color: var(--ink);
+  }
+  .plays button.ours { background: var(--teal-text); border-color: var(--teal-text); color: #fff; }
+  .plays button:hover { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .plays button[aria-pressed="true"] { box-shadow: 0 0 0 3px rgba(19,160,143,.35); }
+  .board .foot { font-size: 14px; color: var(--slate); padding: 12px 22px; background: var(--panel); margin: 0; }
+  .no-voice .plays { display: none; }
+
+  /* Sections */
+  section { padding: 72px 0; border-top: 1px solid var(--line); }
+  .cols { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 48px; }
+  h2.sec { font-size: 30px; line-height: 1.15; letter-spacing: -.02em; font-weight: 600; margin: 0; }
+  .body { max-width: 66ch; }
+  .body p { margin: 0 0 18px; }
+  .body p:last-child { margin-bottom: 0; }
+
+  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 0 0 22px; }
+  ol.steps li { counter-increment: s; position: relative; padding: 0 0 22px 56px; }
+  ol.steps li::before {
+    content: counter(s); position: absolute; left: 0; top: -2px;
+    width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--teal);
+    display: grid; place-items: center; font-weight: 600; color: var(--teal-text);
+  }
+  ol.steps li:not(:last-child)::after { content: ''; position: absolute; left: 17px; top: 38px; bottom: 6px; width: 2px; background: var(--line); }
+  ol.steps strong { font-weight: 600; }
+
+  /* The player, drawn */
+  .band {
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    background: #1E2427; color: #E8E6DF; border-radius: 12px; padding: 12px 16px; margin: 0 0 24px;
+    font: 500 15px var(--sans);
+  }
+  .band .chip { color: var(--teal); font-weight: 600; }
+  .band .ctl { display: flex; gap: 12px; font-size: 17px; }
+  .band .bar { flex: 1 1 120px; height: 4px; background: #3A4245; border-radius: 2px; position: relative; min-width: 100px; }
+  .band .bar i { position: absolute; inset: 0 45% 0 0; background: var(--teal); border-radius: 2px; }
+  .band .time { font-family: var(--mono); font-size: 13px; color: #B5BCBE; }
+  .band .speed { border: 1px solid #5A6265; border-radius: 5px; padding: 0 6px; font-size: 13px; }
+
+  .rules { margin: 0; padding-left: 1.1em; }
+  .rules li { margin-bottom: 10px; }
+  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 .35em; background: #fff; }
+
+  .say .shell { margin: 0 0 24px; }
+
+  .voices { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 0 0 8px; }
+  .voice { border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; background: #FBFAF7; }
+  .voice.best { border: 2px solid var(--teal); }
+  .voice h3 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
+  .voice p { margin: 0; font-size: 16px; color: var(--slate); }
+  .voice p + p { margin-top: 10px; }
+
+  footer { border-top: 1px solid var(--line); padding: 32px 0 56px; color: var(--slate); font-size: 15px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+
+  @media (max-width: 880px) {
+    .hero { grid-template-columns: 1fr; gap: 44px; padding-top: 24px; }
+    .cols { grid-template-columns: 1fr; gap: 20px; }
+    .voices { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    body { font-size: 17px; }
+    .wrap { padding: 0 18px; }
+    .row { grid-template-columns: 1fr; }
+    .plays { grid-column: 1; grid-row: auto; margin-top: 6px; }
+    .top nav a:first-child { display: none; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .plays button { transition: background .15s, color .15s; }
+  }
+</style>
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="./"><img src="logo.svg" alt="">SpeakIt</a>
+  <nav>
+    <a href="#install">Install</a>
+    <a href="https://github.com/cesarnml/speakit">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div>
+      <h1>Claude Code reads its replies to you.</h1>
+      <p class="lede">SpeakIt is a Claude Code mod that reads each reply aloud as soon as it finishes. It says developer terms the way developers say them, and you can teach it the ones it gets wrong.</p>
+      <div class="shell" aria-label="Install commands">
+        <div class="cmd"><span>claude plugin marketplace add cesarnml/speakit</span><button type="button" data-copy="claude plugin marketplace add cesarnml/speakit">Copy</button></div>
+        <div class="cmd"><span>claude plugin install speakit@speakit</span><button type="button" data-copy="claude plugin install speakit@speakit">Copy</button></div>
+      </div>
+      <div class="ask">
+        <p class="ask-label">Or paste this into Claude Code and let it install SpeakIt for you:</p>
+        <div class="ask-box"><p>Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.</p><button type="button" data-copy="Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.">Copy</button></div>
+      </div>
+      <p class="small">Free and open source (MIT). macOS, in the Claude desktop app or the terminal. Sounds best with <a href="https://github.com/callebtc/sayit">SayIt</a>.</p>
+    </div>
+
+    <div class="board" id="board">
+      <h2>Hear the difference</h2>
+      <div class="row">
+        <div class="term">kubectl</div><div class="said">kube control</div>
+        <div class="plays"><button type="button" data-say="kubectl">As written</button><button type="button" class="ours" data-say="kube control">SpeakIt</button></div>
+      </div>
+      <div class="row">
+        <div class="term">nginx</div><div class="said">N gin X</div>
+        <div class="plays"><button type="button" data-say="nginx">As written</button><button type="button" class="ours" data-say="N gin X">SpeakIt</button></div>
+      </div>
+      <div class="row">
+        <div class="term">PostgreSQL</div><div class="said">post gress Q L</div>
+        <div class="plays"><button type="button" data-say="PostgreSQL">As written</button><button type="button" class="ours" data-say="post gress Q L">SpeakIt</button></div>
+      </div>
+      <div class="row">
+        <div class="term">useEffect</div><div class="said">use effect</div>
+        <div class="plays"><button type="button" data-say="useEffect">As written</button><button type="button" class="ours" data-say="use effect">SpeakIt</button></div>
+      </div>
+      <div class="row">
+        <div class="term">chmod</div><div class="said">change mod</div>
+        <div class="plays"><button type="button" data-say="chmod">As written</button><button type="button" class="ours" data-say="change mod">SpeakIt</button></div>
+      </div>
+      <div class="row">
+        <div class="term">⌃⌥P</div><div class="said">Control Option P</div>
+        <div class="plays"><button type="button" data-say="⌃⌥P">As written</button><button type="button" class="ours" data-say="Control Option P">SpeakIt</button></div>
+      </div>
+      <p class="foot">These play in your browser's voice. In Claude Code, SayIt reads with a much more natural one.</p>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap cols">
+      <h2 class="sec">From reply to speech</h2>
+      <div class="body">
+        <ol class="steps">
+          <li><strong>Claude finishes a reply</strong> in the session you're looking at.</li>
+          <li><strong>SpeakIt rewrites it for the ear.</strong> Markdown goes away. A code block becomes "three lines of Typescript" instead of being read symbol by symbol. A link reads its words, a bare URL reads its site, <code>camelCase</code> and <code>snake_case</code> split into words, and the dictionary fixes terms like kubectl.</li>
+          <li><strong>Your Mac reads it aloud</strong>, through SayIt's natural voices, or the Mac's own voice if SayIt isn't installed.</li>
+        </ol>
+        <p>Send a new prompt and the reading stops. Everything runs on your Mac.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap cols">
+      <h2 class="sec">A player above the prompt</h2>
+      <div class="body">
+        <div class="band" role="img" aria-label="The SpeakIt player: back 10 seconds, pause, stop, ahead 10 seconds, a progress bar, 0:16 of 0:29, speed 1x">
+          <span class="chip">〰 SpeakIt</span>
+          <span class="ctl" aria-hidden="true"><span>↺10</span><span>⏸</span><span>■</span><span>10↻</span></span>
+          <span class="bar" aria-hidden="true"><i></i></span>
+          <span class="time" aria-hidden="true">0:16 / 0:29</span>
+          <span class="speed" aria-hidden="true">1×</span>
+        </div>
+        <ul class="rules">
+          <li>Skip back or ahead 10 seconds, pause, stop, click anywhere on the bar, or change the speed.</li>
+          <li><kbd>⌃⌥P</kbd> (Control Option P) plays the last reply, or pauses and resumes it, in the Claude desktop app.</li>
+          <li>The <strong>〰 SpeakIt</strong> chip turns auto-read on and off.</li>
+          <li>Only the session on screen reads aloud. Replies in other sessions wait for you to press ▶.</li>
+          <li>After a restart, ▶ plays the session's last reply. Nothing plays until you ask.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="say">
+    <div class="wrap cols">
+      <h2 class="sec">When a word comes out wrong</h2>
+      <div class="body">
+        <p>Fix it in one line, right in Claude Code. The fix applies from the next reply.</p>
+        <div class="shell" aria-label="SpeakIt commands">
+          <div class="cmd"><span>/speakit say Ghostty ghost tee</span></div>
+          <div class="cmd"><span>/speakit list</span></div>
+          <div class="cmd"><span>/speakit forget Ghostty</span></div>
+        </div>
+        <p>Or tell Claude a word sounds wrong, and it saves the fix for you.</p>
+        <p>Your fixes live in <code>~/.config/speakit/dictionary.json</code> and always beat the built-in dictionary. They stay on your Mac. If a fix would help everyone, <a href="https://github.com/cesarnml/speakit/issues">open an issue</a> or send a pull request to the <a href="https://github.com/cesarnml/speakit/tree/main/mod/dictionary">shared dictionary</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap cols">
+      <h2 class="sec">Voices</h2>
+      <div class="body">
+        <div class="voices">
+          <div class="voice best">
+            <h3>SayIt (recommended)</h3>
+            <p><a href="https://github.com/callebtc/sayit">SayIt</a> is an open-source macOS app by callebtc that runs natural voices locally. Install it and SpeakIt uses it automatically.</p>
+          </div>
+          <div class="voice">
+            <h3>Your Mac's voice</h3>
+            <p>Without SayIt, SpeakIt reads with the voice set in System Settings, Accessibility, Spoken Content. The same player and shortcut work.</p>
+            <p>The default voices sound robotic. Pick an Enhanced or Premium voice there.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap cols">
+      <h2 class="sec">Install</h2>
+      <div class="body">
+        <p>You need macOS and Claude Code, in the desktop app or the terminal. In a terminal:</p>
+        <div class="shell" aria-label="Install commands" style="margin-bottom:24px">
+          <div class="cmd"><span>claude plugin marketplace add cesarnml/speakit</span><button type="button" data-copy="claude plugin marketplace add cesarnml/speakit">Copy</button></div>
+          <div class="cmd"><span>claude plugin install speakit@speakit</span><button type="button" data-copy="claude plugin install speakit@speakit">Copy</button></div>
+        </div>
+        <div class="ask">
+          <p class="ask-label">Or paste this into Claude Code and let it install SpeakIt for you:</p>
+          <div class="ask-box"><p>Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.</p><button type="button" data-copy="Install the SpeakIt plugin for me: run claude plugin marketplace add cesarnml/speakit, then claude plugin install speakit@speakit. When both succeed, tell me to start a new session.">Copy</button></div>
+        </div>
+        <p>In the desktop app, click + next to the prompt box, then Plugins. Add the marketplace <code>cesarnml/speakit</code>, then add SpeakIt. Start a new session and the player appears with the first reply.</p>
+        <p>To update later: <code>claude plugin marketplace update speakit</code>, then <code>claude plugin update speakit@speakit</code>.</p>
+        <p>SpeakIt is an early preview. Tell us what breaks on <a href="https://github.com/cesarnml/speakit/issues">GitHub</a>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>SpeakIt is MIT licensed. Voices by <a href="https://github.com/callebtc/sayit">SayIt</a>.</span>
+    <a href="https://github.com/cesarnml/speakit">github.com/cesarnml/speakit</a>
+  </div>
+</footer>
+
+<script>
+  // The board speaks with the browser's own voice; without one, it hides its buttons.
+  const synth = window.speechSynthesis
+  if (!synth) document.getElementById('board').classList.add('no-voice')
+  let pressed = null
+  document.querySelectorAll('[data-say]').forEach(b => b.addEventListener('click', () => {
+    synth.cancel()
+    if (pressed) pressed.setAttribute('aria-pressed', 'false')
+    const u = new SpeechSynthesisUtterance(b.dataset.say)
+    u.lang = 'en-US'
+    u.onend = u.onerror = () => b.setAttribute('aria-pressed', 'false')
+    b.setAttribute('aria-pressed', 'true')
+    pressed = b
+    synth.speak(u)
+  }))
+  document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(b.dataset.copy)
+      b.textContent = 'Copied'
+    } catch { b.textContent = 'Select and copy' }
+    setTimeout(() => (b.textContent = 'Copy'), 1600)
+  }))
+</script>
+</body>
+</html>
