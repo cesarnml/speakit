@@ -479,6 +479,7 @@ async function readAloud(
   const [isOn, seqAtStart, rate] = await Promise.all([isAutoReadOn($), promptSeq($), chosenRate($)])
   await update($, autoRead, () => isOn)
   if ((!isOn && !force) || !(await read($, hasSayIt))) return
+  if (!force && !(await isOnScreen($))) return // another session is in front: ▶ still plays it here
   // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
   text = await spokenForm($, text)
   void tellMacVoiceOnce($).catch(() => undefined)
@@ -801,6 +802,20 @@ async function tellMacVoiceOnce($: StoreHost & ToastHost): Promise<void> {
   $.ui.toast(MAC_VOICE)
 }
 
+/**
+ * Shared: the session whose player was last shown (drawn, or its window focused again). Only that
+ * session reads its replies aloud by itself; the others keep theirs ready for ▶ and ⌃⌥P.
+ */
+const ON_SCREEN_KEY = 'onScreen'
+type SessionIdHost = { session: { id: () => Promise<string> } }
+
+/** Whether this session is the one on screen. Until any player has been shown, every session is. */
+async function isOnScreen($: StoreHost): Promise<boolean> {
+  const shown = await $.store.get(ON_SCREEN_KEY).catch(() => undefined)
+  if (typeof shown !== 'string') return true
+  return shown === (await ($ as unknown as SessionIdHost).session.id().catch(() => shown))
+}
+
 const KEYS = '⌃⌥P'
 const keys = { isRunning: false, saidTaken: false }
 
@@ -1097,8 +1112,10 @@ export const register: Register = on => {
   // A click on the bar: `seek` is the fraction of the reply to move to. Its `shown`: this session
   // is on screen, so it takes the ⌃⌥P key (desktop only, for now).
   on('ui.message', async ($, e, next) => {
-    if (e.element === 'scrub' && (e.data as { shown?: unknown } | null)?.shown === true && e.surface === 'desktop') {
-      void holdKeys($).catch(() => undefined) // runs for the helper's life
+    if (e.element === 'scrub' && (e.data as { shown?: unknown } | null)?.shown === true) {
+      const id = await $.session.id().catch(() => undefined)
+      if (id) await $.store.set(ON_SCREEN_KEY, id).catch(() => undefined)
+      if (e.surface === 'desktop') void holdKeys($).catch(() => undefined) // runs for the helper's life
       return next(e)
     }
     const seek = (e.data as { seek?: unknown } | null)?.seek

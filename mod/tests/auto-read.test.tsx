@@ -2984,3 +2984,38 @@ test('Claude can add a fix with the pronounce tool when told a word sounds wrong
   expect(JSON.stringify(ran)).toContain('Saved')
   expect(JSON.parse(d.written.get(MINE)!)).toEqual({ Kokoro: 'ko ko ro' })
 })
+
+// ── Only the session on screen reads aloud ──────────────────────────────────────────────────
+
+test('a reply in a session that is not on screen stays silent, and ▶ still plays it', async ($, on) => {
+  on('session.id', () => ({ value: 'me' }))
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.put('onScreen', 'other') // another session's player was shown last
+  await $.session.start(start()) // its player is not drawn: the person is in the other session
+  await $.turn.complete(reply('Done in the background.'))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(0)
+
+  const ui = await $.ui.mount(HINT('desktop')) // the person comes here
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('Done in the background.')
+  await ui.unmount()
+})
+
+test('the session shown last reads its replies, and takes over from the one before', async ($, on) => {
+  on('session.id', () => ({ value: 'me' }))
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.put('onScreen', 'other')
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await onScreen(ui)
+  await clock.settle()
+  expect(s.store.get('onScreen')).toBe('me')
+  await $.turn.complete(reply('Read me.'))
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('Read me.')
+  await ui.unmount()
+})
