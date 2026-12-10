@@ -14,7 +14,7 @@ SpeakIt is a Claude Code mod plus an open pronunciation dictionary. Speech comes
 - **Ready on open:** after a restart, ▶ and ⌃⌥P play the session's last reply. Nothing plays by itself.
 - **Developer pronunciation:** markdown is read as speech, code blocks become "32 lines of Java", links read their words and URLs their site, `camelCase` and `snake_case` split into words, and a dictionary fixes terms like kubectl and nginx.
 - **Your own fixes:** `/speakit say nginx N gin X`, or tell Claude "you're pronouncing X wrong" and it adds the fix. Yours always win, and stay on your Mac.
-- **Mac-voice fallback:** without SayIt, replies are read with the Mac's own voice, with the same player. SayIt sounds much better.
+- **Mac-voice fallback:** without SayIt, or while SayIt is closed, replies are read with the best voice installed on the Mac, with the same player. A fresh Mac only has robotic voices, and Siri's can't be used by other apps, so download a Premium one: System Settings › Accessibility › Read & Speak, click ⓘ on the System voice row, then Voice, and download Zoe (Premium) or Ava (Premium). SpeakIt picks it up on its own. SayIt still sounds better.
 
 ## How it fits
 

@@ -21,6 +21,36 @@ let CHARS_PER_SECOND = 15.0
 let IDLE_QUIT_S = 300.0 // nothing playing or paused for this long: the speaker quits
 let PAUSED_QUIT_S = 1800.0 // paused this long: it quits too
 
+/**
+ * The voice to read with: the best one installed for the Mac's language. Premium, then Enhanced,
+ * then compact, never the novelty ones, and never Siri's: Apple keeps those for its own features
+ * and hands other apps a compact voice instead. The Mac's own choice wins only when it is as good,
+ * and a background process is often told a compact default even when Siri is chosen.
+ */
+func bestVoice() -> AVSpeechSynthesisVoice? {
+  let preferred = AVSpeechSynthesisVoice(language: nil)
+  let lang = preferred?.language ?? AVSpeechSynthesisVoice.currentLanguageCode()
+  let base = String(lang.prefix(2))
+  let usable = AVSpeechSynthesisVoice.speechVoices().filter { v in
+    v.language.hasPrefix(base)
+      && !v.identifier.contains(".siri.")
+      && !v.identifier.contains("eloquence") // Eddy, Flo, Grandma and the rest
+      && !v.identifier.hasPrefix("com.apple.speech.synthesis.voice.") // Bells, Zarvox and the like
+      && !isNovelty(v)
+  }
+  let best = usable.max { a, b in
+    if a.quality != b.quality { return a.quality.rawValue < b.quality.rawValue }
+    return (a.language == lang ? 1 : 0) < (b.language == lang ? 1 : 0) // the Mac's own accent wins a tie
+  }
+  if let p = preferred, !p.identifier.contains(".siri."), p.quality.rawValue >= (best?.quality.rawValue ?? 0) { return p }
+  return best ?? preferred
+}
+
+func isNovelty(_ v: AVSpeechSynthesisVoice) -> Bool {
+  if #available(macOS 14, *) { return v.voiceTraits.contains(.isNoveltyVoice) }
+  return false
+}
+
 func runVoice(_ args: [String]) -> Never {
   logName = "voice.log"
   if args.first == "serve" { serve() }
@@ -253,6 +283,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
       return
     }
     let u = AVSpeechUtterance(string: rest)
+    u.voice = bestVoice()
+    note("speak: voice \(u.voice?.identifier ?? "the Mac's default")")
     u.rate = utteranceRate(job.rate)
     if ProcessInfo.processInfo.environment["SPEAKIT_VOICE_MUTE"] == "1" { u.volume = 0 }
     let s = AVSpeechSynthesizer()
