@@ -5,8 +5,8 @@ const BUBBLE = 'M12 9h40a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H29l-11 9v-9h-6a8 8 0 0 1
 let mkN = 0
 document.querySelectorAll('.mk').forEach(el => {
   const id = 'mkc' + (++mkN), mode = el.dataset.mode
-  const off = mode === 'off', filled = mode !== 'hover'
-  const color = off ? '#5E5E5E' : '#13A08F', line = filled ? (off ? '#B8B8B8' : '#FFFFFF') : '#13A08F'
+  const off = mode === 'off', ink = mode === 'ink', filled = mode !== 'hover' && !ink
+  const color = off ? '#5E5E5E' : ink ? 'currentColor' : '#13A08F', line = filled ? (off ? '#B8B8B8' : '#FFFFFF') : color
   const bubble = filled
     ? `<path d="${BUBBLE}" fill="${color}"/>`
     : `<path d="${BUBBLE}" fill="none" stroke="${color}" stroke-width="5" stroke-linejoin="round"/>`

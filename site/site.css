@@ -9,6 +9,7 @@
   --teal: #13A08F;
   --teal-text: #4FD1BE;
   --on-teal: #06110E;
+  --on-teal-accent: #FFFFFF;
   --hl: rgba(79, 209, 190, .28);
   --glow: rgba(19, 160, 143, .24);
   --shell: #0F1315;
@@ -27,6 +28,7 @@
     --muted: #5A6265;
     --teal-text: #0E7C6F;
     --on-teal: #FFFFFF;
+    --on-teal-accent: #A8F5E8;
     --hl: rgba(19, 160, 143, .22);
     --glow: rgba(19, 160, 143, .15);
     --shell: #14181A;
@@ -56,7 +58,12 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5p
 .top nav { display: flex; align-items: center; gap: clamp(14px, 2.4vw, 26px); }
 .top nav a { color: var(--text); font-weight: 500; text-decoration: none; white-space: nowrap; }
 .top nav a:hover { color: var(--teal-text); }
-.top nav a.nav-cta { background: var(--teal); color: var(--on-teal); padding: 7px 16px; border-radius: 999px; font-weight: 600; }
+.top nav a.nav-cta { background: var(--teal); color: var(--on-teal); padding: 7px 16px 7px 12px; border-radius: 999px; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+.nav-cta .mk { width: 22px; height: 22px; }
+.nav-cta b, .btn.primary b { color: var(--on-teal-accent); font-weight: 700; }
+.btn.primary .mk { width: 26px; height: 26px; }
+.btn.primary:hover .mk .wv { animation-play-state: running; }
+.nav-cta:hover .mk .wv { animation-play-state: running; }
 .top nav a.nav-cta:hover { color: var(--on-teal); filter: brightness(1.1); }
 
 /* The SpeakIt mark: a speech bubble with a wave that moves while it speaks */
