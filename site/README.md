@@ -1,6 +1,6 @@
 # Site
 
-Landing page for SpeakIt: https://speakit-mod.vercel.app (Vercel project `speakit-mod`, run `vercel deploy --prod` here) and https://cesarnml.github.io/speakit (GitHub Pages, deployed by `.github/workflows/pages.yml` on push).
+Landing page for SpeakIt: https://speakit-mod.vercel.app (Vercel project `speakit-mod`, deployed on every push to main; its root directory is `site`, so a manual `vercel deploy --prod` runs from the repo root) and https://cesarnml.github.io/speakit (GitHub Pages, deployed by `.github/workflows/pages.yml` on push).
 
 ## Re-recording the demo clips
 The clips are SayIt's Kokoro model with the `am_echo` voice. Write each one with SayIt's CLI and convert it to AAC:
