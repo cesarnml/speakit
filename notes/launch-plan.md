@@ -22,7 +22,7 @@ Don't claim: Windows/Linux support, "the first", accessibility certification, or
 
 ## Before posting anything (blockers)
 
-- [ ] **A 30–45 s demo video with sound.** It's an audio product, so a silent GIF undersells it. Show a reply finishing → it speaks → kubectl/nginx said right → scrub/pause in the player → ⌃⌥P. Put it on the site, the README top, and attach it natively to LinkedIn/X (native video beats links).
+- [x] **A 30–45 s demo video with sound.** Done 2026-12-12: `brand/social/speakit-demo.mp4` (43 s, 1080p), an animation built with Remotion from `video/` (`npx remotion render Demo`), with real SayIt clips from the site. You decided it's close enough to the real app, so there's no screen capture. It's an audio product, so a silent GIF undersells it. Show a reply finishing → it speaks → kubectl/nginx said right → scrub/pause in the player → ⌃⌥P. Put it on the site, the README top, and attach it natively to LinkedIn/X (native video beats links).
 - [ ] **GitHub repo polish:** add topics (`claude-code`, `claude-code-plugin`, `claude-code-mod`, `text-to-speech`, `macos`, `tts`, `developer-tools`), set the homepage URL to the site, and put a screenshot of the player at the top of the README. Aggregator sites index by these topics. *(Claude can do this with `gh` once you OK it.)*
 - [ ] **Add a description to `.claude-plugin/marketplace.json`'s plugin entry** (directories show it).
 - [ ] Run the pre-submission checklist for the official directory (below) and fix anything it flags.
@@ -36,14 +36,18 @@ Don't claim: Windows/Linux support, "the first", accessibility certification, or
 - Expect scrutiny on: the bundled, notarized Swift binary (`mod/helper/speakit-helper`), what it does, and that nothing leaves the Mac. Have the answer ready (copy below: "What runs on your Mac").
 - **You** submit (it's your account). Claude drafts the answers.
 
-### 2. Awesome lists (PRs or forms; Claude can prepare most of it)
-| List | How | Notes |
-|---|---|---|
-| [hesreallyhim/awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | Its recommendation issue form, not a PR (check CONTRIBUTING; it automates submissions) | The biggest list. Backlog is long; submit early |
-| [ComposioHQ/awesome-claude-plugins](https://github.com/ComposioHQ/awesome-claude-plugins) | Pull request ("PRs welcome") | Plugin-focused |
-| [jqueryscript/awesome-claude-code](https://github.com/jqueryscript/awesome-claude-code) | Pull request | Broad: tools, plugins, extensions |
+### 2. Awesome lists (researched 2026-12-12; rules checked that day)
+Wording follows the site as of 2026-12-12: "Stop reading Claude. Listen.", reads every reply aloud the moment it's done, .gitignore/SQLite/stderr said right, auto-read or quiet mode with ⌃⌥P, teach it a word. Drafts are under **Awesome-list submissions** in the copy section.
 
-Check each list's CONTRIBUTING right before submitting; rules change. One entry per list, in that list's format.
+| # | List | Stars | How to submit | When | Notes |
+|---|---|---|---|---|---|
+| 1 | [wh000wh000/awesome-claude-mods](https://github.com/wh000wh000/awesome-claude-mods) | 428 | Issue: repo URL + a sentence. Naming the mod surface it uses gets it graded `observed` instead of `inferred` | Now | Mods only; already lists another TTS mod (kajidog/cc-mods-tts, Japanese). Easiest yes |
+| 2 | [karanb192/awesome-claude-code-mods](https://github.com/karanb192/awesome-claude-code-mods) (site mods.aidojo.si) | 1.1k | (a) **Catalogue:** a scanner adds repos with the `claude-code-mod` topic after their next push; we have the topic but aren't listed yet. Seed PR = add `cesarnml/speakit` to `data/seeds.txt` (alphabetical), `npm test` + `npm run lint` pass. (b) **Featured:** separate issue form, needs a real recording/screenshot, install steps, CC version, platform, access notes, relationship | (a) Now (or just push to main and wait a day). (b) Ready now | Their scan records what the mod can access (it runs processes and writes files); our "no network" claim must match what the scan shows |
+| 3 | [hesreallyhim/awesome-claude-code](https://github.com/hesreallyhim/awesome-claude-code) | 60k | **Web issue form only, filled by a human.** `gh` submissions are refused and can get you restricted. One resource at a time. Category: **Mods** | **Not before 2026-12-23**: needs 14 days since first commit (2026-12-09) plus continued commits, or 100 stars | Descriptive, not salesy; don't address the reader; one line; no emojis. Maintainer says getting users first matters more than the listing |
+| 4 | [webfuse-com/awesome-claude](https://github.com/webfuse-com/awesome-claude) | 1.8k | PR, one per suggestion, format `- [Name](link) - Description.` at the bottom of the category | After some stars | Wants "community engagement for its age"; weak at 1 star |
+| 5 | [jqueryscript/awesome-claude-code](https://github.com/jqueryscript/awesome-claude-code) | 569 | PR ("Add X to Claude Plugins"); guidelines "under construction" | Low priority | Long backlog of unmerged PRs; entries carry star counts, sorted high to low |
+| – | [quemsah/awesome-claude-plugins](https://github.com/quemsah/awesome-claude-plugins) | 1.8k | Automated index by adoption | Nothing to do | Shows up on its own if installs grow |
+| – | [composio-community/awesome-claude-plugins](https://github.com/composio-community/awesome-claude-plugins) | 2k | PR adds the plugin's **code folder** into their repo | Skip | Hosts copies, not links; a native binary doesn't fit. (Replaces the old ComposioHQ row) |
 
 ### 3. Directory / ranking sites
 - [claudemarketplaces.com](https://claudemarketplaces.com) and [pluginmarketplace.ai](https://pluginmarketplace.ai): see whether they auto-index GitHub marketplaces (topics help) or take submissions.
@@ -72,12 +76,15 @@ Check each list's CONTRIBUTING right before submitting; rules change. One entry 
 ## Tracker
 | Date | Venue | Status | Link |
 |---|---|---|---|
-| | Demo video | todo | |
+| 2026-12-12 | Demo video | done (animated, Remotion) | brand/social/speakit-demo.mp4 |
 | 2026-12-10 | Repo topics + homepage | done | topics: claude-code, claude-code-plugin, claude-code-mod, text-to-speech, tts, macos, developer-tools, accessibility |
 | | Official directory | todo | |
-| | hesreallyhim/awesome-claude-code | todo | |
-| | ComposioHQ/awesome-claude-plugins | todo | |
-| | jqueryscript/awesome-claude-code | todo | |
+| 2026-12-12 | wh000wh000/awesome-claude-mods | **issue opened** | https://github.com/wh000wh000/awesome-claude-mods/issues/36 |
+| 2026-12-12 | karanb192/awesome-claude-code-mods (catalogue seed) | **PR opened** (fork cesarnml/awesome-claude-code-mods, branch add-speakit); merges itself once checks pass, then a bot publishes it to mods.aidojo.si | https://github.com/karanb192/awesome-claude-code-mods/pull/655 |
+| | karanb192/awesome-claude-code-mods (Featured) | ready to nominate | |
+| | hesreallyhim/awesome-claude-code | user submits via web form, 2026-12-23 or later | |
+| | webfuse-com/awesome-claude | later (needs stars) | |
+| | jqueryscript/awesome-claude-code | low priority | |
 | 2026-12-11 | dev.to | **posted**: "Stop reading Claude. Listen instead." (tags claude, ai, opensource, productivity; og.jpg cover, player-bar image) | https://dev.to/cesarnml/stop-reading-claude-listen-instead-39i1 |
 | 2026-12-10 | LinkedIn | **posted** (link card shows the old title "SpeakIt: stop reading Claude. Listen."; 107 impressions at 3 h) | linkedin.com/in/cesarnml/recent-activity |
 | | r/ClaudeAI | todo | |
@@ -96,10 +103,46 @@ SpeakIt: Claude Code reads its replies aloud, and says kubectl, nginx and Postgr
 ## Short description (lists, directory, ~200 chars)
 A Claude Code mod that reads each reply aloud the moment it finishes, with a player above the prompt and an open dictionary that pronounces developer terms right. macOS, free, open source.
 
-## Awesome-list entry
+## Awesome-list entry (generic, for PR-style lists)
 ```
-- [SpeakIt](https://github.com/cesarnml/speakit) - Reads each Claude Code reply aloud when it finishes, with a player above the prompt (pause, scrub, speed, ⌃⌥P) and an open pronunciation dictionary for developer terms. macOS; local voices via SayIt or the Mac's own.
+- [SpeakIt](https://github.com/cesarnml/speakit) - A Claude Code mod for macOS that reads each reply aloud the moment it finishes, with a player above the prompt and an open dictionary that pronounces developer terms such as SQLite, stderr and .gitignore.
 ```
+
+## Awesome-list submissions
+
+### wh000wh000/awesome-claude-mods (issue)
+Title: **Suggest: cesarnml/speakit (reads each reply aloud; draws a player band above the prompt)**
+> https://github.com/cesarnml/speakit
+>
+> SpeakIt is a Claude Code mod for macOS that reads each reply aloud the moment it finishes. It draws a player band above the prompt (back/ahead 10 s, pause, stop, a clickable progress bar, speed) and adds a global Control-Option-P shortcut, with an auto-read mode and a quiet mode where replies wait for ▶.
+>
+> Mod surface it uses, for grading: a band drawn above the prompt (`mod/hooks/register.tsx`, loaded from `mod/hooks/hooks.json`), `$.session.messages`, `$.prompt.read` / `$.prompt.fill`, `$.ui.toast`, `$.store`, `$.process.spawn` (the local speech CLI and a signed Swift helper), `$.tool.register`.
+>
+> Before speaking it rewrites the reply for listening: code blocks become "32 lines of TypeScript", identifiers are split, links read as words, and an open dictionary fixes terms like SQLite, stderr and .gitignore. Voices run locally through SayIt or the Mac's built-in voices; nothing is sent over the network. MIT. I'm the author.
+
+### karanb192/awesome-claude-code-mods (seed PR)
+Fork, add `cesarnml/speakit` to `data/seeds.txt` in alphabetical order (ignoring case), run `npm test` and `npm run lint`, open the PR. No README edit.
+Title: **Add cesarnml/speakit seed**
+> Seeds `cesarnml/speakit`, a Claude Code mod (macOS) that reads each reply aloud when it finishes and draws a player band above the prompt. The plugin is in `mod/` (`mod/hooks/hooks.json` lists `./register.tsx`); the repo has the `claude-code-mod` topic. Access: it runs SayIt's local CLI or its own signed Swift helper for speech and the Control-Option-P shortcut, and writes its settings and logs under `~/.claude/speakit/` and `~/.config/speakit/`. No network calls. I'm the author.
+
+### karanb192/awesome-claude-code-mods (Featured nomination)
+- Mod URL: https://github.com/cesarnml/speakit
+- Task: hear each Claude Code reply while your eyes stay on the diff, instead of hovering for the speaker icon on every reply.
+- Evidence: their form asks for "a real recording or screenshot", so lead with a real screenshot of the player (`brand/social/linkedin-player.png`) and link the demo video as an illustration, `/plugin install` steps from the README, Claude Code version, macOS version.
+- Access: as in the seed PR.
+- Relationship: author.
+
+### hesreallyhim/awesome-claude-code (web form, 2026-12-23 or later, you submit)
+- Display Name: `SpeakIt`
+- Category: `Mods`
+- Link: `https://github.com/cesarnml/speakit`
+- Author Name: `CesarNML` · Author Link: `https://github.com/cesarnml`
+- Description (≈420 chars):
+> A Claude Code mod for macOS that reads each reply aloud as soon as it finishes, with a player above the prompt (skip, pause, scrub, speed) and a Control-Option-P shortcut. Replies are rewritten for listening first: code blocks are summarized, identifiers are split, and an open dictionary pronounces developer terms such as SQLite, stderr and .gitignore. Voices run locally through SayIt or the Mac's built-in voices.
+- Checklist: tick the first five yourself after reading; leave the last box unchecked.
+
+### webfuse-com/awesome-claude (PR, later)
+Use the generic entry above, at the bottom of the closest category. PR title: **Add SpeakIt**.
 
 ## What runs on your Mac (for the directory review and skeptical commenters)
 SpeakIt is a Claude Code mod (TypeScript) plus one small signed and notarized Swift helper. The mod cleans each reply into speech (markdown, code blocks, links, identifiers) and applies the pronunciation dictionary, then hands the text to SayIt's local CLI, or, without SayIt, to the helper, which speaks with the Mac's built-in voices. The helper also listens for the ⌃⌥P shortcut. No text leaves the Mac; there is no network call and no telemetry. Your own pronunciation fixes stay in `~/.config/speakit/dictionary.json`.

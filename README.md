@@ -25,6 +25,12 @@
   <img src="brand/social/linkedin-player.png" alt="The SpeakIt player above the Claude Code prompt: play, pause, skip 10 seconds, progress bar, speed" width="860">
 </p>
 
+## Watch it (sound on)
+
+<p align="center">
+  <a href="brand/social/speakit-demo.mp4"><img src="brand/readme/demo-poster.png" alt="Play the 43-second SpeakIt demo: a Claude Code reply read aloud, developer terms said right, and the player's controls" width="860"></a>
+</p>
+
 ## Your agent talks back
 
 Every sci-fi ship had a computer that answered out loud while your hands stayed on the controls. Dictate a prompt, let Claude work, then hear the report. SpeakIt closes the loop.
