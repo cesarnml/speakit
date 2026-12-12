@@ -56,11 +56,14 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
   const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number; generated?: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
-  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, sayitDown: false }
+  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, sayitDown: false, answer: 'Not now', mic: false }
 
   on('process.run', async (_, e) => {
     ran.push({ argv: e.argv, stdin: e.init?.stdin })
     // SayIt's CLI, or the helper's Mac voice answering the same commands (`helper voice <sub>`).
+    if (e.argv[0]?.endsWith(HELPER) === true && e.argv[1] === 'busy') {
+      return mode.hasKeys ? out(0, JSON.stringify({ mic: mode.mic, output: false, micApps: mode.mic ? ['com.apple.dictation'] : [], outputApps: [] })) : out(127, '', 'not found')
+    }
     const isMac = e.argv[0]?.endsWith(HELPER) === true && e.argv[1] === 'voice'
     if (e.argv[0] !== SAYIT_CLI && !(isMac && mode.hasKeys)) return out(127, '', 'not found')
     const args = isMac ? e.argv.slice(2) : e.argv.slice(1)
@@ -164,6 +167,13 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     toasts.push(e.text)
     return { value: undefined }
   })
+  // The SayIt offer: each question asked, answered with `mode.answer`.
+  const asks: string[] = []
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    const q = (e as unknown as { questions: { question: string }[] }).questions[0]?.question ?? ""
+    asks.push(q)
+    return { result: { questions: (e as never as { questions: unknown[] }).questions, answers: { [q]: mode.answer } } } as never
+  })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
@@ -175,6 +185,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     audio,
     store,
     toasts,
+    asks,
     mode,
     // The text of each speak, without the mod's leading ", " (raw: `sent`).
     speaks: () => ran.filter(r => sub(r) === 'speak').map(r => ({ ...r, sent: r.stdin, stdin: r.stdin?.replace(/^, /, '') })),
@@ -631,7 +642,7 @@ test('without SayIt or the helper: the chip says so, replies start no process, a
   expect(s.ran.length).toBe(0)
 
   await ui.press({ key: 'auto-read' })
-  expect(s.toasts).toEqual([expect.stringContaining('github.com/callebtc/sayit')])
+  expect(s.toasts).toEqual([expect.stringContaining('sayit.sh')])
   expect(s.store.has('autoRead')).toBe(false) // the click did not flip the switch
   await ui.unmount()
 })
@@ -702,18 +713,64 @@ test('without SayIt, replies are read with the Mac’s own voice through the hel
   await clock.settle()
   expect(s.ran.at(-1)?.argv.slice(1)).toEqual(['voice', 'pause'])
   expect(s.ran.some(r => r.argv[0] === SAYIT_CLI)).toBe(false)
-  // Said once, ever: the Mac voice is a fallback, SayIt the better voice.
-  expect(s.toasts).toEqual([expect.stringContaining('github.com/callebtc/sayit')])
+  // Offered once a session: the Mac voice is a fallback, SayIt the better voice.
+  expect(s.asks).toEqual([expect.stringContaining('Get SayIt?')])
+  expect(s.toasts).toEqual([])
   await $.turn.complete(reply('Another one.'))
   await clock.settle()
-  expect(s.toasts).toHaveLength(1)
+  expect(s.asks).toHaveLength(1)
   await ui.unmount()
+})
+
+test('while the mic is in use, a reply waits for ▶ and says so; ▶ still plays it', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.mic = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(0)
+  expect(s.toasts).toEqual([expect.stringContaining('mic is in use')])
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  s.mode.mic = false
+  await $.turn.complete(reply('Another one.'))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(2)
+  await ui.unmount()
+})
+
+test('choosing Get SayIt opens its site; the offer waits a day, and Don’t ask again ends it', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on, { hasCli: false })
+  s.mode.answer = 'Get SayIt'
+  await $.session.start(start())
+  await $.turn.complete(reply('one'))
+  await clock.settle()
+  expect(s.ran.filter(r => r.argv[0] === '/usr/bin/open').map(r => r.argv)).toEqual([['/usr/bin/open', 'https://sayit.sh']])
+  expect(typeof s.store.get('askedSayIt')).toBe('number')
+
+  s.put('askedSayIt', Date.now() - 60_000) // asked a minute ago, in another session
+  await $.session.start(start())
+  await $.turn.complete(reply('two'))
+  await clock.settle()
+  expect(s.asks).toHaveLength(1)
+
+  s.put('askedSayIt', Date.now() - 25 * 3600_000) // a day has passed
+  s.mode.answer = 'Don’t ask again'
+  await $.session.start(start())
+  await $.turn.complete(reply('three'))
+  await clock.settle()
+  expect(s.asks).toHaveLength(2)
+  expect(s.store.get('askedSayIt')).toBe('never')
 })
 
 test('a Mac voice that cannot start says so once, instead of staying silent', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on, { hasCli: false })
-  s.put('toldMacVoice', true)
+  s.put('askedSayIt', 'never')
   s.mode.macFails = true
   await $.session.start(start())
   await $.turn.complete(reply('one'))
@@ -757,7 +814,7 @@ test('with SayIt installed, the Mac voice is never used', async ($, on) => {
   await $.session.start(start())
   await $.turn.complete(reply(STORY))
   await clock.settle()
-  expect(s.ran.every(r => r.argv[0] === SAYIT_CLI)).toBe(true)
+  expect(s.ran.every(r => r.argv[0] === SAYIT_CLI || r.argv[1] === 'busy')).toBe(true) // the helper only checks the mic
   expect(s.toasts).toEqual([])
 })
 

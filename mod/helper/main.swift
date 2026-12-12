@@ -28,6 +28,8 @@ func note(_ line: String) {
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments.first == "voice" {
   runVoice(Array(arguments.dropFirst()))
+} else if arguments.first == "busy" {
+  runBusy()
 } else {
   runKeys(arguments)
 }

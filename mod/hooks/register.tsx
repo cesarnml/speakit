@@ -51,7 +51,8 @@ const RATE_SETTLE_MS = 500 // a speed is applied once the clicks stop for this l
 // Prompts that mean "the person moved on": their own submissions, not notifications or peers.
 const PERSON_ORIGINS = new Set(['composer', 'bridge', 'sdk'])
 
-const GET_SAYIT = 'SpeakIt reads replies aloud with SayIt, which is not installed: github.com/callebtc/sayit'
+const SAYIT_SITE = 'https://sayit.sh'
+const GET_SAYIT = 'SpeakIt reads replies aloud with SayIt, which is not installed: sayit.sh'
 
 // Text presentation, so no font draws these as colour emoji of another width.
 const PAUSE = '\u23F8\uFE0E'
@@ -98,6 +99,7 @@ export function markSvg(isMoving: boolean, isOn = true): string {
 const session = {
   promptCount: 0,
   startingRead: undefined as number | undefined, // the start (of `starts`) not yet playing
+  offeredSayIt: false, // SayIt was offered, or its offer skipped, in this session
   pauseOnPlay: undefined as number | undefined, // the key pressed while that start was on its way
   pauseGen: undefined as number | undefined, // the reading (generation) to pause once it plays
   watching: undefined as string | undefined,
@@ -130,6 +132,8 @@ const session = {
 
 type StoreHost = { store: { get: StoreGetCall; set: StoreSetCall; delete: StoreDeleteCall } }
 type ToastHost = { ui: { toast: (text: string) => unknown } }
+type AskHost = { ui: { ask: (question: string, options: { header: string; options: string[] }) => Promise<string> } }
+type RunHost = { process: { run: (argv: string[], init: { timeoutMs: number }) => Promise<unknown> } }
 type FsHost = { fs: { exists: (path: string) => Promise<boolean> } }
 type ClockHost = {
   clock: { now: () => Promise<number>; after: (ms: number, fn: () => void) => { cancel: () => void } }
@@ -490,10 +494,15 @@ async function readAloud(
   await update($, autoRead, () => isOn)
   if ((!isOn && !force) || !(await read($, hasSayIt))) return ev($, `read: skipped, ${isOn || force ? 'no voice' : 'auto-read off'} ${gist(text)}`)
   if (!force && !(await isOnScreen($))) return ev($, `read: kept for ▶, not on screen ${gist(text)}`) // another session is in front: ▶ still plays it here
+  if (!force && (await micInUse($ as unknown as Parameters<typeof micInUse>[0]))) {
+    // Someone is dictating or on a call: talking now would be recorded. ▶ and ⌃⌥P still play it.
+    $.ui.toast(HELD_FOR_MIC)
+    return ev($, `read: kept for ▶, the mic is in use ${gist(text)}`)
+  }
   ev($, `read: ${force ? 'asked' : 'auto'}, ${voice ?? '?'} voice ${gist(text)}`)
   // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
   text = await spokenForm($, text)
-  void tellMacVoiceOnce($).catch(() => undefined)
+  void offerSayIt($ as unknown as Parameters<typeof offerSayIt>[0]).catch(() => undefined)
   if (session.promptCount !== localAtStart) return // overtaken before SayIt heard of it
   const start = ++session.starts // only a start that will speak overtakes one waiting its turn
   session.startingRead = start
@@ -792,8 +801,12 @@ function heldTarget(local: number): number {
 // ── The voice ───────────────────────────────────────────────────────────────────────────────
 // SayIt when it is installed; else the Mac's own voices, through the mod's helper.
 
-const MAC_VOICE_KEY = 'toldMacVoice' // shared: the Mac-voice notice is shown once, ever
-const MAC_VOICE = 'SpeakIt is reading with the Mac’s own voice. For natural voices, get SayIt: github.com/callebtc/sayit'
+const MAC_VOICE_KEY = 'askedSayIt' // shared: when SpeakIt last offered SayIt, or 'never' once told not to
+const ASK_EVERY_MS = 24 * 60 * 60 * 1000 // at most once a day, across sessions
+const ASK_SAYIT = 'SpeakIt is reading with the Mac’s built-in voice, which sounds robotic. SayIt gives it a natural voice, free and fully local. Get SayIt?'
+const GET_IT = 'Get SayIt'
+const NOT_NOW = 'Not now'
+const NEVER = 'Don’t ask again'
 const MAC_VOICE_FAILED = 'SpeakIt could not start the Mac’s voice (see ~/.claude/speakit/voice.log)'
 let voice: 'sayit' | 'mac' | undefined
 let macVoiceFailed = false
@@ -853,11 +866,36 @@ async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: 
   }
 }
 
-/** The first reading with the Mac's voice says so, once ever, pointing to SayIt. */
-async function tellMacVoiceOnce($: StoreHost & ToastHost): Promise<void> {
-  if (voice !== 'mac' || sayItDown || (await $.store.get(MAC_VOICE_KEY)) === true) return
-  await $.store.set(MAC_VOICE_KEY, true)
-  $.ui.toast(MAC_VOICE)
+const HELD_FOR_MIC = 'Your mic is in use, so the reply waits: press ⌃⌥P or ▶ to hear it'
+
+/**
+ * Whether an app is recording (dictation, a call), asked of the helper, which reads what macOS
+ * shows as the menu bar's orange dot. Unsure (no helper, no answer) counts as not in use.
+ */
+async function micInUse($: { plugin: { root: string }; process: { run: (argv: string[], init: { timeoutMs: number }) => Promise<{ stdout?: string }> } }): Promise<boolean> {
+  try {
+    const r = await $.process.run([helperPath($), 'busy'], { timeoutMs: 2_000 })
+    const busy = JSON.parse(r.stdout ?? '') as { mic?: boolean; output?: boolean; micApps?: string[]; outputApps?: string[] }
+    ev($, `busy: mic ${busy.mic ? (busy.micApps ?? []).join(' ') || 'yes' : 'no'}, output ${busy.output ? (busy.outputApps ?? []).join(' ') || 'yes' : 'no'}`)
+    return busy.mic === true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * A reading with the Mac's voice offers SayIt in a dialog: once a session, at most once a day,
+ * never again once told so. Choosing it opens SayIt's site in the browser.
+ */
+async function offerSayIt($: StoreHost & AskHost & RunHost): Promise<void> {
+  if (voice !== 'mac' || sayItDown || session.offeredSayIt) return
+  session.offeredSayIt = true
+  const last = await $.store.get(MAC_VOICE_KEY)
+  if (last === 'never' || (typeof last === 'number' && Date.now() - last < ASK_EVERY_MS)) return
+  await $.store.set(MAC_VOICE_KEY, Date.now())
+  const answer = await $.ui.ask(ASK_SAYIT, { header: 'Voice', options: [GET_IT, NOT_NOW, NEVER] }).catch(() => NOT_NOW)
+  if (answer === NEVER) await $.store.set(MAC_VOICE_KEY, 'never')
+  else if (answer === GET_IT) await $.process.run(['/usr/bin/open', SAYIT_SITE], { timeoutMs: 5_000 }).catch(() => undefined)
 }
 
 /**
@@ -1127,6 +1165,7 @@ async function registerDictionaryTools($: {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
+    session.offeredSayIt = false // the store's day limit keeps a new session from asking again too soon
     void registerDictionaryTools($).catch(() => undefined)
     const [isOn, found] = await Promise.all([isAutoReadOn($), findVoice($).then(v => v !== undefined)])
     await update($, autoRead, () => isOn)
