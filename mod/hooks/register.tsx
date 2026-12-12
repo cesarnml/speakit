@@ -1356,6 +1356,8 @@ const WORDMARK_PX: [number, number] = [74, 24] // the bubble and "SpeakIt", one 
 // centred on it, as wide as the icons' hovers pad theirs.
 const WORDMARK_COLUMNS = 9 // 74 px: centred here, the bubble sits over the prompt's + below
 const WORDMARK_HOVER = 17
+const SPACE_PX = 4.4 // a space of a Button’s text on desktop, as measured
+const HOVER_PAD_PX = 4 // the hover's padding each side of a drawing
 const SPEED_PX: [number, number] = [34, 20]
 const SPEED_COLUMNS = 5 // the 34 px pill, outlined or filled
 const SPEED_HOVER = 6
@@ -1523,7 +1525,7 @@ function Messages({ el, action, isWaiting, onPlay }: { el: ChipElements & { Svg?
         <Svg source={w.svg} alt={`${WAITING_TEXT}, shortcut ${KEYS}`} width={w.width} height={20} />
         <Box key="reply-waiting-hit" position="absolute">
           <Button key="reply-waiting-play" plain label={label} onPress={onPlay}>
-            <Text>{' '.repeat(columns)}</Text>
+            <Text>{' '.repeat(Math.ceil((w.width + 2 * HOVER_PAD_PX) / SPACE_PX))}</Text>
           </Button>
         </Box>
       </Box>
