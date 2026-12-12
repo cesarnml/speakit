@@ -82,7 +82,7 @@ Wording follows the site as of 2026-12-12: "Stop reading Claude. Listen.", reads
 | | Official directory | todo | |
 | 2026-12-12 | wh000wh000/awesome-claude-mods | **issue opened** | https://github.com/wh000wh000/awesome-claude-mods/issues/36 |
 | 2026-12-12 | karanb192/awesome-claude-code-mods (catalogue seed) | **PR opened** (fork cesarnml/awesome-claude-code-mods, branch add-speakit); merges itself once checks pass, then a bot publishes it to mods.aidojo.si | https://github.com/karanb192/awesome-claude-code-mods/pull/655 |
-| | karanb192/awesome-claude-code-mods (Featured) | ready to nominate | |
+| 2026-12-12 | karanb192/awesome-claude-code-mods (Featured) | **nominated** (issue form) | https://github.com/karanb192/awesome-claude-code-mods/issues/656 |
 | | hesreallyhim/awesome-claude-code | user submits via web form, 2026-12-23 or later | |
 | | webfuse-com/awesome-claude | later (needs stars) | |
 | | jqueryscript/awesome-claude-code | low priority | |
