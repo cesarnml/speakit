@@ -167,6 +167,17 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     toasts.push(e.text)
     return { value: undefined }
   })
+  // Native notifications: those raised, by key, and the keys taken back.
+  const notes: { text: string; key?: string }[] = []
+  const cancels: string[] = []
+  on('ui.notify', (_, e) => {
+    notes.push({ text: e.text, key: e.key })
+    return { value: { isSent: true, channel: 'test' } } as never
+  })
+  on('ui.cancelNotify', (_, e) => {
+    cancels.push(e.key)
+    return { value: { isSent: true } }
+  })
   // The SayIt offer: each question asked, answered with `mode.answer`.
   const asks: string[] = []
   on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
@@ -185,6 +196,8 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     audio,
     store,
     toasts,
+    notes,
+    cancels,
     asks,
     mode,
     // The text of each speak, without the mod's leading ", " (raw: `sent`).
@@ -593,7 +606,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await chip()).toMatchObject({ label: '〰 SpeakIt', dimColor: false })
     // The band row: the mark (desktop), the name, and the player; no spacers, one even gap.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string; key?: string }[]
-    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['auto-read-icon', 'player', 'report-icon'] : ['auto-read', 'player', 'report'])
+    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['auto-read-icon', 'player', 'report-icon', 'play-pause-tip'] : ['auto-read', 'player', 'report'])
     await ui.unmount()
   })
 }
@@ -722,7 +735,7 @@ test('without SayIt, replies are read with the Mac’s own voice through the hel
   await ui.unmount()
 })
 
-test('while the mic is in use, a reply waits for ▶ and says so; ▶ still plays it', async ($, on) => {
+test('while the mic is in use, a reply waits for ▶: the band and a notification say so, until it plays', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)
   s.mode.mic = true
@@ -731,14 +744,49 @@ test('while the mic is in use, a reply waits for ▶ and says so; ▶ still play
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(s.speaks()).toHaveLength(0)
-  expect(s.toasts).toEqual([expect.stringContaining('mic is in use')])
+  expect(s.toasts).toEqual([])
+  expect(s.notes).toEqual([{ text: expect.stringContaining('⌃⌥P'), key: 'reply-waiting' }])
+  expect(JSON.stringify(await ui.find({ key: 'reply-waiting' }))).toContain('Reply waiting')
+  expect(await ui.find({ key: 'play-pause-tip' })).toBeUndefined() // the notice shows the key already
   await press(ui, 'play-pause')
   await clock.settle()
   expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  expect(await ui.find({ key: 'reply-waiting' })).toBeUndefined()
+  expect(await ui.find({ key: 'play-pause-tip' })).toBeDefined()
+  expect(s.cancels).toEqual(['reply-waiting'])
   s.mode.mic = false
   await $.turn.complete(reply('Another one.'))
   await clock.settle()
   expect(s.speaks()).toHaveLength(2)
+  await ui.unmount()
+})
+
+test('a new prompt clears the waiting notice; a reply held again lights it again', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.mic = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(await ui.find({ key: 'reply-waiting' })).toBeDefined()
+  await $.prompt.submit(prompt('composer'))
+  await clock.settle()
+  expect(await ui.find({ key: 'reply-waiting' })).toBeUndefined()
+  expect(s.cancels).toEqual(['reply-waiting'])
+  await $.turn.complete(reply('Another one.'))
+  await clock.settle()
+  expect(await ui.find({ key: 'reply-waiting' })).toBeDefined()
+  expect(s.notes).toHaveLength(2)
+  expect(s.speaks()).toHaveLength(0)
+  await ui.unmount()
+})
+
+test('the band’s messages sit right of the flag', async ($, on) => {
+  const { ui } = await playing($, on)
+  const row = (await ui.find({ type: 'Box' }))?.children as { props?: { key?: string } }[]
+  const keys = row.map(c => c.props?.key)
+  expect(keys.indexOf('play-pause-tip')).toBeGreaterThan(keys.findIndex(k => k?.startsWith('report')))
   await ui.unmount()
 })
 

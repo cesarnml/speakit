@@ -47,11 +47,14 @@ export type Bar = {
   rate: number
 } | null
 
+/** A reply held while the mic was in use, waiting for ▶ or ⌃⌥P; cleared by playing or a new prompt. */
+export type Waiting = boolean
+
 /** What the idle player shows: the last reply's length, and the speed the next one plays at. */
 export type Idle = { duration: number; rate: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null }
+    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null; waiting: Waiting }
   }
 }

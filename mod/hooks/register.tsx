@@ -37,6 +37,7 @@ const following = atom({ plugin: 'speakit', key: 'following' } as const, null as
 const bar = atom({ plugin: 'speakit', key: 'bar' } as const, null as Bar)
 const idleShown = atom({ plugin: 'speakit', key: 'idle' } as const, { duration: 0, rate: 1 } as Idle)
 const lastReply = atom({ plugin: 'speakit', key: 'lastReply' } as const, null as LastReply)
+const waiting = atom({ plugin: 'speakit', key: 'waiting' } as const, false as boolean)
 /** The pid of this session's key helper, kept across a reload so the next load can start it again. */
 const keysHelper = atom({ plugin: 'speakit', key: 'keysHelper' } as const, null as number | null)
 
@@ -496,9 +497,10 @@ async function readAloud(
   if (!force && !(await isOnScreen($))) return ev($, `read: kept for ▶, not on screen ${gist(text)}`) // another session is in front: ▶ still plays it here
   if (!force && (await micInUse($ as unknown as Parameters<typeof micInUse>[0]))) {
     // Someone is dictating or on a call: talking now would be recorded. ▶ and ⌃⌥P still play it.
-    $.ui.toast(HELD_FOR_MIC)
+    await holdForMic($ as unknown as Parameters<typeof holdForMic>[0])
     return ev($, `read: kept for ▶, the mic is in use ${gist(text)}`)
   }
+  await clearWaiting($ as unknown as Parameters<typeof clearWaiting>[0]) // it plays now: nothing waits any more
   ev($, `read: ${force ? 'asked' : 'auto'}, ${voice ?? '?'} voice ${gist(text)}`)
   // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
   text = await spokenForm($, text)
@@ -866,7 +868,34 @@ async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: 
   }
 }
 
-const HELD_FOR_MIC = 'Your mic is in use, so the reply waits: press ⌃⌥P or ▶ to hear it'
+const WAITING_NOTE = 'Your mic was in use, so the reply waits: press ⌃⌥P or ▶ to hear it'
+const WAITING_KEY = 'reply-waiting' // the notification's key, so it can be taken back
+let notifying: Promise<unknown> | undefined // the notification on its way: a cancel waits for it
+
+type NotifyHost = {
+  ui: {
+    notify: (text: string, options: { title: string; key: string }) => Promise<unknown>
+    cancelNotify: (key: string) => Promise<unknown>
+  }
+}
+
+/** A reply held for the mic: the band says so, and a native notification reaches a person elsewhere. */
+async function holdForMic($: StateDollar & NotifyHost): Promise<void> {
+  await update($, waiting, () => true)
+  notifying = $.ui.notify(WAITING_NOTE, { title: 'SpeakIt', key: WAITING_KEY }).catch(() => undefined)
+}
+
+/** The held reply is played or overtaken by a new prompt: the band's label and the notification go. */
+async function clearWaiting($: StateDollar & NotifyHost): Promise<void> {
+  if (!(await read($, waiting))) return
+  await update($, waiting, () => false)
+  const sent = notifying
+  notifying = undefined
+  void (async () => {
+    await sent
+    await $.ui.cancelNotify(WAITING_KEY)
+  })().catch(() => undefined)
+}
 
 /**
  * Whether an app is recording (dictation, a call), asked of the helper, which reads what macOS
@@ -1246,6 +1275,7 @@ export const register: Register = on => {
       void (async () => {
         await $.store.set(PROMPTS_KEY, (await promptSeq($)) + 1)
         ev($, 'prompt: stop reading')
+        await clearWaiting($ as unknown as Parameters<typeof clearWaiting>[0]) // the person moved on
         await stopReading($)
         const isOn = await isAutoReadOn($)
         await update($, autoRead, () => isOn) // pick up a switch flipped in another session
@@ -1429,24 +1459,65 @@ export function keyHintSvg(action: string, keys: string): { svg: string; width: 
   // One place for the keycap, after the longer word: toggling Play and Pause moves nothing.
   const x = Math.max(HINT_TEXT_PX.Pause ?? 0, HINT_TEXT_PX[action] ?? action.length * 7) + HINT_GAP_PX
   const width = Math.ceil(x + KEYCAP_W + 1)
-  const mid = x + KEYCAP_W / 2
   return {
     width,
     svg:
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} 20">` +
       `<text x="0" y="14" font-family="${FONT}" font-size="12.5" fill="${HINT_INK}">${action}</text>` +
-      `<rect x="${x + 0.5}" y="2.5" width="${KEYCAP_W}" height="15" rx="3.5" fill="${HINT_INK}1F" stroke="${HINT_INK}" stroke-width="1"/>` +
-      `<line x1="${x + 3}" y1="17.4" x2="${x + KEYCAP_W - 2}" y2="17.4" stroke="${HINT_INK}" stroke-width="1" stroke-linecap="round"/>` +
-      `<text x="${mid + 0.5}" y="13.6" text-anchor="middle" font-family="${FONT}" font-size="10" font-weight="550" letter-spacing="0.6" fill="${HINT_INK}">${keys}</text>` +
+      keycapSvg(x, keys, HINT_INK) +
       `</svg>`,
   }
+}
+
+/** A keycap at `x`: a thin outline, a faint inset, a heavier bottom edge, the keys inside. */
+function keycapSvg(x: number, keys: string, ink: string): string {
+  const mid = x + KEYCAP_W / 2
+  return (
+    `<rect x="${x + 0.5}" y="2.5" width="${KEYCAP_W}" height="15" rx="3.5" fill="${ink}1F" stroke="${ink}" stroke-width="1"/>` +
+    `<line x1="${x + 3}" y1="17.4" x2="${x + KEYCAP_W - 2}" y2="17.4" stroke="${ink}" stroke-width="1" stroke-linecap="round"/>` +
+    `<text x="${mid + 0.5}" y="13.6" text-anchor="middle" font-family="${FONT}" font-size="10" font-weight="550" letter-spacing="0.6" fill="${ink}">${keys}</text>`
+  )
+}
+
+const WAITING_TEXT = 'Reply waiting'
+const WAITING_TEXT_PX = 84 // "Reply waiting" at 12.5 px, about
+
+/** The held reply's notice: a teal dot, "Reply waiting", and the key that plays it, in teal. */
+export function waitingSvg(keys: string): { svg: string; width: number } {
+  const textX = 12
+  const x = textX + WAITING_TEXT_PX + HINT_GAP_PX
+  const width = Math.ceil(x + KEYCAP_W + 1)
+  return {
+    width,
+    svg:
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} 20">` +
+      `<circle cx="4" cy="10" r="3.5" fill="${TEAL}"/>` +
+      `<text x="${textX}" y="14" font-family="${FONT}" font-size="12.5" font-weight="550" fill="${TEAL}">${WAITING_TEXT}</text>` +
+      keycapSvg(x, keys, TEAL) +
+      `</svg>`,
+  }
+}
+
+/** The band's end, right of the flag: the held reply's notice, which holds back the key hint. */
+function Messages({ el, action, isWaiting }: { el: ChipElements & { Svg?: unknown }; action: string; isWaiting: boolean }) {
+  const { Box, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (isWaiting) {
+    if (!Svg) return <Text key="reply-waiting" color={TEAL}>{`● ${WAITING_TEXT} ${KEYS}`}</Text>
+    const w = waitingSvg(KEYS)
+    return (
+      <Box key="reply-waiting" flexDirection="row" alignItems="center" marginLeft={1}>
+        <Svg source={w.svg} alt={`${WAITING_TEXT}, shortcut ${KEYS}`} width={w.width} height={20} />
+      </Box>
+    )
+  }
+  return Svg ? <KeyHint el={el} action={action} /> : null
 }
 
 function KeyHint({ el, action }: { el: ChipElements & { Svg?: unknown }; action: string }) {
   const { Box, Svg } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
   const hint = keyHintSvg(action, KEYS)
   return (
-    <Box key="play-pause-tip" display="none" hover={{ scope: PLAY_SCOPE, display: 'flex' }} flexDirection="row" alignItems="center" marginLeft={2}>
+    <Box key="play-pause-tip" display="none" hover={{ scope: PLAY_SCOPE, display: 'flex' }} flexDirection="row" alignItems="center" marginLeft={1}>
       <Svg source={hint.svg} alt={`${action}, shortcut ${KEYS}`} width={hint.width} height={20} />
     </Box>
   )
@@ -1510,6 +1581,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const words = found ? 'SpeakIt' : 'Get SayIt'
     const isPlaying = p?.state === 'playing'
     const last = (await read($, lastReply)) ?? ''
+    const isWaiting = await read($, waiting)
     const canReplay = found && last !== ''
     const idleShow = await read($, idleShown)
     const drawn = await read($, bar)
@@ -1638,7 +1710,6 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
               <Text size="footnote" weight="semibold">{formatRate(p ? p.rate : idleShow.rate)}</Text>
             </Button>
           )}
-          {Svg && <KeyHint el={el} action={isPlaying ? 'Pause' : 'Play'} />}
         </Box>
         {/* Report a problem: puts the /speakit bug request in the prompt box, for the person to send. */}
         <IconButton
@@ -1650,6 +1721,8 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           dim
           onPress={async () => $.ui.toast(await reportBug($))}
         />
+        {/* Right of the flag, so what shows here moves nothing to its left. */}
+        <Messages el={el} action={isPlaying ? 'Pause' : 'Play'} isWaiting={isWaiting} />
       </Box>
     )
 }
