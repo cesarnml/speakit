@@ -55,6 +55,6 @@ export type Idle = { duration: number; rate: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null; waiting: Waiting }
+    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null; waiting: Waiting; barColumns: number | null }
   }
 }

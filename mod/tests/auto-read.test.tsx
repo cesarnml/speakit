@@ -782,6 +782,60 @@ test('a new prompt clears the waiting notice; a reply held again lights it again
   await ui.unmount()
 })
 
+test('a click on “Reply waiting” plays the held reply, and the notice goes', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.mic = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(0)
+  await press(ui, 'reply-waiting-play')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  expect(await ui.find({ key: 'reply-waiting' })).toBeUndefined()
+  expect(s.cancels).toEqual(['reply-waiting'])
+  await ui.unmount()
+})
+
+test('the terminal’s “Reply waiting” is a button too', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.mic = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('terminal'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  await press(ui, 'reply-waiting')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  await ui.unmount()
+})
+
+test('short of room, the bar narrows first, goes below half its width, and comes back', async ($, on) => {
+  const { ui } = await playing($, on)
+  const barPx = async () => {
+    const svgs = await ui.findAll({ type: 'Svg' })
+    return svgs.find(n => (n.props as { alt?: string }).alt === 'Progress')?.props.width as number | undefined
+  }
+  expect(await barPx()).toBe(128)
+  await acts(ui).resize({ columns: 12, rows: 1, in: 'scrub' })
+  expect(await barPx()).toBe(92)
+  await acts(ui).resize({ columns: 7, rows: 1, in: 'scrub' })
+  expect(await barPx()).toBeUndefined()
+  await acts(ui).pointer({ type: 'down', x: 3, y: 0, button: 'left', in: 'scrub' }) // nothing to aim at
+  await acts(ui).resize({ columns: 16, rows: 1, in: 'scrub' })
+  expect(await barPx()).toBe(128)
+  // A stale word (taken out of order) hides the bar; the slot, redrawn, sets it right.
+  await acts(ui).post({ columns: 5 }, { in: 'scrub' })
+  expect(await barPx()).toBe(128)
+  const bar = await ui.find({ key: 'bar' })
+  expect(bar?.props).toMatchObject({ minWidth: 0, overflow: 'hidden' })
+  expect((bar?.props as { flexShrink: number }).flexShrink).toBeGreaterThan(1)
+  await ui.unmount()
+})
+
 test('the band’s messages sit right of the flag', async ($, on) => {
   const { ui } = await playing($, on)
   const row = (await ui.find({ type: 'Box' }))?.children as { props?: { key?: string } }[]

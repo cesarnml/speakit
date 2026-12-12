@@ -5,7 +5,7 @@ import type { Bar, Following, Idle, LastReply, Player, ReplyText } from '../type
 import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { CLOCK_COLUMNS } from './clock'
 import type { ClockProps } from './clock'
-import { SCRUB_COLUMNS } from './scrub'
+import { CELL_PX, SCRUB_COLUMNS, SCRUB_PX, drawnBarPx } from './scrub'
 import { SAYIT_CLI, SayItNotRunning, control, isLive, listJobs, speak, status, stopIfLive, useVoice } from './sayit'
 import type { Host, Playback } from './sayit'
 import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
@@ -39,6 +39,7 @@ const idleShown = atom({ plugin: 'speakit', key: 'idle' } as const, { duration: 
 const lastReply = atom({ plugin: 'speakit', key: 'lastReply' } as const, null as LastReply)
 const waiting = atom({ plugin: 'speakit', key: 'waiting' } as const, false as boolean)
 /** The pid of this session's key helper, kept across a reload so the next load can start it again. */
+const barColumns = atom({ plugin: 'speakit', key: 'barColumns' } as const, null as number | null) // the bar's slot, as last laid out
 const keysHelper = atom({ plugin: 'speakit', key: 'keysHelper' } as const, null as number | null)
 
 // While this session's reply plays, the player ticks its clock locally every TICK_MS and asks SayIt
@@ -1293,6 +1294,13 @@ export const register: Register = on => {
       if (e.surface === 'desktop') void holdKeys($).catch(() => undefined) // runs for the helper's life
       return next(e)
     }
+    const laid = (e.data as { columns?: unknown } | null)?.columns
+    if (e.element === 'scrub' && typeof laid === 'number' && Number.isFinite(laid)) {
+      // The slot says so only when the drawn bar would change, and again until the band agrees.
+      ev($, `bar: slot ${laid} columns, drawn ${drawnBarPx(laid)} px`)
+      await update($, barColumns, () => laid)
+      return next(e)
+    }
     const seek = (e.data as { seek?: unknown } | null)?.seek
     if (e.element === 'scrub' && typeof seek === 'number' && Number.isFinite(seek)) {
       const cur = await read($, player)
@@ -1318,11 +1326,9 @@ const INK = '#A8AEB5' // the icons: a neutral that reads on light and dark; teal
 const FADED = '#8A8F9866' // a disabled icon
 const DIM_MARK = '#8A8F98' // the mark while off
 const STOP = '\u25A0\uFE0E'
-const SCRUB_PX = 128 // the drawn bar, centred in its SCRUB_COLUMNS cells: even gaps either side
-const CELL_PX = 9 // a desktop cell, about
-const SCRUB_INSET = Math.max(0, (SCRUB_COLUMNS * CELL_PX - SCRUB_PX) / 2 / CELL_PX) // cells left of the drawn bar
 const ICON_PX = 20
 const ICON_COLUMNS = 3
+const BAR_SHRINK = 1000 // the bar and its row take nearly all of any shortfall before the rest gives way
 const FONT = '-apple-system,BlinkMacSystemFont,system-ui,sans-serif'
 
 function skipIconSvg(direction: 'back' | 'ahead', color: string): string {
@@ -1412,8 +1418,7 @@ function stopIconSvg(color: string): string {
  * end over the time left at the playing speed. Its CSS does the moving; the source changes only
  * when the bar is re-anchored (syncBar), so the surface redraws it rarely.
  */
-export function barSvg(b: Bar): string {
-  const w = SCRUB_PX
+export function barSvg(b: Bar, w = SCRUB_PX): string {
   const fill = b ? Math.max(0, Math.min(1, b.fraction)) : 0
   const from = (fill - 1) * w
   const motion =
@@ -1499,14 +1504,28 @@ export function waitingSvg(keys: string): { svg: string; width: number } {
 }
 
 /** The band's end, right of the flag: the held reply's notice, which holds back the key hint. */
-function Messages({ el, action, isWaiting }: { el: ChipElements & { Svg?: unknown }; action: string; isWaiting: boolean }) {
-  const { Box, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
+function Messages({ el, action, isWaiting, onPlay }: { el: ChipElements & { Svg?: unknown }; action: string; isWaiting: boolean; onPlay: () => unknown }) {
+  const { Box, Button, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
   if (isWaiting) {
-    if (!Svg) return <Text key="reply-waiting" color={TEAL}>{`● ${WAITING_TEXT} ${KEYS}`}</Text>
+    // A press plays the held reply, as ▶ and ⌃⌥P do.
+    const label = `Play the waiting reply (${KEYS})`
+    if (!Svg) {
+      return (
+        <Button key="reply-waiting" plain label={label} onPress={onPlay}>
+          <Text color={TEAL}>{`● ${WAITING_TEXT} ${KEYS}`}</Text>
+        </Button>
+      )
+    }
     const w = waitingSvg(KEYS)
+    const columns = Math.ceil(w.width / CELL_PX)
     return (
-      <Box key="reply-waiting" flexDirection="row" alignItems="center" marginLeft={1}>
+      <Box key="reply-waiting" flexShrink={0} width={columns} height={1} alignItems="center" justifyContent="center" marginLeft={1}>
         <Svg source={w.svg} alt={`${WAITING_TEXT}, shortcut ${KEYS}`} width={w.width} height={20} />
+        <Box key="reply-waiting-hit" position="absolute">
+          <Button key="reply-waiting-play" plain label={label} onPress={onPlay}>
+            <Text>{' '.repeat(columns)}</Text>
+          </Button>
+        </Box>
       </Box>
     )
   }
@@ -1598,6 +1617,8 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const shownBar: Bar = drawn && a ? barFrom(now, drawn) : drawn
     const rest = !p // idle: the same slots, disabled
     const icon = (enabled: boolean) => (enabled ? INK : FADED)
+    const slot = await read($, barColumns)
+    const barPx = slot === null ? SCRUB_PX : drawnBarPx(slot)
     return (
       <Box flexDirection="row" alignItems="center" columnGap="xs">
         {/* The mark and the name are one switch: either press flips auto-read. Off, the bubble goes
@@ -1624,7 +1645,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
         {/* A mini podcast player, its slots fixed: back 10, play or pause, stop, ahead 10, the bar
             (click to seek), elapsed of total, speed. Idle, every slot stays, disabled but ▶,
             which reads the last reply again. */}
-        <Box key="player" flexDirection="row" alignItems="center">
+        <Box key="player" flexDirection="row" alignItems="center" minWidth={0} flexShrink={BAR_SHRINK}>
           <IconButton
             el={el}
             id="back"
@@ -1664,19 +1685,21 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           />
           {/* The terminal's spacer; elsewhere the centred bar's own slot is the gap (even with the time's). */}
           {!Svg && <Text>{'  '}</Text>}
-          <Box key="bar" width={SCRUB_COLUMNS} height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
-            {Svg && <Svg source={barSvg(shownBar)} alt="Progress" width={SCRUB_PX} height={ICON_PX} />}
-            <Box key="bar-hit" position="absolute">
+          {/* The first to give way when the band is short of room: it narrows, then goes at half. */}
+          <Box key="bar" width={SCRUB_COLUMNS} minWidth={0} flexShrink={BAR_SHRINK} overflow="hidden" height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
+            {Svg && barPx > 0 && <Svg source={barSvg(shownBar, barPx)} alt="Progress" width={barPx} height={ICON_PX} />}
+            {/* As wide as the slot, so the slot inside measures the room the bar has. */}
+            <Box key="bar-hit" position="absolute" left={0} width="100%" height={1}>
               <Client
                 key="scrub"
                 module="./scrub.tsx"
-                width={SCRUB_COLUMNS}
+                width="100%"
                 height={1}
                 props={{
                   ...clockProps, // on the terminal it counts on from the anchor, as the time does
                   color: TEAL,
                   isDrawn: !Svg, // off the terminal the Svg beneath draws the bar
-                  inset: Svg ? SCRUB_INSET : 0, // clicks count along the drawn bar, not its slot
+                  shownColumns: slot, // the width the drawn bar was sized to, so the slot can correct it
                 }}
               />
             </Box>
@@ -1722,7 +1745,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           onPress={async () => $.ui.toast(await reportBug($))}
         />
         {/* Right of the flag, so what shows here moves nothing to its left. */}
-        <Messages el={el} action={isPlaying ? 'Pause' : 'Play'} isWaiting={isWaiting} />
+        <Messages el={el} action={isPlaying ? 'Pause' : 'Play'} isWaiting={isWaiting} onPlay={canReplay ? () => readAloud($, last, true) : idle} />
       </Box>
     )
 }
