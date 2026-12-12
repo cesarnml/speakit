@@ -28,7 +28,7 @@
 ## Watch it (sound on)
 
 <p align="center">
-  <a href="brand/social/speakit-demo.mp4"><img src="brand/readme/demo-poster.png" alt="Play the 43-second SpeakIt demo: a Claude Code reply read aloud, developer terms said right, and the player's controls" width="860"></a>
+  <a href="https://www.youtube.com/watch?v=TgD_N07mnMo"><img src="brand/readme/demo-poster.png" alt="Play the 43-second SpeakIt demo on YouTube: a Claude Code reply read aloud, developer terms said right, and the player's controls" width="860"></a>
 </p>
 
 ## Your agent talks back

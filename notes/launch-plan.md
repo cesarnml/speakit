@@ -5,6 +5,7 @@ Started 2026-12-10. This is the working handoff for promoting SpeakIt. Claude: r
 Links to use everywhere:
 - Repo: https://github.com/cesarnml/speakit
 - Site: https://speakit-mod.vercel.app
+- Demo video: https://www.youtube.com/watch?v=TgD_N07mnMo (file: `brand/social/speakit-demo.mp4`; upload the file natively on LinkedIn/X)
 - Install: `/plugin install speakit --marketplace cesarnml/speakit` (or: Add marketplace `cesarnml/speakit` in the desktop app)
 - SayIt (the voice it uses): https://github.com/callebtc/sayit
 
