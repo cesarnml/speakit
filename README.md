@@ -16,6 +16,7 @@
 ![License](https://img.shields.io/github/license/cesarnml/speakit?color=13A08F)
 ![Stars](https://img.shields.io/github/stars/cesarnml/speakit?style=flat&color=13A08F)
 ![Status](https://img.shields.io/badge/status-preview-lightgrey)
+[![Listed on ClaudeMod](https://img.shields.io/badge/Listed%20on-ClaudeMod-10b981?style=flat-square)](https://www.claudemod.com/mods/speakit)
 
 </div>
 
