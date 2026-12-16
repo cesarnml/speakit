@@ -1,7 +1,8 @@
 import { linearTiming, TransitionSeries } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import React from "react";
-import { AbsoluteFill, Interactive, interpolate, useCurrentFrame } from "remotion";
+import { Audio } from "@remotion/media";
+import { AbsoluteFill, Interactive, interpolate, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { Logo, Wordmark } from "../parts";
 import { C, clamp, mono, out, sans } from "../theme";
 import { BandV2 } from "./BandV2";
@@ -60,15 +61,21 @@ const ARM = 196; // Start listening clicked
 const READ = [212, 540]; // the reply read, start to end
 const TOTAL_S = 42;
 
-const Desk = () => {
+/** The sound cut: each sentence's clip and its frames, from panel-audio.json. */
+export type Timeline = { para: number; sentence: number; clip: string; from: number; len: number }[];
+
+const Desk: React.FC<{ timeline?: Timeline }> = ({ timeline }) => {
   const f = useCurrentFrame();
+  const readEnd = timeline ? timeline[timeline.length - 1].from + timeline[timeline.length - 1].len : READ[1];
+  const totalS = timeline ? Math.round((readEnd - READ[0]) / 30) : TOTAL_S;
   const paneX = interpolate(f, [OPEN, OPEN + 26], [PANE_W, 0], { ...clamp, easing: out });
   const paneOpen = f >= OPEN;
-  const reading = f >= ARM + 8 && f < READ[1];
-  const t = (f - READ[0]) / (READ[1] - READ[0]);
-  const place = placeAt(t);
+  const reading = f >= ARM + 8 && f < readEnd;
+  const t = (f - READ[0]) / (readEnd - READ[0]);
+  const hit = timeline?.find((x, i) => f >= x.from && f < (timeline[i + 1]?.from ?? readEnd));
+  const place = timeline ? (hit ? { para: hit.para, sentence: hit.sentence } : { para: -1, sentence: -1 }) : placeAt(t);
   const progress = Math.max(0, Math.min(1, t));
-  const secs = Math.round(progress * TOTAL_S);
+  const secs = Math.round(progress * totalS);
   // The cursor: in from below, to ▤ on the band, then to Start listening in the pane.
   const cx = interpolate(f, [40, OPEN - 6, OPEN + 34, ARM - 6], [1150, 840, 840, 1172], { ...clamp, easing: out });
   const cy = interpolate(f, [40, OPEN - 6, OPEN + 34, ARM - 6], [1100, 876, 876, 404], { ...clamp, easing: out });
@@ -87,7 +94,7 @@ const Desk = () => {
         <Interactive.Div name="Caption 3" style={{ position: "absolute", width: "100%", opacity: cap(ARM + 10, 380) }}>
           Press Start listening once. <span style={{ color: C.tealText }}>Replies read themselves.</span>
         </Interactive.Div>
-        <Interactive.Div name="Caption 4" style={{ position: "absolute", width: "100%", opacity: cap(380, 999) }}>
+        <Interactive.Div name="Caption 4" style={{ position: "absolute", width: "100%", opacity: cap(380, 99999) }}>
           Follow along, <span style={{ color: C.tealText }}>a sentence at a time.</span>
         </Interactive.Div>
       </div>
@@ -131,7 +138,7 @@ const Desk = () => {
             ))}
           </div>
           <div style={{ marginTop: "auto", opacity: fadeIn(f, 30, 12), translate: rise(f, 30, 12) }}>
-            <BandV2 scale={1.05} progress={progress} time={`0:${String(secs).padStart(2, "0")} / 0:${TOTAL_S}`} playing={reading} paneOpen={paneOpen} ringPanel={f >= OPEN - 10 && f < OPEN + 14} />
+            <BandV2 scale={1.05} progress={progress} time={`0:${String(secs).padStart(2, "0")} / 0:${totalS}`} playing={reading} paneOpen={paneOpen} ringPanel={f >= OPEN - 10 && f < OPEN + 14} voice={timeline ? "Russell" : undefined} />
           </div>
           <div style={{ marginTop: 12, border: `1px solid ${C.line}`, borderRadius: 14, padding: "16px 18px", fontSize: 20, color: C.muted }}>Reply to Claude…</div>
         </div>
@@ -142,7 +149,7 @@ const Desk = () => {
             theme="dark"
             scale={1.22}
             frame={f}
-            status={f < ARM + 8 ? "Press Start listening" : reading ? "Reading" : "Listening"}
+            status={f < ARM + 8 ? "Press Start listening" : reading ? (timeline ? "Reading with SayIt" : "Reading") : "Listening"}
             reading={reading}
             place={reading ? place : { para: -1, sentence: -1 }}
             shown={f >= ARM + 8}
@@ -154,6 +161,21 @@ const Desk = () => {
       <div style={{ opacity: cursorOpacity }}>
         <Cursor x={cx} y={cy} down={down} />
       </div>
+      {timeline && (
+        <>
+          <Sequence name="Click ▤" from={OPEN - 2} durationInFrames={10}>
+            <Audio src={staticFile("audio/panel/click.m4a")} />
+          </Sequence>
+          <Sequence name="Click Start" from={ARM - 2} durationInFrames={10}>
+            <Audio src={staticFile("audio/panel/click.m4a")} />
+          </Sequence>
+          {timeline.map((x) => (
+            <Sequence key={x.clip} name={x.clip} from={x.from} durationInFrames={x.len}>
+              <Audio src={staticFile(`audio/panel/${x.clip}.m4a`)} />
+            </Sequence>
+          ))}
+        </>
+      )}
     </AbsoluteFill>
   );
 };
@@ -246,3 +268,4 @@ export const PanelPoster = () => (
 );
 
 export const Scenes = { Intro, Desk, Modes, Outro };
+export const DESK_READ_START = READ[0];

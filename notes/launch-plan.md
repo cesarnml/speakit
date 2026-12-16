@@ -86,6 +86,7 @@ Wording follows the site as of 2026-12-12: "Stop reading Claude. Listen.", reads
 | | hesreallyhim/awesome-claude-code | user submits via web form, 2026-12-23 or later | |
 | | webfuse-com/awesome-claude | later (needs stars) | |
 | | jqueryscript/awesome-claude-code | low priority | |
+| 2026-12-16 | dev.to | **posted**: "SpeakIt Panel: hear Claude Code's replies in Claude's own voice" (tags claude, ai, opensource, productivity; cover `brand/social/devto-panel-cover.png`; video unlisted on YouTube https://youtu.be/MW-eTx992wo) | https://dev.to/cesarnml/speakit-panel-hear-claude-codes-replies-in-claudes-own-voice-1oa1 |
 | 2026-12-11 | dev.to | **posted**: "Stop reading Claude. Listen instead." (tags claude, ai, opensource, productivity; og.jpg cover, player-bar image) | https://dev.to/cesarnml/stop-reading-claude-listen-instead-39i1 |
 | 2026-12-10 | LinkedIn | **posted** (link card shows the old title "SpeakIt: stop reading Claude. Listen."; 107 impressions at 3 h) | linkedin.com/in/cesarnml/recent-activity |
 | | r/ClaudeAI | todo | |
