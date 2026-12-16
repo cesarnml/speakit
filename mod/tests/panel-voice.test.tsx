@@ -472,3 +472,33 @@ test('a pane closed outside SpeakIt is noticed at the next reply', async ($, on)
   expect(JSON.stringify(await ui.find({ key: 'open-panel-icon' }))).not.toContain('#13A08F')
   await ui.unmount()
 })
+
+test('with the panel as the voice, the band names Claude', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ key: 'voice-name' }))).toContain('Claude')
+  await ui.unmount()
+})
+
+test('a lasting message shows again from under a newer one-off once that is dismissed', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now() - 200_000)
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply(STORY)) // waits for the panel: its message lasts
+  await clock.settle()
+  const note = async () => JSON.stringify((await ui.find({ key: 'band-note' })) ?? null)
+  expect(await note()).toContain('Press Start listening')
+  await ui.press({ key: 'report' }) // a one-off on top
+  await clock.settle()
+  expect(await note()).not.toContain('Press Start listening')
+  await ui.press({ key: 'band-note-dismiss' })
+  await clock.settle()
+  expect(await note()).toContain('Press Start listening')
+  await ui.unmount()
+})

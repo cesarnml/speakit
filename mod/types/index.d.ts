@@ -14,10 +14,16 @@ export type Player = { state: 'playing' | 'paused'; elapsed: number; duration: n
 
 /**
  * The band's one-line messages, in place of toasts: one per kind, the newest drawn. `until` says
- * what clears it: `reply`, the next reply or a click on the band; `sayit`, SayIt coming back;
- * `waiting`, the waiting reply playing or let go. Clearing one shows the one under it, if any.
+ * what clears it: `reply`, the next reply or its ×; `waiting`, the waiting reply playing or let go.
+ * Clearing one shows the one under it, if any.
  */
-export type BandNote = { text: string; until: 'reply' | 'sayit' | 'waiting' }
+export type BandNote = { text: string; until: 'reply' | 'waiting' }
+
+/**
+ * What the band shows of the voice: SayIt's head (`on` teal; `off` and `missing` a button that
+ * starts SayIt or opens sayit.sh) and the voice that reads the next reply, or none.
+ */
+export type VoiceShown = { sayIt: 'on' | 'off' | 'missing'; speaker: 'SayIt' | 'Claude' | 'Mac' | null }
 
 /**
  * The band's SpeakIt Panel button: the panel's link; '' when the artifact tools are there but no
@@ -68,6 +74,6 @@ export type Idle = { duration: number; rate: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null; waiting: Waiting; barColumns: number | null; panelLink: PanelLink; bandNotes: BandNote[]; paneOpen: boolean }
+    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null; waiting: Waiting; barColumns: number | null; panelLink: PanelLink; bandNotes: BandNote[]; paneOpen: boolean; voiceShown: VoiceShown }
   }
 }

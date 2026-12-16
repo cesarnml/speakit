@@ -1,12 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
 
-import type { BandNote, Bar, Following, Idle, LastReply, Player, ReplyText } from '../types'
+import type { BandNote, Bar, VoiceShown, Following, Idle, LastReply, Player, ReplyText } from '../types'
 import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { CLOCK_COLUMNS } from './clock'
 import type { ClockProps } from './clock'
 import { CELL_PX, SCRUB_COLUMNS, SCRUB_PX, drawnBarPx } from './scrub'
-import { SAYIT_CLI, SayItNotRunning, control, isLive, listJobs, speak, status, stopIfLive, useVoice } from './sayit'
+import { SAYIT_CLI, SayItNotRunning, VOICE_DID_NOT_START, control, isLive, listJobs, speak, status, stopIfLive, useVoice } from './sayit'
 import {
   ARTIFACTS,
   ArtifactsError,
@@ -69,6 +69,7 @@ const panelLink = atom({ plugin: 'speakit', key: 'panelLink' } as const, null as
 // app tells SpeakIt nothing when the pane is closed by its own ×, so it is looked at again at each
 // click on ▤, each reply and each session start.
 const paneOpen = atom({ plugin: 'speakit', key: 'paneOpen' } as const, false as boolean)
+const voiceShown = atom({ plugin: 'speakit', key: 'voiceShown' } as const, { sayIt: 'on', speaker: null } as VoiceShown)
 const bandNotes = atom({ plugin: 'speakit', key: 'bandNotes' } as const, [] as BandNote[])
 
 /** Says `text` on the band, in place of a toast: it stays until what `until` names clears it. */
@@ -644,7 +645,8 @@ async function startReading(
   } catch (err) {
     // The CLI could not start, or SayIt took too long. Only a missing CLI changes the chip.
     if (err instanceof SayItNotRunning) {
-      tellSayItDownOnce($)
+      sayItSeen = 'off'
+      await showVoice($ as unknown as StateDollar)
       await followIfOrphaned($)
       return
     }
@@ -972,6 +974,8 @@ async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | unde
     $.env.get('SPEAKIT_NO_SAYIT').then(v => v === '1', () => false), // for trying the other voices
   ])
   const hasSayIt = installed && !hidden
+  sayItInstalled = hasSayIt
+  hasMacVoice = hasHelper
   // The panel is looked for with every voice: under SayIt it reads along (and the band links to it).
   const connected = await artifactsConnected($ as unknown as ConnectHost)
   const panel = connected ? await findPanel($ as unknown as PanelFindHost).catch(() => null) : null
@@ -983,6 +987,7 @@ async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | unde
   voice = hasSayIt ? 'sayit' : slug !== undefined ? 'panel' : hasHelper ? 'mac' : undefined
   useVoice(voice === 'mac' ? [helperPath($), 'voice'] : voice === 'panel' ? [PANEL] : [SAYIT_CLI])
   needsVoice = false
+  await showVoice($)
   return voice
 }
 
@@ -1049,6 +1054,7 @@ async function setUpPanel($: PanelFindHost & ToastHost, howto = PANEL_HOWTO): Pr
   await update($ as unknown as StateDollar, panelLink, () => made.url)
   needsVoice = true
   usePanel(made.slug)
+  await showVoice($ as unknown as StateDollar) // the panel may now be the voice
   const reading = howto === READ_ALONG_HOWTO
   const shown = await showPanel($ as unknown as PanelFindHost)
   await say($ as unknown as StateDollar, !shown ? PANEL_FROM_ARTIFACTS : reading ? PANEL_SHOWN_READ_ALONG : PANEL_SHOWN)
@@ -1085,6 +1091,7 @@ async function panelCommand($: PanelFindHost): Promise<string> {
   await update($ as unknown as StateDollar, panelLink, () => found.url)
   if (voice !== 'sayit') needsVoice = true // the next reply reads there
   usePanel(found.slug)
+  await showVoice($ as unknown as StateDollar) // the panel may now be the voice
   const shown = await showPanel($ as unknown as PanelFindHost)
   // Command output, not the band: room for the whole sentence.
   const where = shown ? 'SpeakIt Panel is in the Artifacts pane beside your session' : 'Open SpeakIt Panel from the Artifacts pane beside your session'
@@ -1092,16 +1099,50 @@ async function panelCommand($: PanelFindHost): Promise<string> {
   return `${where}. Press Start listening there; replies are read there while SayIt isn’t installed.`
 }
 
-const SAYIT_DOWN = 'SayIt is off: using the Mac voice'
-const SAYIT_DOWN_PANEL = 'SayIt is off: reading in SpeakIt Panel'
-const SAYIT_DOWN_NO_MAC = 'SayIt is off: open it to hear replies'
-let sayItDown = false
-let toldSayItDown = false
+let sayItDown = false // a reading found SayIt not running: the stand-in reads, and each reading tries SayIt first
+let sayItInstalled = true
+let hasMacVoice = false
+let sayItSeen: 'on' | 'off' = 'on' // as last seen: at session start, each reading, and a click on SayIt's head
+const SAYIT_APP = 'sh.sayit.mac'
 
-function tellSayItDownOnce($: ToastHost): void {
-  if (toldSayItDown) return
-  toldSayItDown = true
-  void say($ as unknown as StateDollar, voice === 'panel' ? SAYIT_DOWN_PANEL : voice === 'mac' ? SAYIT_DOWN : SAYIT_DOWN_NO_MAC, 'sayit').catch(() => undefined)
+/**
+ * Draws SayIt's state and the voice that reads the next reply. Each reading tries SayIt first,
+ * so while SayIt answers it is the voice; else the panel (Claude's voice), else the Mac's.
+ */
+async function showVoice($: StateDollar): Promise<void> {
+  const sayIt: VoiceShown['sayIt'] = !sayItInstalled ? 'missing' : sayItSeen
+  const speaker: VoiceShown['speaker'] = sayIt === 'on' ? 'SayIt' : hasPanel() ? 'Claude' : hasMacVoice ? 'Mac' : null
+  await update($, voiceShown, (cur): VoiceShown => (cur.sayIt === sayIt && cur.speaker === speaker ? cur : { sayIt, speaker }))
+}
+
+/** Asks SayIt whether it is running, and draws the answer; true when it is. */
+async function lookAtSayIt($: Host & StateDollar): Promise<boolean> {
+  if (!sayItInstalled) return false
+  const r = await $.process.run([SAYIT_CLI, 'status', '--json'], { timeoutMs: 3_000 }).catch(() => undefined)
+  if (r?.exitCode === 0) sayItSeen = 'on'
+  else if (r?.exitCode === VOICE_DID_NOT_START) sayItSeen = 'off'
+  await showVoice($)
+  return sayItSeen === 'on'
+}
+
+/** SayIt's head, pressed while SayIt is off: starts it, or, not installed, opens sayit.sh. */
+async function startSayIt($: Host & StateDollar & ClockHost): Promise<void> {
+  if (!sayItInstalled) {
+    ev($, 'sayit: opening sayit.sh')
+    await $.process.run(['/usr/bin/open', SAYIT_SITE], { timeoutMs: 5_000 }).catch(() => undefined)
+    return
+  }
+  ev($, 'sayit: starting it')
+  await $.process.run(['/usr/bin/open', '-b', SAYIT_APP], { timeoutMs: 5_000 }).catch(() => undefined)
+  void waitForSayIt($).catch(() => undefined) // a press's own time is short; SayIt may take seconds
+}
+
+/** Looks for SayIt once a second, up to 15 s, until it answers: the head turns teal then. */
+async function waitForSayIt($: Host & StateDollar & ClockHost): Promise<void> {
+  for (let i = 0; i < 15; i++) {
+    if (await lookAtSayIt($)) return
+    await wait($, 1_000)
+  }
 }
 
 /**
@@ -1115,14 +1156,16 @@ async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: 
   if (sayItDown) useVoice([SAYIT_CLI])
   try {
     const job = await speak($, text, rate)
+    if ((voice === 'sayit' || sayItDown) && sayItSeen !== 'on') {
+      sayItSeen = 'on' // SayIt answered
+      await showVoice($ as unknown as StateDollar)
+    }
     if (sayItDown) {
       const was = voice
       ev($, `voice: SayIt is back, the ${was === 'panel' ? 'panel' : 'Mac voice'} stops`)
       // SayIt is back: hush the stand-in's last reading, if it is still talking.
       sayItDown = false
-      toldSayItDown = false
       voice = 'sayit'
-      await unsay($ as unknown as StateDollar, 'sayit')
       if (was === 'panel') await panelStop($ as unknown as PanelHost).catch(() => undefined)
       else await $.process.run([helper, 'voice', 'stop'], { timeoutMs: 5_000 }).catch(() => undefined)
     }
@@ -1135,7 +1178,8 @@ async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: 
       sayItDown = true
       voice = 'panel'
       useVoice([PANEL])
-      tellSayItDownOnce($)
+      sayItSeen = 'off'
+      await showVoice($ as unknown as StateDollar)
       return speak($, text, rate)
     }
     if (!(await $.fs.exists(helper).catch(() => false))) throw err
@@ -1143,7 +1187,8 @@ async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: 
     sayItDown = true
     voice = 'mac'
     useVoice([helper, 'voice'])
-    tellSayItDownOnce($)
+    sayItSeen = 'off'
+    await showVoice($ as unknown as StateDollar)
     return speak($, text, rate)
   }
 }
@@ -1580,6 +1625,7 @@ export const register: Register = on => {
     await update($, hasSayIt, () => found)
     void trimLog($ as unknown as Parameters<typeof trimLog>[0]).catch(() => undefined)
     ev($, `start: voice ${voice ?? 'none'}, auto-read ${isOn ? 'on' : 'off'}`)
+    void lookAtSayIt($ as unknown as Host & StateDollar).catch(() => undefined) // the band's SayIt head and voice
     if (hasPanel()) void ensurePanelCurrent($ as unknown as PanelFindHost).catch(() => undefined) // with any voice: SayIt's reads along
     if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // ▤ starts the right colour
     // A reload starts the module over with no follower: take the player down, then follow again
@@ -1965,6 +2011,23 @@ function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = IC
 }
 
 /** SpeakIt Panel: a window with a side column of lines. */
+/** SayIt: a head in profile, speaking. */
+function sayItIconSvg(color: string): string {
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="M9 20v-3H7.3a1.6 1.6 0 0 1-1.6-1.6v-2.6l-1.7-.7 1.7-3C6 6.1 8 4 10.8 4 13.9 4 16 6.4 16 9.3c0 1.9-.8 3.3-2 4.3V20"/>` +
+    `<path d="M18.6 8.2a4 4 0 0 1 0 5.6M21 6a7.2 7.2 0 0 1 0 10"/></svg>`
+  )
+}
+
+/** A speaker: the voice that reads. */
+function speakerIconSvg(color: string): string {
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="M4 9.5h3.2L11.5 6v12l-4.3-3.5H4z"/><path d="M15.2 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4"/></svg>`
+  )
+}
+
 function panelIconSvg(color: string): string {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-linecap="round">` +
@@ -2011,6 +2074,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const idleShow = await read($, idleShown)
     const link = await read($, panelLink)
     const isPaneOpen = await read($, paneOpen)
+    const vs = await read($, voiceShown)
     const note = (await read($, bandNotes)).at(-1)
     const drawn = await read($, bar)
     const idle = () => undefined
@@ -2145,6 +2209,22 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             </Button>
           )}
         </Box>
+        {/* SayIt: teal while it is on, as status alone; else a button that starts it, or opens sayit.sh. */}
+        {Svg &&
+          (vs.sayIt === 'on' ? (
+            <Box key="sayit-icon" width={ICON_COLUMNS} height={1} alignItems="center" justifyContent="center">
+              <Svg source={sayItIconSvg(TEAL)} alt="SayIt is on" width={ICON_PX} height={ICON_PX} />
+            </Box>
+          ) : (
+            <IconButton
+              el={el}
+              id="sayit"
+              label={vs.sayIt === 'missing' ? 'Get SayIt at sayit.sh' : 'Start SayIt'}
+              svg={sayItIconSvg(INK)}
+              glyph=""
+              onPress={() => startSayIt($ as unknown as Parameters<typeof startSayIt>[0])}
+            />
+          ))}
         {/* SpeakIt Panel: opens it, or sets one up. Not drawn without the artifact tools (the terminal). */}
         {link !== null &&
           (link === '' ? (
@@ -2152,6 +2232,13 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           ) : (
             <IconButton el={el} id="open-panel" label={isPaneOpen ? 'Close SpeakIt Panel' : 'Open SpeakIt Panel'} svg={panelIconSvg(isPaneOpen ? TEAL : INK)} glyph="▤" onPress={() => openPanel($ as unknown as Parameters<typeof openPanel>[0])} />
           ))}
+        {/* The voice that reads the next reply, or the one reading now. */}
+        {vs.speaker && (
+          <Box key="voice-name" flexDirection="row" alignItems="center" marginRight={1}>
+            {Svg ? <Svg source={speakerIconSvg(INK)} alt={`Voice: ${vs.speaker}`} width={ICON_PX} height={ICON_PX} /> : <Text dimColor>♪</Text>}
+            <Text dimColor>{` ${vs.speaker}`}</Text>
+          </Box>
+        )}
         {/* Report a problem: puts the /speakit bug request in the prompt box, for the person to send. */}
         <IconButton
           el={el}

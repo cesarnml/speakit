@@ -63,6 +63,11 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     if (e.argv[0]?.endsWith(HELPER) === true && e.argv[1] === 'busy') {
       return mode.hasKeys ? out(0, JSON.stringify({ mic: mode.mic, output: false, micApps: mode.mic ? ['com.apple.dictation'] : [], outputApps: [] })) : out(127, '', 'not found')
     }
+    // macOS's open: SayIt's app (it starts, and answers from then on) or a web page.
+    if (e.argv[0] === '/usr/bin/open') {
+      if (e.argv.includes('sh.sayit.mac')) mode.sayitDown = !mode.hasCli
+      return out(mode.hasCli || !e.argv.includes('sh.sayit.mac') ? 0 : 1)
+    }
     const isMac = e.argv[0]?.endsWith(HELPER) === true && e.argv[1] === 'voice'
     if (e.argv[0] !== SAYIT_CLI && !(isMac && mode.hasKeys)) return out(127, '', 'not found')
     const args = isMac ? e.argv.slice(2) : e.argv.slice(1)
@@ -608,7 +613,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await chip()).toMatchObject({ label: '〰 SpeakIt', dimColor: false })
     // The band row: the mark (desktop), the name, and the player; no spacers, one even gap.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string; key?: string }[]
-    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['auto-read-icon', 'player', 'report-icon', 'play-pause-tip'] : ['auto-read', 'player', 'report'])
+    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['auto-read-icon', 'player', 'sayit-icon', 'voice-name', 'report-icon', 'play-pause-tip'] : ['auto-read', 'player', 'voice-name', 'report'])
     await ui.unmount()
   })
 }
@@ -896,7 +901,7 @@ test('with SayIt installed but not running, the Mac voice reads instead, and say
   await $.turn.complete(reply('Another one.'))
   await clock.settle()
   expect(s.speaks().at(-1)?.argv[0]).toMatch(/\/helper\/speakit-helper$/)
-  expect(s.said).toEqual([expect.stringContaining('SayIt is off')])
+  expect(s.said).toEqual([]) // the band's SayIt head and voice name say it, no message
 })
 
 test('with SayIt not running and no Mac voice to fall back on, it says so once', async ($, on) => {
@@ -909,7 +914,7 @@ test('with SayIt not running and no Mac voice to fall back on, it says so once',
   await clock.settle()
   await $.turn.complete(reply('two'))
   await clock.settle()
-  expect(s.said).toEqual([expect.stringContaining('SayIt is off')])
+  expect(s.said).toEqual([]) // the grey SayIt head says it, no message
 })
 
 test('with SayIt installed, the Mac voice is never used', async ($, on) => {
@@ -3482,7 +3487,7 @@ test('with SayIt down and a panel set up, the panel reads in Claude’s voice, n
   await clock.settle()
   expect(s.speaks().some(r => /speakit-helper$/.test(r.argv[0] ?? ''))).toBe(false)
   expect(panel.docs.filter(d => d.path.startsWith('replies/'))).toHaveLength(1)
-  expect(s.said).toEqual(['SayIt is off: reading in SpeakIt Panel', 'Press Start listening in the panel'])
+  expect(s.said).toEqual(['Press Start listening in the panel']) // SayIt being off shows on its head, not as a message
   s.mode.sayitDown = false // SayIt is back: the next reply is its
   await $.prompt.submit(prompt('composer'))
   await $.turn.complete(reply('Another one.'))
@@ -3510,7 +3515,47 @@ test('a message shows on the band, stays, and its × clears it', async ($, on) =
   await ui.unmount()
 })
 
-test('a situation message stays until it no longer applies, and shows again from under a newer one', async ($, on) => {
+
+// The band's SayIt head (teal when SayIt is on; a click starts it, or opens sayit.sh) and the voice
+// that reads the next reply.
+const sayItHead = async (ui: { find: (q: { key: string }) => Promise<unknown> }) => JSON.stringify((await ui.find({ key: 'sayit-icon' })) ?? null)
+const voiceName = async (ui: { find: (q: { key: string }) => Promise<unknown> }) => JSON.stringify((await ui.find({ key: 'voice-name' })) ?? null)
+
+test('with SayIt on, the head is teal and not a button, and the voice is SayIt', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  expect(await sayItHead(ui)).toContain('#13A08F')
+  expect(await ui.find({ key: 'sayit' })).toBeUndefined() // status, nothing to press
+  expect(await voiceName(ui)).toContain('SayIt')
+  await ui.unmount()
+})
+
+test('with SayIt off from the start, the head is grey and the Mac voice is named; a click starts SayIt', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.sayitDown = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  expect(await sayItHead(ui)).not.toContain('#13A08F')
+  expect(await voiceName(ui)).toContain('Mac')
+  await press(ui, 'sayit')
+  await clock.advance(3_000)
+  await clock.settle()
+  expect(s.ran.map(r => r.argv.join(' '))).toContain('/usr/bin/open -b sh.sayit.mac')
+  expect(await sayItHead(ui)).toContain('#13A08F')
+  expect(await voiceName(ui)).toContain('SayIt')
+  await $.turn.complete(reply(STORY)) // and the next reply is SayIt's
+  await clock.settle()
+  expect(s.speaks().at(-1)?.argv[0]).toBe(SAYIT_CLI)
+  expect(s.said).toEqual([])
+  await ui.unmount()
+})
+
+test('SayIt quit mid-session turns the head grey and names the voice standing in', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
@@ -3518,18 +3563,32 @@ test('a situation message stays until it no longer applies, and shows again from
   s.mode.sayitDown = true
   await $.turn.complete(reply(STORY))
   await clock.settle()
-  const note = async () => JSON.stringify((await ui.find({ key: 'band-note' })) ?? null)
-  expect(await note()).toContain('SayIt is off')
-  await press(ui, 'report') // a one-off note on top
+  expect(await sayItHead(ui)).not.toContain('#13A08F')
+  expect(await voiceName(ui)).toContain('Mac')
+  await ui.unmount()
+})
+
+test('without SayIt installed, a click on the head opens sayit.sh', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on, { hasCli: false })
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
   await clock.settle()
-  expect(await note()).not.toContain('SayIt is off')
-  await press(ui, 'band-note-dismiss') // cleared: the situation shows again
+  expect(await sayItHead(ui)).not.toContain('#13A08F')
+  expect(await voiceName(ui)).toContain('Mac')
+  await press(ui, 'sayit')
   await clock.settle()
-  expect(await note()).toContain('SayIt is off')
-  s.mode.sayitDown = false // SayIt is back: the next reply clears it
-  await $.prompt.submit(prompt('composer'))
-  await $.turn.complete(reply('Another one.'))
+  expect(s.ran.map(r => r.argv.join(' '))).toContain('/usr/bin/open https://sayit.sh')
+  await ui.unmount()
+})
+
+test('with no voice at all, no voice is named', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on, { hasCli: false })
+  s.mode.hasKeys = false
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
   await clock.settle()
-  expect(await ui.find({ key: 'band-note' })).toBeUndefined()
+  expect(await ui.find({ key: 'voice-name' })).toBeUndefined()
   await ui.unmount()
 })
