@@ -108,6 +108,14 @@ function render() {
     box.append(p)
   })
 }
+// The paragraph being read stays in view: brought to the middle each time it changes.
+let shown = null
+function inView(p) {
+  if (p === shown) return
+  shown = p
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  p.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+}
 function mark() {
   if (!reply) return
   const ps = el('reply').querySelectorAll('p')
@@ -115,6 +123,7 @@ function mark() {
   for (const s of el('reply').querySelectorAll('span.est')) s.classList.remove('est')
   const p = ps[line]
   if (!p) return
+  inView(p)
   let at = posMs / 1000 * CPS * rate
   for (const s of p.children) {
     if (at < s.textContent.length || s === p.lastElementChild) { s.classList.add('est'); break }
@@ -213,6 +222,9 @@ function act(op, value) {
     line = -1; mark(); setState('listening')
   }
   else if (op === 'rate' && typeof value === 'number') { rate = Math.min(1.5, Math.max(0.7, value)); tts.setRate(rate); beat() }
+  else if (op === 'goto' && reply && typeof value === 'number' && (state === 'reading' || state === 'paused')) {
+    gen++; tts.stop(); read(Math.min(reply.lines.length - 1, Math.max(0, Math.floor(value))))
+  }
   else if (op === 'skip' && reply && (state === 'reading' || state === 'paused')) {
     const to = Math.min(reply.lines.length - 1, Math.max(0, line + (value < 0 ? -1 : 1)))
     if (to !== line || value < 0) { gen++; tts.stop(); read(to) }

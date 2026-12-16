@@ -3247,3 +3247,13 @@ test('SPEAKIT_NO_SAYIT=1 (for trying the other voices) reads as if SayIt were no
   expect(s.speaks().at(-1)?.argv.slice(1, 3)).toEqual(['voice', 'speak'])
   expect(s.ran.some(r => r.argv[0] === SAYIT_CLI)).toBe(false)
 })
+
+test('without the artifact tools (the terminal), the band has no SpeakIt Panel button', async ($, on) => {
+  const clock = mock.clock(on)
+  fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  expect(await ui.find({ key: 'open-panel' })).toBeUndefined()
+  await ui.unmount()
+})

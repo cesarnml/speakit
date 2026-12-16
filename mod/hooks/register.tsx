@@ -14,6 +14,7 @@ import {
   PANEL_RATES,
   PanelNotArmed,
   currentReply,
+  panelGoto,
   forgetReply,
   panelBusy,
   panelConfirmed,
@@ -58,6 +59,7 @@ const bar = atom({ plugin: 'speakit', key: 'bar' } as const, null as Bar)
 const idleShown = atom({ plugin: 'speakit', key: 'idle' } as const, { duration: 0, rate: 1 } as Idle)
 const lastReply = atom({ plugin: 'speakit', key: 'lastReply' } as const, null as LastReply)
 const waiting = atom({ plugin: 'speakit', key: 'waiting' } as const, false as boolean)
+const panelLink = atom({ plugin: 'speakit', key: 'panelLink' } as const, null as string | null)
 /** The pid of this session's key helper, kept across a reload so the next load can start it again. */
 const barColumns = atom({ plugin: 'speakit', key: 'barColumns' } as const, null as number | null) // the bar's slot, as last laid out
 const keysHelper = atom({ plugin: 'speakit', key: 'keysHelper' } as const, null as number | null)
@@ -879,7 +881,7 @@ const PANEL_BUSY = "Claude's voice is busy; try again shortly"
 
 const helperPath = ($: { plugin: { root: string } }) => `${$.plugin.root}/helper/speakit-helper`
 
-type VoiceHost = FsHost & { plugin: { root: string }; env: { get: (name: string) => Promise<string | undefined> } }
+type VoiceHost = FsHost & StateDollar & { plugin: { root: string }; env: { get: (name: string) => Promise<string | undefined> } }
 type PanelFindHost = Parameters<typeof findPanel>[0] & ConnectHost
 type ConnectHost = { mcp: { connect: (server: string) => Promise<{ isConnected: boolean }> } }
 
@@ -894,18 +896,16 @@ async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | unde
     $.env.get('SPEAKIT_NO_SAYIT').then(v => v === '1', () => false), // for trying the other voices
   ])
   const hasSayIt = installed && !hidden
-  const slug = hasSayIt ? undefined : await panelVoice($ as unknown as PanelFindHost)
+  // The panel is looked for with every voice: under SayIt it reads along (and the band links to it).
+  const connected = await artifactsConnected($ as unknown as ConnectHost)
+  const panel = connected ? await findPanel($ as unknown as PanelFindHost).catch(() => undefined) : undefined
+  const slug = panel?.slug
   usePanel(slug)
+  await update($, panelLink, () => (connected ? (panel?.url ?? '') : null))
   voice = hasSayIt ? 'sayit' : slug !== undefined ? 'panel' : hasHelper ? 'mac' : undefined
   useVoice(voice === 'mac' ? [helperPath($), 'voice'] : voice === 'panel' ? [PANEL] : [SAYIT_CLI])
   needsVoice = false
   return voice
-}
-
-/** The user's panel, when the artifact tools answer and one is set up (or found in their account). */
-async function panelVoice($: PanelFindHost): Promise<string | undefined> {
-  if (!(await artifactsConnected($))) return undefined
-  return (await findPanel($).catch(() => undefined))?.slug
 }
 
 async function artifactsConnected($: ConnectHost): Promise<boolean> {
@@ -920,6 +920,7 @@ async function setUpPanel($: PanelFindHost & ToastHost): Promise<void> {
   const made = await createPanel($).catch(() => undefined)
   if (made === undefined) return void $.ui.toast(PANEL_SETUP_FAILED)
   ev($, 'panel: set up')
+  await update($ as unknown as StateDollar, panelLink, () => made.url)
   needsVoice = true
   $.ui.toast(`${PANEL_HOWTO}: ${made.url}`)
 }
@@ -929,6 +930,7 @@ async function panelCommand($: PanelFindHost): Promise<string> {
   if (!(await artifactsConnected($))) return 'SpeakIt Panel needs the claude-artifacts tools, which aren’t connected in this session.'
   const found = (await findPanel($).catch(() => undefined)) ?? (await createPanel($).catch(() => undefined))
   if (found === undefined) return PANEL_SETUP_FAILED
+  await update($ as unknown as StateDollar, panelLink, () => found.url)
   if (voice !== 'sayit') needsVoice = true // the next reply reads there
   return `SpeakIt Panel: ${found.url}\n${PANEL_HOWTO}. Replies are read there while SayIt isn’t installed.`
 }
@@ -1211,6 +1213,11 @@ async function pressKeys($: KeysHost): Promise<void> {
 async function seekTo($: Host & StoreHost & ClockHost & StateDollar, t: number): Promise<void> {
   const cur = await read($, player)
   if (!cur) return
+  if (voice === 'panel') {
+    // SpeakIt Panel's voice goes by paragraph: to the start of the one at that point.
+    if (await panelGoto($ as unknown as PanelHost, t)) ev($, 'panel: go to a paragraph')
+    return
+  }
   if (session.respeaking !== undefined && session.respeaking === session.generation) {
     // A re-speak is starting: which job a seek would reach, and where its part starts, is known
     // only once SayIt answers, so the seek waits for that (respeakFrom).
@@ -1777,6 +1784,31 @@ function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = IC
   )
 }
 
+/** An icon that opens a link: the drawing, with the link's text (spaces) over it as the hit area. */
+function LinkButton({ el, id, label, href, svg, glyph }: { el: object; id: string; label: string; href: string; svg: string; glyph: string }) {
+  const { Box, Link, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (!Svg) return <Link key={id} href={href} label={label}>{glyph}</Link>
+  return (
+    <Box key={`${id}-icon`} width={ICON_COLUMNS} height={1} alignItems="center" justifyContent="center">
+      <Svg source={svg} alt={label} width={ICON_PX} height={ICON_PX} />
+      <Box key={`${id}-hit`} position="absolute">
+        <Link key={id} href={href} label={label}>
+          <Text>{' '.repeat(ICON_COLUMNS)}</Text>
+        </Link>
+      </Box>
+    </Box>
+  )
+}
+
+/** SpeakIt Panel: a window with a side column of lines. */
+function panelIconSvg(color: string): string {
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-linecap="round">` +
+    `<rect x="3.5" y="5" width="17" height="14" rx="2.5" stroke-width="1.8"/><path d="M14.5 5v14" stroke-width="1.8"/>` +
+    `<path d="M16.8 9.2h1.6M16.8 12h1.6M16.8 14.8h1.6" stroke-width="1.5"/></svg>`
+  )
+}
+
 /** The auto-read chip and, while a reply plays, the player. */
 // The elements differ by surface; these are the ones every surface here has.
 type ChipElements = { Box: unknown; Button: unknown; Client: unknown; Text: unknown; Svg?: unknown }
@@ -1813,6 +1845,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const isWaiting = await read($, waiting)
     const canReplay = found && last !== ''
     const idleShow = await read($, idleShown)
+    const link = await read($, panelLink)
     const drawn = await read($, bar)
     const idle = () => undefined
     // The time counts on from the anchor alone, never from `player`, so the two cannot part. Each
@@ -1829,8 +1862,8 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const icon = (enabled: boolean) => (enabled ? INK : FADED)
     const slot = await read($, barColumns)
     const barPx = slot === null ? SCRUB_PX : drawnBarPx(slot)
-    // SpeakIt Panel's voice gives no time to follow: the lean player, skipping by paragraph.
-    const lean = voice === 'panel'
+    // SpeakIt Panel's voice skips by paragraph; its bar and time are estimates from the reply's length.
+    const byParagraph = voice === 'panel'
     return (
       <Box flexDirection="row" alignItems="center" columnGap="xs">
         {/* The mark and the name are one switch: either press flips auto-read. Off, the bubble goes
@@ -1861,11 +1894,11 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           <IconButton
             el={el}
             id="back"
-            label={lean ? 'Previous paragraph' : 'Back 10 seconds'}
-            svg={lean ? paragraphIconSvg('back', icon(!rest)) : skipIconSvg('back', icon(!rest))}
-            glyph={lean ? '⏮' : '↺10'}
+            label={byParagraph ? 'Previous paragraph' : 'Back 10 seconds'}
+            svg={byParagraph ? paragraphIconSvg('back', icon(!rest)) : skipIconSvg('back', icon(!rest))}
+            glyph={byParagraph ? '⏮' : '↺10'}
             dim={rest}
-            onPress={rest ? idle : lean ? () => skipParagraph($, -1) : () => skipBy($, -SKIP_S)}
+            onPress={rest ? idle : byParagraph ? () => skipParagraph($, -1) : () => skipBy($, -SKIP_S)}
           />
           <IconButton
             el={el}
@@ -1889,17 +1922,16 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           <IconButton
             el={el}
             id="ahead"
-            label={lean ? 'Next paragraph' : 'Ahead 10 seconds'}
-            svg={lean ? paragraphIconSvg('ahead', icon(!rest)) : skipIconSvg('ahead', icon(!rest))}
-            glyph={lean ? '⏭' : '10↻'}
+            label={byParagraph ? 'Next paragraph' : 'Ahead 10 seconds'}
+            svg={byParagraph ? paragraphIconSvg('ahead', icon(!rest)) : skipIconSvg('ahead', icon(!rest))}
+            glyph={byParagraph ? '⏭' : '10↻'}
             dim={rest}
-            onPress={rest ? idle : lean ? () => skipParagraph($, 1) : () => skipBy($, SKIP_S)}
+            onPress={rest ? idle : byParagraph ? () => skipParagraph($, 1) : () => skipBy($, SKIP_S)}
           />
-          {lean && <Text>{' '}</Text>}
           {/* The terminal's spacer; elsewhere the centred bar's own slot is the gap (even with the time's). */}
-          {!lean && !Svg && <Text>{'  '}</Text>}
+          {!Svg && <Text>{'  '}</Text>}
           {/* The first to give way when the band is short of room: it narrows, then goes at half. */}
-          {!lean && <Box key="bar" width={SCRUB_COLUMNS} minWidth={0} flexShrink={BAR_SHRINK} overflow="hidden" height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
+          <Box key="bar" width={SCRUB_COLUMNS} minWidth={0} flexShrink={BAR_SHRINK} overflow="hidden" height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
             {Svg && barPx > 0 && <Svg source={barSvg(shownBar, barPx)} alt="Progress" width={barPx} height={ICON_PX} />}
             {/* As wide as the slot, so the slot inside measures the room the bar has. */}
             <Box key="bar-hit" position="absolute" left={0} width="100%" height={1}>
@@ -1916,18 +1948,18 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
                 }}
               />
             </Box>
-          </Box>}
-          {!lean && <Text>{'  '}</Text>}
+          </Box>
+          <Text>{'  '}</Text>
           {/* Counts on by itself between anchors: no redraw of the band each second. */}
-          {!lean && <Client
+          <Client
             key="clock"
             module="./clock.tsx"
             width={Svg ? CLOCK_DRAWN_COLUMNS : CLOCK_COLUMNS}
             height={1}
             props={clockProps}
-          />}
+          />
           {/* The terminal's time is monospace and fills its slot; elsewhere the slot's end is the gap. */}
-          {!lean && !Svg && <Text>{'  '}</Text>}
+          {!Svg && <Text>{'  '}</Text>}
           {Svg ? (
             <IconButton
               el={el}
@@ -1947,6 +1979,13 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             </Button>
           )}
         </Box>
+        {/* SpeakIt Panel: opens it, or sets one up. Not drawn without the artifact tools (the terminal). */}
+        {link !== null &&
+          (link === '' ? (
+            <IconButton el={el} id="open-panel" label="Set up SpeakIt Panel" svg={panelIconSvg(INK)} glyph="▤" onPress={() => setUpPanel($ as unknown as Parameters<typeof setUpPanel>[0])} />
+          ) : (
+            <LinkButton el={el} id="open-panel" label="Open SpeakIt Panel" href={link} svg={panelIconSvg(INK)} glyph="▤" />
+          ))}
         {/* Report a problem: puts the /speakit bug request in the prompt box, for the person to send. */}
         <IconButton
           el={el}

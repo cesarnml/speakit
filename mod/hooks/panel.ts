@@ -288,6 +288,15 @@ async function command(h: PanelHost, op: string, value?: number): Promise<void> 
   await dbCreate(h, s, `commands/${id}`, value === undefined ? { id, at: now, op } : { id, at: now, op, value })
 }
 
+/** A click on the bar at `seconds` of the reply: the panel reads from the paragraph there. */
+export async function panelGoto(h: PanelHost, seconds: number): Promise<boolean> {
+  const r = reading
+  if (!r) return false
+  const chunks = estimate(r.lines, 1, 0).chunks
+  const at = chunks.findIndex(c => seconds < c.audioEnd)
+  return panelControl(h, 'goto', at === -1 ? Math.max(0, chunks.length - 1) : at)
+}
+
 /** Stops the reply: a playing one through a command, a waiting one by taking it back. */
 export async function panelStop(h: PanelHost): Promise<boolean> {
   const r = reading
@@ -308,7 +317,7 @@ export async function panelStop(h: PanelHost): Promise<boolean> {
 }
 
 /** Pause, resume, speed or skip a paragraph (`value` ±1); false when it could not be sent. */
-export async function panelControl(h: PanelHost, op: 'pause' | 'resume' | 'rate' | 'skip', value?: number): Promise<boolean> {
+export async function panelControl(h: PanelHost, op: 'pause' | 'resume' | 'rate' | 'skip' | 'goto', value?: number): Promise<boolean> {
   const r = reading
   if (!r || r.state === 'waiting' || r.state === 'completed') return false
   const now = await h.clock.now()
@@ -327,8 +336,9 @@ export async function panelControl(h: PanelHost, op: 'pause' | 'resume' | 'rate'
     r.audioMs = heard(r, now)
     r.since = now
     r.rate = v
-  } else if (op === 'skip' && v !== undefined) {
-    const to = est.chunks[Math.min(est.chunks.length - 1, Math.max(0, est.line + (v < 0 ? -1 : 1)))]
+  } else if ((op === 'skip' || op === 'goto') && v !== undefined) {
+    const line = op === 'skip' ? est.line + (v < 0 ? -1 : 1) : v
+    const to = est.chunks[Math.min(est.chunks.length - 1, Math.max(0, line))]
     if (to) {
       r.audioMs = to.audioStart * 1000
       r.since = now

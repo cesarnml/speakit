@@ -205,7 +205,7 @@ test('a busy voice reported by the panel shows one toast', async ($, on) => {
   expect(w.toasts).toEqual(["Claude's voice is busy; try again shortly"])
 })
 
-test('with the panel the band has no bar or time, and the skip buttons move by paragraph', async ($, on) => {
+test('with the panel the band shows the bar and time, and the skip buttons move by paragraph', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on)
   w.presence(clock.now())
@@ -214,8 +214,8 @@ test('with the panel the band has no bar or time, and the skip buttons move by p
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(await isPlaying(ui)).toBe(true)
-  expect(await ui.find({ key: 'bar' })).toBeUndefined()
-  expect(await ui.find({ key: 'clock' })).toBeUndefined()
+  expect(await ui.find({ key: 'bar' })).toBeDefined()
+  expect(await ui.find({ key: 'clock' })).toBeDefined()
   expect(JSON.stringify(await ui.find({ key: 'back' }))).toContain('Previous paragraph')
   expect(JSON.stringify(await ui.find({ key: 'ahead' }))).toContain('Next paragraph')
   await ui.press({ key: 'ahead' })
@@ -226,6 +226,41 @@ test('with the panel the band has no bar or time, and the skip buttons move by p
     ['skip', 1],
     ['skip', -1],
   ])
+  await ui.unmount()
+})
+
+test('a click on the bar goes to the paragraph at that point', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  const post = (seek: number) => (ui as unknown as { post: (d: unknown, o: { in: string }) => Promise<unknown> }).post({ seek }, { in: 'scrub' })
+  await post(0.9) // in the second paragraph
+  await clock.settle()
+  await post(0.05) // in the first
+  await clock.settle()
+  expect(w.commands().map(c => [c.op, c.value])).toEqual([
+    ['goto', 1],
+    ['goto', 0],
+  ])
+  await ui.unmount()
+})
+
+test('the band opens the panel, and sets one up when there is none', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on, { panel: false })
+  w.artifacts.clear()
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ key: 'open-panel' }))).toContain('Set up SpeakIt Panel')
+  await ui.press({ key: 'open-panel' })
+  await clock.settle()
+  expect(w.store.get('panel')).toMatchObject({ slug: 'made-1' })
+  expect(JSON.stringify(await ui.find({ key: 'open-panel-hit' }))).toContain('"href":"https://claude.ai/artifact/made-1"')
   await ui.unmount()
 })
 

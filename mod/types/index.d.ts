@@ -12,6 +12,12 @@ export type HasSayIt = boolean
  */
 export type Player = { state: 'playing' | 'paused'; elapsed: number; duration: number; rate: number } | null
 
+/**
+ * The band's SpeakIt Panel button: the panel's link; '' when the artifact tools are there but no
+ * panel is set up yet (the button sets one up); null when there are no artifact tools (no button).
+ */
+export type PanelLink = string | null
+
 /** This session's last finished reply, for the idle bar's replay; null before the first. */
 export type LastReply = string | null
 
@@ -55,6 +61,6 @@ export type Idle = { duration: number; rate: number }
 
 declare module 'claude-code' {
   interface PluginState {
-    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null; waiting: Waiting; barColumns: number | null }
+    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null; waiting: Waiting; barColumns: number | null; panelLink: PanelLink }
   }
 }
