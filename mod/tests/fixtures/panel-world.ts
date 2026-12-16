@@ -76,7 +76,9 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
     state.connects++
     return { value: { isConnected: true, server: 'claude-artifacts' } as never }
   })
-  on('mcp.call', (_, e) => {
+  // While `slow.commands` is set, a command's write waits for it: the way to the panel takes a while.
+  const slow = { commands: undefined as Promise<void> | undefined }
+  on('mcp.call', async (_, e) => {
     calls.push({ tool: e.tool, args: e.args })
     if (state.failing) throw new Error('claude-artifacts is not connected')
     const a = e.args as { slug?: string; path?: string; collection?: string; query?: string; base_version?: string; title?: string; content?: string; capabilities?: unknown; ops?: { op: string; path: string; data?: Record<string, unknown>; ifVersion?: number }[] }
@@ -116,6 +118,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
       return docs.length ? text(JSON.stringify({ count: docs.length, nextCursor: '' }), tagged(docs)) : text('{"docs":[],"nextCursor":""}')
     }
     if (e.tool === 'db_write') {
+      if (slow.commands && (a.ops ?? []).some(op => op.path.startsWith('commands/'))) await slow.commands
       for (const op of a.ops ?? []) {
         const d = db.get(op.path)
         if (op.op === 'set') {
@@ -143,6 +146,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
     notes,
     cancels,
     state,
+    slow,
     replies: () => docs('replies'),
     commands: () => docs('commands'),
     /** The panel says where it is, as of `at` (ms on the test clock). */

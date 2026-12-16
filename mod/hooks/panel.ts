@@ -308,12 +308,9 @@ export async function panelControl(h: PanelHost, op: 'pause' | 'resume' | 'rate'
   if (!r || r.state === 'waiting' || r.state === 'completed') return false
   const now = await h.clock.now()
   const v = op === 'rate' ? clampRate(value) : value
-  try {
-    await command(h, op, v)
-  } catch {
-    return false
-  }
-  if (reading !== r) return true
+  // Shown at once: the band's next look at the reading must not find it as it was before the
+  // click, while the command is still on its way to the panel. Put back if the write fails.
+  const before = { state: r.state, audioMs: r.audioMs, since: r.since, rate: r.rate }
   const est = estimate(r.lines, 1, heard(r, now))
   if (op === 'pause' && r.state === 'playing') {
     r.audioMs = heard(r, now)
@@ -332,7 +329,13 @@ export async function panelControl(h: PanelHost, op: 'pause' | 'resume' | 'rate'
       r.since = now
     }
   }
-  r.checkAt = now + CHECK_AFTER_COMMAND_MS
+  try {
+    await command(h, op, v)
+  } catch {
+    if (reading === r) Object.assign(r, before)
+    return false
+  }
+  if (reading === r) r.checkAt = (await h.clock.now()) + CHECK_AFTER_COMMAND_MS
   return true
 }
 

@@ -36,10 +36,12 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--teal);outline-offse
 #arm{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:800}
 #arm[hidden]{display:none}
 #reply{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 22px;min-height:40vh}
-#reply p{margin:14px 0;padding:6px 10px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;transition:background .2s}
-#reply p.now{background:var(--tint)}
-#reply span.est{background:var(--soft);box-shadow:0 0 0 2px var(--soft);border-radius:4px}
-#reply p.now span.est{background:light-dark(#b5e6dc,#1c5a51);box-shadow:0 0 0 2px light-dark(#b5e6dc,#1c5a51)}
+#reply p{margin:14px 0;padding:6px 12px;white-space:pre-wrap;overflow-wrap:anywhere;transition:color .25s,box-shadow .25s}
+/* One green only: the paragraph being read keeps full ink and a teal rule; the rest steps back;
+   the sentence is the one tinted mark. */
+#reply:has(p.now) p:not(.now){color:var(--dim)}
+#reply p.now{box-shadow:inset 3px 0 0 var(--teal)}
+#reply span.est{--mark:light-dark(#d6efe9,#1d3a35);background:var(--mark);box-shadow:0 0 0 2px var(--mark);border-radius:3px}
 #reply .hint{color:var(--dim)}
 footer{max-width:760px;margin:0 auto;padding:0 16px 28px;color:var(--dim);font-size:14px}
 a{color:var(--teal)}

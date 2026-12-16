@@ -226,3 +226,48 @@ test('with the panel the band has no bar or time, and the skip buttons move by p
   ])
   await ui.unmount()
 })
+
+test('pause and speed show at once on the band, and stay while the command is on its way', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  const id = w.replies()[0]?.id
+  w.pickUp()
+  w.presence(clock.now(), { state: 'reading', reply: id })
+  await clock.advance(6_000) // the pickup check: the panel took it
+  let release = () => {}
+  w.slow.commands = new Promise<void>(r => (release = r))
+  void ui.press({ key: 'play-pause' })
+  for (let i = 0; i < 3; i++) {
+    await clock.advance(1_000) // the band looks at the reading every second meanwhile
+    expect(await isPlaying(ui)).toBe(false)
+  }
+  release()
+  w.presence(clock.now(), { state: 'paused', reply: id })
+  await clock.settle()
+  expect(await isPlaying(ui)).toBe(false)
+
+  w.slow.commands = undefined
+  await ui.press({ key: 'play-pause' })
+  w.presence(clock.now(), { state: 'reading', reply: id })
+  await clock.settle()
+  w.slow.commands = new Promise<void>(r => (release = r))
+  await ui.press({ key: 'speed' })
+  for (let i = 0; i < 3; i++) {
+    await clock.advance(1_000) // the speed settles, then its command is on its way
+    expect(JSON.stringify(await ui.find({ key: 'speed' }))).toContain('1.25')
+  }
+  release()
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ key: 'speed' }))).toContain('1.25')
+  expect(w.commands().map(c => [c.op, c.value])).toEqual([
+    ['pause', undefined],
+    ['resume', undefined],
+    ['rate', 1.25],
+  ])
+  await ui.unmount()
+})
