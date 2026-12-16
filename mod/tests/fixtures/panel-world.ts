@@ -36,6 +36,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
   const answer = { text: 'Not now' }
   let made = 0
   const state = { failing: false, connects: 0 }
+  const view = { open: false }
 
   on('fs.exists', (_, e) => ({ value: e.path.endsWith(HELPER) }))
   on('fs.read', (_, e) => {
@@ -89,7 +90,13 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
   const slow = { commands: undefined as Promise<void> | undefined, replies: undefined as Promise<void> | undefined, presence: undefined as Promise<void> | undefined }
   on('mcp.call', async (_, e) => {
     calls.push({ tool: e.tool, args: e.args, server: e.server })
-    if (e.server === 'ccd_view') return text('Showing the artifact pane.') // the desktop app's own panes
+    if (e.server === 'ccd_view') {
+      // The desktop app's own panes: whether the Artifacts pane is open beside the session.
+      if (e.tool === 'show_pane') view.open = true
+      if (e.tool === 'close_pane') view.open = false
+      if (e.tool === 'get_layout') return text(JSON.stringify({ views: [{ placement: 'primary' }], open_panes: view.open ? ['artifact'] : [] }))
+      return text(view.open ? 'Showing the artifact pane.' : 'Closed the artifact pane.')
+    }
     if (state.failing) throw new Error('claude-artifacts is not connected')
     const a = e.args as { slug?: string; path?: string; collection?: string; query?: string; base_version?: string; title?: string; content?: string; capabilities?: unknown; ops?: { op: string; path: string; data?: Record<string, unknown>; ifVersion?: number }[] }
     const url = (slug: string) => (slug === SLUG ? 'https://claude.ai/artifact/PANEL' : `https://claude.ai/artifact/${slug}`)
@@ -154,6 +161,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
     asks,
     answer,
     calls,
+    view,
     said,
     notes,
     cancels,

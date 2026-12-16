@@ -126,7 +126,7 @@ test('nothing is read from the panel while idle', async ($, on) => {
   await $.session.start(start())
   const ui = await $.ui.mount(band())
   // One look as the session starts: is the panel still there (Task 6). Nothing more until a reply.
-  expect(w.calls.map(c => c.tool)).toEqual(['get_artifact'])
+  expect(w.calls.filter(c => c.server !== 'ccd_view').map(c => c.tool)).toEqual(['get_artifact']) // the app's own panes aren't the panel
   await $.turn.complete(reply('Short.'))
   await clock.settle()
   w.pickUp()
@@ -260,10 +260,13 @@ test('the band opens the panel, and sets one up when there is none', async ($, o
   await ui.press({ key: 'open-panel' })
   await clock.settle()
   expect(w.store.get('panel')).toMatchObject({ slug: 'made-1' })
-  const shows = () => w.calls.filter(c => c.server === 'ccd_view')
+  const shows = () => w.calls.filter(c => c.tool === 'show_pane')
   expect(shows()).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }]) // made, then shown
-  expect(JSON.stringify(await ui.find({ key: 'open-panel' }))).toContain('Open SpeakIt Panel')
-  await ui.press({ key: 'open-panel' })
+  expect(JSON.stringify(await ui.find({ key: 'open-panel' }))).toContain('Close SpeakIt Panel')
+  await ui.press({ key: 'open-panel' }) // open: a click closes it
+  await clock.settle()
+  expect(w.view.open).toBe(false)
+  await ui.press({ key: 'open-panel' }) // and opens it again
   await clock.settle()
   expect(shows()).toHaveLength(2)
   expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(1) // not made twice
@@ -429,8 +432,43 @@ test('▶ on a waiting reply opens the panel beside the session and says what to
   await clock.settle()
   await ui.press({ key: 'play-pause' })
   await clock.settle()
-  expect(w.calls.filter(c => c.server === 'ccd_view')).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }])
+  expect(w.calls.filter(c => c.tool === 'show_pane')).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }])
   expect(w.said.at(-1)).toBe('Press Start listening in the panel')
   expect(w.replies()).toHaveLength(1) // not sent twice
+  await ui.unmount()
+})
+
+test('the band’s panel button is a toggle: teal while the pane is open, and a click closes it', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await clock.settle()
+  const icon = async () => JSON.stringify(await ui.find({ key: 'open-panel-icon' }))
+  expect(await icon()).not.toContain('#13A08F')
+  await ui.press({ key: 'open-panel' })
+  await clock.settle()
+  expect(w.view.open).toBe(true)
+  expect(await icon()).toContain('#13A08F') // open: teal
+  expect(JSON.stringify(await ui.find({ key: 'open-panel' }))).toContain('Close SpeakIt Panel')
+  await ui.press({ key: 'open-panel' })
+  await clock.settle()
+  expect(w.view.open).toBe(false)
+  expect(await icon()).not.toContain('#13A08F')
+  await ui.unmount()
+})
+
+test('a pane closed outside SpeakIt is noticed at the next reply', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await ui.press({ key: 'open-panel' })
+  await clock.settle()
+  w.view.open = false // closed with the pane's own ×
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ key: 'open-panel-icon' }))).not.toContain('#13A08F')
   await ui.unmount()
 })

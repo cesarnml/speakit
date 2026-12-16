@@ -65,6 +65,10 @@ const idleShown = atom({ plugin: 'speakit', key: 'idle' } as const, { duration: 
 const lastReply = atom({ plugin: 'speakit', key: 'lastReply' } as const, null as LastReply)
 const waiting = atom({ plugin: 'speakit', key: 'waiting' } as const, false as boolean)
 const panelLink = atom({ plugin: 'speakit', key: 'panelLink' } as const, null as string | null)
+// Whether the Artifacts pane (where the panel shows) is open beside the session, as last seen: the
+// app tells SpeakIt nothing when the pane is closed by its own ×, so it is looked at again at each
+// click on ▤, each reply and each session start.
+const paneOpen = atom({ plugin: 'speakit', key: 'paneOpen' } as const, false as boolean)
 const bandNotes = atom({ plugin: 'speakit', key: 'bandNotes' } as const, [] as BandNote[])
 
 /** Says `text` on the band, in place of a toast: it stays until what `until` names clears it. */
@@ -599,6 +603,7 @@ async function readAloud(
   await clearWaiting($ as unknown as Parameters<typeof clearWaiting>[0]) // it plays now: nothing waits any more
   ev($, `read: ${force ? 'asked' : 'auto'}, ${voice ?? '?'} voice ${gist(text)}`)
   await unsay($, 'reply') // a one-off note has had its reply's time
+  if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // the ▤'s colour, kept honest
   // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
   const asWritten = toReadable(text)
   text = await spokenForm($, text)
@@ -997,12 +1002,36 @@ const VIEW = 'ccd_view' // the desktop app's own panes
  */
 async function showPanel($: PanelFindHost): Promise<boolean> {
   const r = await $.mcp.call(VIEW, 'show_pane', { pane: 'artifact' }).catch(() => undefined)
-  return r !== undefined && (r as { isError?: boolean }).isError !== true
+  const shown = r !== undefined && (r as { isError?: boolean }).isError !== true
+  if (shown) await update($ as unknown as StateDollar, paneOpen, () => true)
+  return shown
+}
+
+/** Looks whether the Artifacts pane is open beside the session; undefined if the app can't say. */
+async function lookAtPane($: PanelFindHost): Promise<boolean | undefined> {
+  const r = await $.mcp.call(VIEW, 'get_layout', {}).catch(() => undefined)
+  if (r === undefined || (r as { isError?: boolean }).isError === true) return undefined
+  const text = ((r as { content?: { type: string; text?: string }[] }).content ?? []).map(c => c.text ?? '').join('')
+  try {
+    const layout = JSON.parse(text) as { open_panes?: string[]; panes_hidden?: boolean }
+    const open = (layout.open_panes ?? []).includes('artifact') && layout.panes_hidden !== true
+    await update($ as unknown as StateDollar, paneOpen, () => open)
+    return open
+  } catch {
+    return undefined
+  }
 }
 
 /** The band's ▤: the panel beside the session, set up first when there is none. */
 async function openPanel($: PanelFindHost & ToastHost): Promise<void> {
   if (!hasPanel() && (await read($ as unknown as StateDollar, panelLink)) === '') return setUpPanel($, voice === 'sayit' ? READ_ALONG_HOWTO : PANEL_HOWTO)
+  // A toggle: open beside the session, or closed when it is open already.
+  if (await lookAtPane($ as unknown as PanelFindHost)) {
+    ev($, 'panel: pane closed')
+    await $.mcp.call(VIEW, 'close_pane', { pane: 'artifact' }).catch(() => undefined)
+    await update($ as unknown as StateDollar, paneOpen, () => false)
+    return
+  }
   ev($, 'panel: shown')
   if (!(await showPanel($ as unknown as PanelFindHost))) await say($ as unknown as StateDollar, PANEL_FROM_ARTIFACTS)
 }
@@ -1552,6 +1581,7 @@ export const register: Register = on => {
     void trimLog($ as unknown as Parameters<typeof trimLog>[0]).catch(() => undefined)
     ev($, `start: voice ${voice ?? 'none'}, auto-read ${isOn ? 'on' : 'off'}`)
     if (hasPanel()) void ensurePanelCurrent($ as unknown as PanelFindHost).catch(() => undefined) // with any voice: SayIt's reads along
+    if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // ▤ starts the right colour
     // A reload starts the module over with no follower: take the player down, then follow again
     // a job the last load was following, if SayIt still has it live.
     const kept = await read($, following)
@@ -1980,6 +2010,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const canReplay = found && last !== ''
     const idleShow = await read($, idleShown)
     const link = await read($, panelLink)
+    const isPaneOpen = await read($, paneOpen)
     const note = (await read($, bandNotes)).at(-1)
     const drawn = await read($, bar)
     const idle = () => undefined
@@ -2119,7 +2150,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           (link === '' ? (
             <IconButton el={el} id="open-panel" label="Set up SpeakIt Panel" svg={panelIconSvg(INK)} glyph="▤" onPress={() => openPanel($ as unknown as Parameters<typeof openPanel>[0])} />
           ) : (
-            <IconButton el={el} id="open-panel" label="Open SpeakIt Panel" svg={panelIconSvg(INK)} glyph="▤" onPress={() => openPanel($ as unknown as Parameters<typeof openPanel>[0])} />
+            <IconButton el={el} id="open-panel" label={isPaneOpen ? 'Close SpeakIt Panel' : 'Open SpeakIt Panel'} svg={panelIconSvg(isPaneOpen ? TEAL : INK)} glyph="▤" onPress={() => openPanel($ as unknown as Parameters<typeof openPanel>[0])} />
           ))}
         {/* Report a problem: puts the /speakit bug request in the prompt box, for the person to send. */}
         <IconButton
