@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Press Start listening once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="4">
+<meta name="speakit-panel-version" content="5">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -272,7 +272,9 @@ function renderAlong(text, chunks) {
   const box = el('reply')
   box.replaceChildren()
   shown = null
-  const spans = [], paras = [], gap = /\n\s*\n/g
+  // SayIt joins paragraphs with one line break; each of its chunks may hold several sentences,
+  // so each sentence gets its own span, placed within its chunk by position.
+  const spans = [], paras = [], gap = /\s*\n\s*/g
   let start = 0, m
   while ((m = gap.exec(text))) { paras.push([start, m.index]); start = m.index + m[0].length }
   paras.push([start, text.length])
@@ -284,10 +286,15 @@ function renderAlong(text, chunks) {
       const from = Math.max(a, c.textStart), to = Math.min(b, c.textEnd)
       if (to <= from) return
       if (from > at) p.append(text.slice(at, from))
-      const span = document.createElement('span')
-      span.textContent = text.slice(from, to)
-      p.append(span)
-      spans.push({ el: span, i, p })
+      let s0 = from
+      for (const piece of text.slice(from, to).match(/[^.!?]+(?:[.!?]+["')\]]*\s*|$)/g) || [text.slice(from, to)]) {
+        if (!piece) continue
+        const span = document.createElement('span')
+        span.textContent = piece
+        p.append(span)
+        spans.push({ el: span, i, p, from: s0, to: s0 + piece.length })
+        s0 += piece.length
+      }
       at = to
     })
     if (at < b) p.append(text.slice(at, b))
@@ -310,14 +317,20 @@ function alongTick() {
   }
   let i = f.chunks.findIndex(c => t < c.audioEnd)
   if (i === -1) i = f.chunks.length - 1
-  if (i !== f.shown) { f.shown = i; markAlong(i) }
+  // Inside the chunk, the sentence at the same share of its text as the time is of its audio.
+  const c = f.chunks[i]
+  const share = c && c.audioEnd > c.audioStart ? Math.min(1, Math.max(0, (t - c.audioStart) / (c.audioEnd - c.audioStart))) : 0
+  const at = c ? c.textStart + share * (c.textEnd - c.textStart) : 0
+  const mine = f.spans.filter(x => x.i === i)
+  const span = mine.find(x => at < x.to) || mine[mine.length - 1]
+  const n = span ? f.spans.indexOf(span) : -1
+  if (n !== f.shown) { f.shown = n; markAlong(n) }
 }
-function markAlong(i) {
-  const now = follow ? follow.spans.filter(x => x.i === i) : []
-  for (const p of el('reply').querySelectorAll('p')) p.classList.toggle('now', now.length > 0 && p === now[0].p)
+function markAlong(n) {
+  const now = follow && n >= 0 ? follow.spans[n] : null
+  for (const p of el('reply').querySelectorAll('p')) p.classList.toggle('now', !!now && p === now.p)
   for (const x of el('reply').querySelectorAll('span.est')) x.classList.remove('est')
-  for (const x of now) x.el.classList.add('est')
-  if (now[0]) inView(now[0].p)
+  if (now) { now.el.classList.add('est'); inView(now.p) }
 }
 
 // Another window took the voice: this one stops at once and lets go of a reply it hadn't started,

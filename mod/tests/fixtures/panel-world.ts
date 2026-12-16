@@ -12,7 +12,7 @@ type Doc = { version: number; data: Record<string, unknown> }
 
 const HELPER = '/helper/speakit-helper'
 export const SLUG = 'panel-slug'
-export const PAGE = '<!DOCTYPE html><title>SpeakIt Panel</title><meta name="speakit-panel-version" content="4">'
+export const PAGE = '<!DOCTYPE html><title>SpeakIt Panel</title><meta name="speakit-panel-version" content="5">'
 
 const out = (exitCode: number, stdout = '') => ({
   value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
