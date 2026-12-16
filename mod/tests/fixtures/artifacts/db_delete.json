@@ -1,9 +1,0 @@
-{
-  "content": [
-    {
-      "type": "text",
-      "text": "{\"results\":[{}],\"slug\":\"SLUG\",\"url\":\"https://claude.ai/artifact/URL\"}"
-    }
-  ],
-  "isError": false
-}

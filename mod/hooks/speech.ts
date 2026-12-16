@@ -263,15 +263,15 @@ function readSound(before: string, after: string): 'red' | 'read' {
   const clause = before.split(/[.!?:;\n]/).pop() ?? ''
   const all = clause.match(/[A-Za-z][A-Za-z']*/g) ?? []
   let i = all.length - 1
-  while (i >= 0 && READ_SKIP.has(all[i].toLowerCase())) i--
+  while (i >= 0 && READ_SKIP.has(all[i]!.toLowerCase())) i--
   if (i < 0) return 'read' // opens the sentence: "Read the docs."
-  const raw = all[i]
+  const raw = all[i]!
   const w = raw.toLowerCase().replace(/[’]/g, "'")
   if (READ_PRESENT.has(w) || /'ll$|'d$/.test(w)) return 'read'
   if (w.endsWith("n't")) return /^(?:has|have|had|was|were|is|are)n't$/.test(w) ? 'red' : 'read'
   if (READ_PAST.has(w) || /'ve$|'re$|'m$/.test(w) || (/'s$/.test(w) && w !== "let's")) return 'red'
   if (READ_SUBJECT_PAST.has(w)) return 'red'
-  if (READ_SUBJECT.has(w)) return PAST_TIME.test(clause + after.split(/[.!?\n]/)[0]) ? 'red' : 'read'
+  if (READ_SUBJECT.has(w)) return PAST_TIME.test(clause + (after.split(/[.!?\n]/)[0] ?? '')) ? 'red' : 'read'
   if (w === 'and' || w === 'or' || w === 'but') {
     // "We opened the file and read it": the first verb sets the tense.
     const [subject, verb] = all.slice(0, 2).map(x => x.toLowerCase())

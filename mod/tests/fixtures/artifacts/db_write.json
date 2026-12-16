@@ -1,9 +1,0 @@
-{
-  "content": [
-    {
-      "type": "text",
-      "text": "{\"results\":[{\"version\":1}],\"slug\":\"SLUG\",\"url\":\"https://claude.ai/artifact/URL\",\"usage\":{\"documents\":2,\"maxDocuments\":25000,\"created\":1,\"bytes\":487,\"maxBytes\":100000000,\"full\":false}}"
-    }
-  ],
-  "isError": false
-}

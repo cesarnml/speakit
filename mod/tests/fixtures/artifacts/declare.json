@@ -1,9 +1,0 @@
-{
-  "content": [
-    {
-      "type": "text",
-      "text": "{\"appliedOver\":\"1797396947-5a63\",\"capabilities\":{\"db\":{\"rules\":[{\"path\":\"replies\",\"read\":\"owner\",\"write\":\"owner\"},{\"path\":\"commands\",\"read\":\"owner\",\"write\":\"owner\"},{\"path\":\"panel\",\"read\":\"owner\",\"write\":\"owner\"}]},\"tts\":{}},\"contract\":\"0.2.110\",\"favicon\":\"\",\"folder_audience\":\"owner\",\"history\":[\"1797396949-7644\",\"1797396947-5a63\"],\"icon\":\"Speaker\",\"minContract\":\"0.0.0\",\"preferredContract\":\"0.2.110\",\"read\":\"owner\",\"seq\":2,\"slug\":\"SLUG\",\"title\":\"SpeakIt Panel probe\",\"updated_at\":\"2026-12-16T04:55:49Z\",\"url\":\"https://claude.ai/artifact/URL\",\"version\":\"1797396949-7644\",\"wake\":{\"reason\":\"no_address\",\"state\":\"not_armed\"},\"warnings\":[\"The publish went through, but this version will show no picture on its gallery card or in link previews: pages that use the database get no automatic screenshot. Add one only if the user asked for a thumbnail or this publish dropped theirs by mistake. Otherwise, or if you cannot make a picture, say once that they can set one from the Share menu, and offer to make one only if you can. To add one, screenshot the page or draw a cover, save it as a PNG or JPEG (about 1200×630, at most 2048 px a side and 1 MB) that shows no one's saved data, put \\u003clink rel=\\\"artifact-thumbnail\\\" href=\\\"thumb.png\\\"\\u003e beside the page's \\u003ctitle\\u003e, and publish the page again with thumb.png as one of its files.\"]}"
-    }
-  ],
-  "isError": false
-}
