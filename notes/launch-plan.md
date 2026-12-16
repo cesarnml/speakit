@@ -149,6 +149,10 @@ Use the generic entry above, at the bottom of the closest category. PR title: **
 
 ## Official directory submission (drafted 2026-12-17)
 **Blocked (seen in the portal 2026-12-17):** "Only Verified organizations can submit a plugin that includes a mod." SpeakIt is a mod, and the account isn't Verified. Verified is requested under Help and appeals; it needs a paid plan and a proven domain (speakit-mod.vercel.app is Vercel's, not ours), and Anthropic decides. Also: set Plugin path to `mod`, or validation counts the repo root's videos (over 5 MiB).
+Portal validation of `mod` at 861f251 (2026-12-17): 7 blocking, 18 will be refused, 3 warnings.
+- Verified-only, no way round them for a mod: the `modules` entry in hooks.json; the helper and build.sh (restricted files); running programs from hooks.
+- Blocking, fixable in code if Verified ever comes: `$` calls the checker can't read as plain `$.noun.method(...)` (3), the room `Client` at register.tsx ~2346, `declare` in types/index.d.ts line 79.
+- Refused, mostly fixed by saying it in mod/README.md: what it reads and sends (register.tsx 1037), the programs it starts (1253), the files it writes (1607), the permission-decision finding (1927), the SayIt icon as a base64 string (2311: ship it as a PNG), "credentials" (4 findings, unread), and the tests folder (move tests out of `mod/`).
 Portal: claude.ai/directory/manage → Submit new → **Plugin bundle**.
 - Repository `cesarnml/speakit` · Plugin path `mod` · Branch: empty (main). Validate.
 - Data handling:
