@@ -2,7 +2,6 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { SAYIT_CLI } from '../hooks/sayit'
 import { keyHintSvg } from '../hooks/register'
-import { lowerOpeners } from '../hooks/speech'
 
 // Each test plays the engine and SayIt beneath the mod. The fake SayIt behaves like the 0.4 CLI:
 // `speak` answers a `queued` job that then plays and interrupts what was playing (queued jobs
@@ -103,16 +102,14 @@ function fake(on: TestOn, options: FakeOptions = {}) {
       const job = active()
       const a = job && audio.get(job.id)
       if (!job || !a) return out(0, JSON.stringify({ playback: { state: 'idle', elapsed: 0, spokenChunks: [] } }))
-      // SayIt keeps the mod's leading ", " in its text; timing here is of the words after it.
-      const lead = a.text.startsWith(', ') ? 2 : 0
-      const body = a.text.slice(lead)
+      const body = a.text
       const duration = body.length / 10
       const chunks = []
       const starts = [0, ...[...body.matchAll(/[.!?]\s+/g)].map(m => (m.index ?? 0) + m[0].length)]
       for (let i = 0; i < starts.length; i += 2) {
         const textStart = starts[i]!
         const textEnd = starts[i + 2] ?? body.length
-        chunks.push({ textStart: textStart + lead, textEnd: textEnd + lead, audioStart: textStart / 10, audioEnd: textEnd / 10 })
+        chunks.push({ textStart, textEnd, audioStart: textStart / 10, audioEnd: textEnd / 10 })
       }
       return out(0, JSON.stringify({
         playback: {
@@ -200,8 +197,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     cancels,
     asks,
     mode,
-    // The text of each speak, without the mod's leading ", " (raw: `sent`).
-    speaks: () => ran.filter(r => sub(r) === 'speak').map(r => ({ ...r, sent: r.stdin, stdin: r.stdin?.replace(/^, /, '') })),
+    speaks: () => ran.filter(r => sub(r) === 'speak'),
     stops: () => ran.filter(r => sub(r) === 'stop'),
     /** Holds the next `speak` until the returned gate opens. */
     holdSpeak: () => {
@@ -298,7 +294,6 @@ test('a finished reply goes to SayIt through stdin and is recorded as the one be
 
   expect(s.speaks().map(r => r.argv)).toEqual([[SAYIT_CLI, 'speak', '--detach', '--json', '--allow-long-text']])
   expect(s.speaks()[0]?.stdin).toBe('-- Hello, world.') // cleaned for speech; the dashes still go by stdin
-  expect(s.speaks()[0]?.sent).toBe(', -- Hello, world.') // a leading comma absorbs the engine's garbled first word
   expect(s.store.get('readingJobs')).toEqual(['job-1'])
 })
 
@@ -719,7 +714,7 @@ test('without SayIt, replies are read with the Mac’s own voice through the hel
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(s.speaks().at(-1)?.argv).toEqual([expect.stringMatching(/\/helper\/speakit-helper$/), 'voice', 'speak', '--detach', '--json', '--allow-long-text'])
-  expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
 
   await press(ui, 'play-pause')
@@ -750,7 +745,7 @@ test('while the mic is in use, a reply waits for ▶: the band and a notificatio
   expect(await ui.find({ key: 'play-pause-tip' })).toBeUndefined() // the notice shows the key already
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
   expect(await ui.find({ key: 'reply-waiting' })).toBeUndefined()
   expect(await ui.find({ key: 'play-pause-tip' })).toBeDefined()
   expect(s.cancels).toEqual(['reply-waiting'])
@@ -793,7 +788,7 @@ test('a click on “Reply waiting” plays the held reply, and the notice goes',
   expect(s.speaks()).toHaveLength(0)
   await press(ui, 'reply-waiting-play')
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
   expect(await ui.find({ key: 'reply-waiting' })).toBeUndefined()
   expect(s.cancels).toEqual(['reply-waiting'])
   await ui.unmount()
@@ -809,7 +804,7 @@ test('the terminal’s “Reply waiting” is a button too', async ($, on) => {
   await clock.settle()
   await press(ui, 'reply-waiting')
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
   await ui.unmount()
 })
 
@@ -890,7 +885,7 @@ test('with SayIt installed but not running, the Mac voice reads instead, and say
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(s.speaks().at(-1)?.argv[0]).toMatch(/\/helper\/speakit-helper$/)
-  expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
   await $.turn.complete(reply('Another one.'))
   await clock.settle()
   expect(s.speaks().at(-1)?.argv[0]).toMatch(/\/helper\/speakit-helper$/)
@@ -1168,8 +1163,6 @@ const PLAY = '\u25B6\uFE0E'
 
 // Sentences start at characters 0, 20, 40 and 55: at 0, 2, 4 and 5.5 s in the fake's audio.
 const STORY = 'The first sentence. The second is here. Third one now. And the end.'
-/** What the voice is sent for STORY: sentence openers lowercased (speech.ts, lowerOpeners). */
-const SAID = lowerOpeners(STORY)
 
 type Node = { type: string; props?: Record<string, unknown>; children?: (Node & string)[] }
 const props = async (ui: Mounted, key: string) => (await ui.find({ key }))?.props
@@ -1338,7 +1331,7 @@ test('a speed click shows at once, then re-speaks the rest from the word being s
   await clock.advance(600)
 
   // 3 s, and the 0.6 s the speed settled over, counted on: “here”, not back to “The”.
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID.slice(SAID.indexOf('here')) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('here')) })
   expect(s.store.get('rate')).toBe(1.5)
   expect(s.jobs.find(j => j.id === 'job-1')?.state).toBe('canceled')
   expect(await props(ui, 'speed')).toMatchObject({ label: '1.5×' })
@@ -1356,7 +1349,7 @@ test('quick speed clicks re-speak once, at the last speed', async ($, on) => {
   await press(ui, 'speed')
   expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
   await clock.advance(600)
-  expect(speaksWith(s).slice(1)).toEqual([{ rate: 2, text: SAID.slice(SAID.indexOf('first')) }]) // 0.8 s in
+  expect(speaksWith(s).slice(1)).toEqual([{ rate: 2, text: STORY.slice(STORY.indexOf('first')) }]) // 0.8 s in
   await ui.unmount()
 })
 
@@ -1366,7 +1359,7 @@ test('the chosen speed carries to the next reply', async ($, on) => {
   await clock.advance(600)
   await $.turn.complete(reply('Another reply.'))
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: 'another reply.' })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: 'Another reply.' })
   await ui.unmount()
 })
 
@@ -1376,10 +1369,10 @@ test('restart after a speed change speaks the whole reply again at that speed', 
   await clock.advance(2_000)
   await press(ui, 'speed')
   await clock.advance(600)
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID.slice(SAID.indexOf('and')) }) // 5.6 s in
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('And')) }) // 5.6 s in
   await scrub(ui, 0)
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   expect(await timeText(ui)).toBe('0:00')
   await ui.unmount()
 })
@@ -1471,7 +1464,7 @@ test('a speed change while paused stays paused; ▶ plays on from this word at t
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID.slice(SAID.indexOf('second')) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('second')) })
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
   await ui.unmount()
 })
@@ -1487,7 +1480,7 @@ test('two speed changes in a row keep the reply’s own time', async ($, on) => 
   expect(await timeText(ui)).toBe('0:04') // anchored to SayIt's word, in the reply's own time
   await press(ui, 'speed')
   await clock.advance(600)
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: SAID.slice(SAID.indexOf('now.')) }) // + 0.6 s at 1.5×
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY.slice(STORY.indexOf('now.')) }) // + 0.6 s at 1.5×
   expect(await timeText(ui)).toBe('0:05')
   await ui.unmount()
 })
@@ -1500,7 +1493,7 @@ test('a bar click before a re-spoken part speaks from that sentence, not from th
   await clock.advance(600)
   await scrub(ui, 3) // 2.04 s: sentence 2
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID.slice(20) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(20) })
   await ui.unmount()
 })
 
@@ -1512,7 +1505,7 @@ test('↺10 at the start of a re-spoken part reaches into the reply before it', 
   await clock.advance(600)
   await press(ui, 'back')
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
 
@@ -1559,7 +1552,7 @@ test('after a re-speak, the bar and its clicks count in the reply’s own time',
   expect(await lit(ui)).toBe(5)
   await scrub(ui, 6) // 4.08 s into the reply: about 0.5 s into the new job
   await clock.settle()
-  expect(Math.abs(seeks(s).at(-1)! - (4.08 - (35 / SAID.length) * 6.8))).toBeLessThan(0.15) // less the new job's start
+  expect(Math.abs(seeks(s).at(-1)! - (4.08 - (35 / STORY.length) * 6.8))).toBeLessThan(0.15) // less the new job's start
   await ui.unmount()
 })
 
@@ -1608,7 +1601,7 @@ test('two speed changes, then restart: the whole reply at the last speed', async
   await clock.advance(600)
   await scrub(ui, 0)
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY })
   await ui.unmount()
 })
 
@@ -1711,7 +1704,7 @@ test('▶ replays the newest reply, not the first', async ($, on) => {
   await clock.settle()
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('beta two.')
+  expect(s.speaks().at(-1)?.stdin).toBe('Beta two.')
   await ui.unmount()
 })
 
@@ -1838,7 +1831,7 @@ test('opened after a restart, ▶ reads the last answer from the transcript, and
 
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('here it is.\n\nand the rest.')
+  expect(s.speaks().at(-1)?.stdin).toBe('Here it is.\n\nAnd the rest.')
   await ui.unmount()
 })
 
@@ -1858,7 +1851,7 @@ test('on open, a session that ended mid-turn offers the last finished answer, no
   await clock.settle()
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('the finished answer.')
+  expect(s.speaks().at(-1)?.stdin).toBe('The finished answer.')
   await ui.unmount()
 })
 
@@ -1899,7 +1892,7 @@ test('a reload keeps the reply the band had: the transcript is not read again', 
   expect(reads).toBe(before)
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('fresh answer.')
+  expect(s.speaks().at(-1)?.stdin).toBe('Fresh answer.')
   await ui.unmount()
 })
 
@@ -2015,7 +2008,7 @@ test('idle, a speed click sets the speed the next reply starts at', async ($, on
   expect(s.speaks()).toHaveLength(0) // nothing to re-speak
   await $.turn.complete(reply(STORY))
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
 
@@ -2184,7 +2177,7 @@ test('paused with a speed chosen, a seek back sends nothing; ▶ reads from ther
   expect(await timeText(ui)).toBe('0:00')
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY })
   expect(await props(ui, 'speed')).toMatchObject({ label: '2×' })
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
   await ui.unmount()
@@ -2204,7 +2197,7 @@ test('paused, a seek back with no speed chosen re-speaks on ▶ at the speed it 
   expect(s.speaks().length).toBe(spoken)
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
 
@@ -2251,7 +2244,7 @@ test('■ while a speed settles: idle shows the speed ▶ will really play at', 
   expect(await props(ui, 'speed')).toMatchObject({ label: '1×' })
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: undefined, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: undefined, text: STORY })
   await ui.unmount()
 })
 
@@ -2353,7 +2346,7 @@ test('paused, a seek back holds its time through the checks, and ▶ reads from 
   expect(await timeText(ui)).toBe('0:00')
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
 
@@ -2389,7 +2382,7 @@ test('▶ right after a speed click reads on at that speed, saved, with nothing 
   await press(ui, 'speed') // 2×, still settling
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 2, text: STORY })
   const spoken = s.speaks().length
   await clock.advance(1_000)
   expect(s.speaks().length).toBe(spoken)
@@ -2441,7 +2434,7 @@ test('a bar click while a speed change starts a new reading lands where it was c
   await scrub(ui, 2) // ~1.4 s: in the first sentence, before the new part
   held.open()
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID.slice(SAID.indexOf('sentence')) }) // the clicked word
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('sentence')) }) // the clicked word
   expect(seeks(s)).toEqual([])
   await ui.unmount()
 })
@@ -2457,7 +2450,7 @@ test('a bar click while ▶ starts a new reading at a chosen speed lands where i
   held.open()
   await resuming
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID.slice(SAID.indexOf('sentence')) }) // the clicked word
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('sentence')) }) // the clicked word
   expect(seeks(s)).toEqual([])
   await ui.unmount()
 })
@@ -2550,7 +2543,7 @@ test('a re-speak SayIt takes late cannot cancel a newer reply', async ($, on) =>
   held.open()
   await replied
   await clock.settle()
-  const newer = [...s.audio].find(([, a]) => a.text === ', A newer reply.')?.[0]
+  const newer = [...s.audio].find(([, a]) => a.text === 'A newer reply.')?.[0]
   expect(s.jobs.find(j => j.id === newer)?.state).toBe('playing')
   expect(s.jobs.filter(j => j.state === 'playing' || j.state === 'paused')).toHaveLength(1)
   expect(await ui.find({ key: 'player' })).toBeDefined()
@@ -2570,7 +2563,7 @@ test('after a reload inside a re-spoken part, a seek before it speaks the earlie
   await scrub(ui, 1)
   await clock.settle()
   expect(s.speaks().length).toBe(before + 1)
-  expect(speaksWith(s).at(-1)?.text).toBe(SAID.slice(SAID.indexOf('first'))) // the clicked word
+  expect(speaksWith(s).at(-1)?.text).toBe(STORY.slice(STORY.indexOf('first'))) // the clicked word
   await ui.unmount()
 })
 
@@ -2603,7 +2596,7 @@ test('after a reload inside a re-spoken part, ↺10 reaches back into the reply 
   await clock.settle()
   await press(ui, 'back') // from about 3.5 s to the start
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
 
@@ -2620,7 +2613,7 @@ test('a bar click after SayIt answers a re-speak, before its reading is followed
   await scrub(ui, 0)
   store.open()
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   expect(seeks(s)).toEqual([])
   await ui.unmount()
 })
@@ -2657,7 +2650,7 @@ test('⏸ and a bar click while a re-speak starts: it reads from the click, paus
   await scrub(ui, 2)
   held.open()
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID.slice(SAID.indexOf('sentence')) })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY.slice(STORY.indexOf('sentence')) })
   expect(s.jobs[0]?.state).toBe('paused')
   expect(s.jobs.filter(j => j.state === 'playing' || j.state === 'paused')).toHaveLength(1)
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
@@ -2789,7 +2782,7 @@ test('a bar click while a re-speak checks for prompts lands where it was clicked
   await scrub(ui, 0)
   store.open()
   await clock.settle()
-  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: SAID })
+  expect(speaksWith(s).at(-1)).toEqual({ rate: 1.5, text: STORY })
   await ui.unmount()
 })
 
@@ -2808,7 +2801,7 @@ test('a speed change that waits on the store cannot take over from a newer reply
   await clock.settle()
   const live = s.jobs.filter(j => j.state === 'playing' || j.state === 'paused')
   expect(live).toHaveLength(1)
-  expect(s.audio.get(live[0]!.id)?.text).toBe(', A newer reply.') // the newer reply wins
+  expect(s.audio.get(live[0]!.id)?.text).toBe('A newer reply.') // the newer reply wins
   expect(s.speaks().at(-1)?.stdin).toBe('A newer reply.')
   await ui.unmount()
 })
@@ -2885,7 +2878,7 @@ test('⌃⌥P with nothing playing reads the last reply, even with auto-read off
   await clock.settle()
   keys.say('press')
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe(SAID)
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
   await ui.unmount()
 })
@@ -3030,7 +3023,7 @@ test('⌃⌥P while a new reply is still starting pauses it once it plays, and r
   await done
   await clock.settle()
   await clock.advance(1_000)
-  expect(s.speaks().map(c => c.stdin)).toEqual(['previous reply.', 'current reply.'])
+  expect(s.speaks().map(c => c.stdin)).toEqual(['Previous reply.', 'Current reply.'])
   expect(s.jobs[0]?.state).toBe('paused') // the newest job
   expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
   await ui.unmount()
@@ -3129,7 +3122,7 @@ test('a reply is cleaned and read by the dictionaries before SayIt hears it, the
   await $.session.start(start())
   await $.turn.complete(reply('## Restart `nginx`\n\nRun npm in app.tsx:\n\n```ts\nlet a\n```'))
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('restart engine x.\n\nrun node package manager in app.T S X:\n\none line of Typescript.')
+  expect(s.speaks().at(-1)?.stdin).toBe('Restart engine x.\n\nRun node package manager in app.T S X:\n\none line of Typescript.')
 })
 
 test('with no dictionary to read, the reply is still cleaned', async ($, on) => {
@@ -3138,7 +3131,7 @@ test('with no dictionary to read, the reply is still cleaned', async ($, on) => 
   await $.session.start(start())
   await $.turn.complete(reply('**Done.** See `readAloud`.'))
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('done. see read Aloud.')
+  expect(s.speaks().at(-1)?.stdin).toBe('Done. See read Aloud.')
 })
 
 test('/speakit say adds to your own dictionary, which the next reply uses; forget takes it away', async ($, on) => {
@@ -3151,7 +3144,7 @@ test('/speakit say adds to your own dictionary, which the next reply uses; forge
   expect(JSON.parse(d.written.get(MINE)!)).toEqual({ kept: 'still here', 'lives next to': 'livz next to' })
   await $.turn.complete(reply('She lives next to us.'))
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('she livz next to us.')
+  expect(s.speaks().at(-1)?.stdin).toBe('She livz next to us.')
 
   await $.command.run({ command: 'speakit', args: 'forget lives next to' } as never)
   expect(JSON.parse(d.written.get(MINE)!)).toEqual({ kept: 'still here' })
@@ -3224,7 +3217,7 @@ test('a reply in a session that is not on screen stays silent, and ▶ still pla
   const ui = await $.ui.mount(HINT('desktop')) // the person comes here
   await press(ui, 'play-pause')
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('done in the background.')
+  expect(s.speaks().at(-1)?.stdin).toBe('Done in the background.')
   await ui.unmount()
 })
 
@@ -3240,6 +3233,6 @@ test('the session shown last reads its replies, and takes over from the one befo
   expect(s.store.get('onScreen')).toBe('me')
   await $.turn.complete(reply('Read me.'))
   await clock.settle()
-  expect(s.speaks().at(-1)?.stdin).toBe('read me.')
+  expect(s.speaks().at(-1)?.stdin).toBe('Read me.')
   await ui.unmount()
 })

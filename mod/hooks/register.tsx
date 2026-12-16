@@ -10,7 +10,7 @@ import { SAYIT_CLI, SayItNotRunning, control, isLive, listJobs, speak, status, s
 import type { Host, Playback } from './sayit'
 import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
 import type { DictionaryHost } from './dictionary'
-import { lowerOpeners, parseCommandArgs, toSpeech } from './speech'
+import { parseCommandArgs, toSpeech } from './speech'
 import { gist, logEvent, trimLog } from './log'
 import type { LogHost } from './log'
 
@@ -475,9 +475,9 @@ async function stopReading($: Host & StoreHost & StateDollar): Promise<void> {
 /** The reply as it should sound (speech.ts); the dictionary left out if its files cannot be read. */
 async function spokenForm($: unknown, text: string): Promise<string> {
   try {
-    return lowerOpeners(toSpeech(text, await lexiconFor($ as DictionaryHost, text)))
+    return toSpeech(text, await lexiconFor($ as DictionaryHost, text))
   } catch {
-    return lowerOpeners(toSpeech(text, await lexiconFor(NO_FILES, text)))
+    return toSpeech(text, await lexiconFor(NO_FILES, text))
   }
 }
 const NO_FILES: DictionaryHost = {
