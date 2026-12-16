@@ -348,6 +348,31 @@ test('pause and speed show at once on the band, and stay while the command is on
   await ui.unmount()
 })
 
+test('a panel whose voice stopped mid-reply (you left its session) shows paused on the band within 10 s, and ▶ resumes it', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  const long = Array.from({ length: 6 }, (_, i) => `Paragraph ${i + 1} goes on for a while, so the estimate runs well past a minute. It keeps the band counting on its own clock.`).join('\n\n')
+  await $.turn.complete(reply(long))
+  await clock.settle()
+  const id = w.replies()[0]?.id
+  w.pickUp()
+  w.presence(clock.now(), { state: 'reading', reply: id })
+  await clock.advance(6_000) // the pickup check: the panel took it
+  expect(await isPlaying(ui)).toBe(true)
+
+  w.presence(clock.now(), { state: 'paused', reply: id, paragraph: 1, paragraphs: 6 }) // the app stopped its voice
+  await clock.advance(11_000) // long before the estimate runs out
+  expect(await isPlaying(ui)).toBe(false)
+
+  await ui.press({ key: 'play-pause' })
+  await clock.settle()
+  expect(w.commands().map(c => c.op)).toEqual(['resume'])
+  await ui.unmount()
+})
+
 // ── Around the hand-off: a reply stopped or overtaken as it goes to the panel ──────────────────
 
 test('■ in the first seconds takes the reply back and stops the voice', async ($, on) => {

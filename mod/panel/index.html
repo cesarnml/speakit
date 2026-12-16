@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Click it once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="11">
+<meta name="speakit-panel-version" content="12">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -68,6 +68,9 @@ let reply = null, line = -1, posMs = 0, rate = 1, gen = 0, state = 'listening', 
 // pending: the reply whose document stays until its speech really starts; lastQ: the latest replies snapshot.
 // asleep: the panel was closed. It keeps running, but its voice refuses (`stopped`) until it is opened again.
 let pending = null, lastQ = null, asleep = false
+// cut: the voice was stopped from outside mid-reply (you left this session), so the reply is paused
+// at its paragraph and Resume reads from there. stopReason: why the voice last went idle.
+let cut = false, stopReason = ''
 const spoken = new Set(), handled = new Set()
 
 function show(text) {
@@ -142,6 +145,8 @@ function mark() {
 async function read(from) {
   if (!tts || !reply) return
   const mine = ++gen
+  cut = false
+  stopReason = ''
   line = from
   posMs = 0
   mark()
@@ -153,7 +158,14 @@ async function read(from) {
     if (mine === gen) unspoken('silent') || setState('listening')
   } catch (e) {
     if (mine !== gen) return
-    unspoken(e?.code === 'rate_limited' ? 'rate_limited' : String(e?.code || 'failed')) || setState('listening')
+    if (unspoken(e?.code === 'rate_limited' ? 'rate_limited' : String(e?.code || 'failed'))) return
+    // Stopped from outside after it started. The app's own Stop ends it; anything else (leaving the
+    // session, a failure) pauses it at this paragraph, so ▶ or ⌃⌥P picks it up again.
+    await new Promise(r => setTimeout(r, 0)) // the idle state, with its reason, may come just after
+    if (mine !== gen) return
+    if (stopReason === 'viewer_stopped') { line = -1; mark(); setState('listening'); return }
+    cut = true
+    setState('paused')
   }
 }
 
@@ -223,9 +235,13 @@ function onCommands(q) {
 function act(op, value) {
   if (!tts) return
   if (op === 'pause' && state === 'reading') { tts.pause(); setState('paused') }
-  else if (op === 'resume' && state === 'paused') { tts.resume(); setState('reading') }
+  else if (op === 'resume' && state === 'paused') {
+    if (cut && reply) read(Math.max(0, line)) // nothing left to resume: read again from its paragraph
+    else { tts.resume(); setState('reading') }
+  }
   else if (op === 'stop') {
     gen++
+    cut = false
     tts.stop()
     // Stopped before its speech started: let it go (kept in `spoken`), or later replies never come.
     if (pending) { db.doc('replies/' + pending).delete().catch(() => {}); pending = null }
@@ -461,7 +477,8 @@ setInterval(() => { if (asleep) pick() }, RETRY_MS)
   }
   tts.onLine(({ id }) => { started(); const n = Number(id); if (Number.isFinite(n)) { line = n; posMs = 0; mark(); beat() } })
   tts.onPosition(({ ms }) => { posMs = ms; mark() })
-  tts.onState(({ state: s }) => {
+  tts.onState(({ state: s, reason }) => {
+    if (s === 'idle') stopReason = String(reason || '')
     if (s === 'speaking') started()
     if (s === 'speaking' && state === 'paused') setState('reading')
     if (s === 'paused' && state === 'reading') setState('paused')

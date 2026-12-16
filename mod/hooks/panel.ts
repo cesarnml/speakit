@@ -114,7 +114,7 @@ export function estimate(
 }
 
 /** The panel page's version (mod/panel/index.html's speakit-panel-version meta). Raise both together. */
-export const PANEL_PAGE_VERSION = 11
+export const PANEL_PAGE_VERSION = 12
 
 // ── The networked part: the voice SpeakIt drives, through the panel's database ──────────────
 // SayIt and the Mac voice answer speak, jobs, status, stop and control as processes; the panel
@@ -127,6 +127,8 @@ const FIRST_SOUND_MS = 1_500
 const CHECK_AFTER_COMMAND_MS = 3_000
 /** Once the estimate has run out, how often the panel is looked at until it says it is done. */
 const CHECK_EVERY_MS = 5_000
+/** While it plays, how often the panel is looked at anyway: its voice stops when you leave its session. */
+const LOOK_EVERY_MS = 10_000
 const BUSY = 'rate_limited'
 
 export type PanelHost = McpHost & { clock: { now: () => Promise<number> } }
@@ -145,6 +147,7 @@ type Reading = {
   audioMs: number // 1× audio heard before `since`
   since: number // when it last started counting
   checkAt?: number // the next look at the panel
+  lookedAt?: number // the last look at the panel
   confirmed: boolean // the panel was seen to take it: only then can a look say it is over
   toldBusy: boolean
 }
@@ -262,9 +265,12 @@ async function refresh(h: McpHost, now: number): Promise<void> {
   const r = reading
   if (!r || !r.confirmed || (r.state !== 'playing' && r.state !== 'paused')) return
   const est = estimate(r.lines, 1, heard(r, now))
-  const due = r.checkAt !== undefined ? now >= r.checkAt : r.state === 'playing' && est.elapsed >= est.duration - 1
+  const due = r.checkAt !== undefined
+    ? now >= r.checkAt
+    : r.state === 'playing' && (est.elapsed >= est.duration - 1 || now - Math.max(r.lookedAt ?? 0, r.since) >= LOOK_EVERY_MS)
   if (!due) return
   r.checkAt = undefined
+  r.lookedAt = now
   const p = await presence(h).catch(() => undefined)
   if (reading !== r) return
   if (p?.error === BUSY && p.reply === r.id && !r.toldBusy) {
