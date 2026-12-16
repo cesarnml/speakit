@@ -148,7 +148,7 @@ Title: **Add cesarnml/speakit seed**
 Use the generic entry above, at the bottom of the closest category. PR title: **Add SpeakIt**.
 
 ## What runs on your Mac (for the directory review and skeptical commenters)
-SpeakIt is a Claude Code mod (TypeScript) plus one small signed and notarized Swift helper. The mod cleans each reply into speech (markdown, code blocks, links, identifiers) and applies the pronunciation dictionary, then hands the text to SayIt's local CLI, or, without SayIt, to the helper, which speaks with the Mac's built-in voices. The helper also listens for the ⌃⌥P shortcut. No text leaves the Mac; there is no network call and no telemetry. Your own pronunciation fixes stay in `~/.config/speakit/dictionary.json`.
+SpeakIt is a Claude Code mod (TypeScript) plus one small signed and notarized Swift helper. The mod cleans each reply into speech (markdown, code blocks, links, identifiers) and applies the pronunciation dictionary, then hands the text to SayIt's local CLI, or, without SayIt, to the helper, which speaks with the Mac's built-in voices. The helper also listens for the ⌃⌥P shortcut. With SayIt or the Mac's voices no text leaves the Mac. With SpeakIt Panel the reply passes through the panel's owner-only storage in the user's Claude account and is deleted once read; the page loads a Google font. No telemetry. (`mod/README.md` has the full disclosure the directory scan reads.) Your own pronunciation fixes stay in `~/.config/speakit/dictionary.json`.
 
 ## LinkedIn
 Updated 2026-12-10 for the redesign ("your agent talks back", sudo/npm/regex, quiet mode). Put the link in the post body so the og.jpg card shows; swap in native video once the demo exists.
