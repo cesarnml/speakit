@@ -343,6 +343,7 @@ function barFrom(t: number, b: NonNullable<Bar>): Bar {
 /** Writes the player and anchors its clock there: the one way the player's time or state changes. */
 async function showPlayer($: StateDollar & ClockHost, next: (cur: Player) => Player): Promise<void> {
   await update($, player, next)
+  void syncGlobalKey($).catch(() => undefined)
   await syncBar($)
 }
 
@@ -555,6 +556,7 @@ async function endPlayer($: StateDollar): Promise<void> {
   await update($, following, () => null)
   await update($, bar, () => null)
   await update($, player, () => null)
+  void syncGlobalKey($).catch(() => undefined)
 }
 
 /** Stops the reply being read, whichever session started it, if it is still speaking. */
@@ -1557,7 +1559,10 @@ async function holdKeys($: KeysHost & { plugin: { root: string }; process: Engin
       for (const line of lines) {
         const [word, arg] = line.trim().split(' ')
         if (word !== 'press') ev($, `key: ${line.trim()}`)
-        if (word === 'ready' && arg !== undefined && Number.isInteger(Number(arg))) await update($, keysHelper, () => Number(arg))
+        if (word === 'ready' && arg !== undefined && Number.isInteger(Number(arg))) {
+          await update($, keysHelper, () => Number(arg))
+          void syncGlobalKey($).catch(() => undefined) // a reply playing as the helper (re)starts
+        }
         if (word === 'busy') await update($, keysHelper, () => null) // another session holds the key
         if (word === 'press') await pressKeys($).catch(() => undefined) // a failed press keeps the key
         if (word === 'taken' && !keys.saidTaken) {
@@ -1569,6 +1574,38 @@ async function holdKeys($: KeysHost & { plugin: { root: string }; process: Engin
   } finally {
     keys.isRunning = false // ended: another session took the key, or it failed; shown again, it restarts
   }
+}
+
+// While a reply is playing or paused, ⌃⌥P works from any app, so it can pause Claude reading from
+// wherever you are and resume it later. ~/.claude/speakit/keys.global names this session's helper
+// then; the helper holds the key in every app while the file names it (keys.swift). Idle, the key
+// is held only while Claude is in front, so it takes ⌃⌥P from no other app longer than it must.
+const KEYS_GLOBAL = '.claude/speakit/keys.global'
+type GlobalKeyHost = StateDollar & {
+  env: { get: (name: string) => Promise<string | undefined> }
+  fs: { read: (path: string) => Promise<string>; write: (path: string, text: string) => Promise<unknown>; rename: (from: string, to: string) => Promise<void>; remove: (path: string) => Promise<void> }
+}
+let globalKeyFor: number | null = null // the helper pid this session last wrote to keys.global
+
+/** Points keys.global at this session's helper while it has a reply in the player; else lets go. */
+async function syncGlobalKey($: StateDollar): Promise<void> {
+  const pid = (await read($, player)) ? await read($, keysHelper) : null
+  const was = globalKeyFor
+  if (pid === was) return
+  globalKeyFor = pid
+  const home = (await ($ as unknown as GlobalKeyHost).env.get('HOME'))?.replace(/\/$/, '')
+  if (!home) return
+  const file = `${home}/${KEYS_GLOBAL}`
+  if (pid !== null) {
+    await ($ as unknown as GlobalKeyHost).fs.write(`${file}.tmp`, `${pid}\n`)
+    await ($ as unknown as GlobalKeyHost).fs.rename(`${file}.tmp`, file) // in one step: the helper sees no half-written file
+    ev($, `key: global while playing (helper ${pid})`)
+    return
+  }
+  // Another session's helper may have taken it since: only our own entry is taken away.
+  const named = Number((await ($ as unknown as GlobalKeyHost).fs.read(file).catch(() => '')).trim())
+  if (named > 0 && named === was) await ($ as unknown as GlobalKeyHost).fs.remove(file).catch(() => undefined)
+  ev($, 'key: back to Claude only')
 }
 
 /** The key does what the band's ▶/⏸ does: idle, it reads the last reply; else it pauses or resumes. */
@@ -1704,6 +1741,7 @@ async function adoptFollowing($: Host & StoreHost & StateDollar & ClockHost, kep
       if (attempt < ADOPT_TRIES - 1) continue
       await update($, following, () => null)
       await update($, player, () => null) // a player the last load left showing
+      void syncGlobalKey($).catch(() => undefined)
       return
     }
     session.offset = record.offset

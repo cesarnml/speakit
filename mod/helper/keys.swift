@@ -2,7 +2,9 @@
 // press for the mod that started it. The mod reads its output; nothing else talks to it.
 //
 // - A plain hotkey (Carbon's RegisterEventHotKey) needs no Accessibility or Input Monitoring grant.
-// - The key is held only while Claude is frontmost, so in any other app it does what it always did.
+// - The key is held while Claude is frontmost, and in every app while a reply is playing or
+//   paused (the mod writes this helper's pid to ~/.claude/speakit/keys.global then), so you can
+//   pause Claude from wherever you are. Idle and away from Claude, ⌃⌥P does what it always did.
 // - One helper holds the key: a new one (the session just shown) retires the last one, by the pid
 //   it left in ~/.claude/speakit/keys.pid.
 // - It quits when the session that started it ends, or when a newer helper takes over.
@@ -106,9 +108,45 @@ func releaseKey() {
 
 var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
 
+var claudeInFront = false
+var isGlobal = false // keys.global names this helper: a reply is playing or paused
+
+let globalFile = stateDir.appendingPathComponent("keys.global")
+
+/** Holds the key while Claude is in front or a reply is playing or paused; else lets it go. */
+func apply() {
+  if claudeInFront || isGlobal { holdKey() } else { releaseKey() }
+}
+
 func follow(_ app: NSRunningApplication?) {
-  if app?.bundleIdentifier == claudeBundleID { holdKey() } else { releaseKey() }
-  note("front: \(app?.bundleIdentifier == claudeBundleID ? "Claude" : "another app") holds key: \(hotKey != nil)")
+  claudeInFront = app?.bundleIdentifier == claudeBundleID
+  apply()
+  note("front: \(claudeInFront ? "Claude" : "another app") global: \(isGlobal) holds key: \(hotKey != nil)")
+}
+
+/** Reads keys.global again: whether it names this helper. */
+func lookAtGlobal() {
+  let text = (try? String(contentsOf: globalFile, encoding: .utf8)) ?? ""
+  let now = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) == getpid()
+  guard now != isGlobal else { return }
+  isGlobal = now
+  apply()
+  note("global: \(isGlobal) holds key: \(hotKey != nil)")
+}
+
+var dirWatch: DispatchSourceFileSystemObject?
+
+/** Watches ~/.claude/speakit: the mod writes keys.global by a rename, and removes it, both seen here. */
+func watchGlobal() {
+  try? FileManager.default.createDirectory(at: stateDir, withIntermediateDirectories: true)
+  let fd = open(stateDir.path, O_EVTONLY)
+  guard fd >= 0 else { return note("global: can't watch \(stateDir.path)") }
+  let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+  source.setEventHandler { lookAtGlobal() }
+  source.setCancelHandler { close(fd) }
+  source.resume()
+  dirWatch = source
+  lookAtGlobal()
 }
 
 // ── Start ─────────────────────────────────────────────────────────────────────────────────────
@@ -161,6 +199,7 @@ func runKeys(_ args: [String]) -> Never {
     follow(note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
   }
   follow(NSWorkspace.shared.frontmostApplication)
+  watchGlobal()
   say("ready \(getpid())")
 
   let app = NSApplication.shared
