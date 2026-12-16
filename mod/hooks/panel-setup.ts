@@ -73,7 +73,7 @@ export async function createPanel($: SetupHost): Promise<{ slug: string; url: st
  */
 export async function ensurePanelCurrent($: SetupHost, always = false): Promise<boolean> {
   const kept = await storedPanel($)
-  if (kept === undefined || (!always && kept.pageVersion >= PANEL_PAGE_VERSION)) return false
+  if (kept === undefined || kept.pageVersion > PANEL_PAGE_VERSION || (!always && kept.pageVersion === PANEL_PAGE_VERSION)) return false // never an older page over a newer
   const now = await getArtifact($, kept.slug)
   if (now === undefined) return false
   const content = await $.fs.read(`${$.plugin.root}/panel/index.html`)

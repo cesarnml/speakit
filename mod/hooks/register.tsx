@@ -1011,16 +1011,22 @@ const VIEW = 'ccd_view' // the desktop app's own panes
  * its voice would also run. False where the desktop app's panes aren't reachable.
  */
 async function showPanel($: PanelFindHost): Promise<boolean> {
+  let unpublished = false
   const show = async () => {
-    const r = await $.mcp.call(VIEW, 'show_pane', { pane: 'artifact' }).catch(() => undefined)
-    return r !== undefined && (r as { isError?: boolean }).isError !== true
+    const r = (await $.mcp.call(VIEW, 'show_pane', { pane: 'artifact' }).catch(() => undefined)) as
+      | { isError?: boolean; content?: { text?: string }[] }
+      | undefined
+    if (r === undefined) return false
+    if (r.isError !== true) return true
+    unpublished = /hasn.t published/i.test((r.content ?? []).map(c => c.text ?? '').join(''))
+    return false
   }
   let shown = await show()
   // The pane lists only what this session published: a panel made in an earlier session is
-  // published here once (the same page), then shown.
-  if (!shown && !publishedHere && hasPanel()) {
-    publishedHere = true
+  // published here once (the same page), then shown. Only for that refusal, and done once it works.
+  if (!shown && unpublished && !publishedHere && hasPanel()) {
     if (await ensurePanelCurrent($, true).catch(() => false)) {
+      publishedHere = true
       ev($, 'panel: published in this session, for the pane')
       shown = await show()
     }
