@@ -26,6 +26,18 @@
   <img src="brand/social/linkedin-player.png" alt="The SpeakIt player above the Claude Code prompt: play, pause, skip 10 seconds, progress bar, speed" width="860">
 </p>
 
+## New in 0.2.0: SpeakIt Panel
+
+A small page that opens beside your session in the Claude desktop app and shows the reply as it's read, the current sentence highlighted. Have SayIt? The panel reads along with it. No SayIt? The panel is the voice, using Claude's own. Type `/speakit panel` to open it.
+
+<p align="center">
+  <a href="brand/social/speakit-panel.mp4"><img src="brand/readme/panel-poster.png" alt="Watch the 31-second silent tour of SpeakIt Panel" width="860"></a>
+</p>
+
+<p align="center">
+  <img src="brand/readme/panel-dark.png" alt="SpeakIt Panel in dark mode, reading a reply in Claude's voice with the current sentence highlighted" width="420">
+</p>
+
 ## Watch it (sound on)
 
 <p align="center">
@@ -117,7 +129,7 @@ In the desktop app: click **+** next to the prompt box, then **Plugins**, **Add 
 | [`brand/`](brand) | The mark, icon and wordmark |
 | [`site/`](site) | The landing page |
 
-**Coming:** session rules (unread markers, split view) and a marketplace listing.
+**Coming:** a click on a paragraph in the panel to jump there, session rules (unread markers, split view) and a marketplace listing.
 
 ---
 

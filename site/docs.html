@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>SpeakIt docs</title>
-<meta name="description" content="SpeakIt reference: commands, the pronunciation dictionary, the player, voices, logs and updating.">
+<meta name="description" content="SpeakIt reference: commands, the pronunciation dictionary, the player, SpeakIt Panel, voices, logs and updating.">
 <meta property="og:title" content="SpeakIt docs">
 <meta property="og:description" content="Commands, the pronunciation dictionary, the player, voices, logs and updating.">
 <meta property="og:type" content="website">
@@ -70,6 +70,7 @@
     <a href="#commands">Commands</a>
     <a href="#dictionary">Dictionary</a>
     <a href="#player">Player and keys</a>
+    <a href="#panel">SpeakIt Panel</a>
     <a href="#reading">What gets read</a>
     <a href="#voices">Voices</a>
     <a href="#logs">Logs and bug reports</a>
@@ -89,6 +90,7 @@
         <tr><td><code>/speakit say &lt;phrase&gt; = &lt;sounds like&gt;</code></td><td>Teach a phrase. <code>/speakit say lives next to = livz next to</code></td></tr>
         <tr><td><code>/speakit forget &lt;word&gt;</code></td><td>Remove one of your fixes.</td></tr>
         <tr><td><code>/speakit</code> or <code>/speakit list</code></td><td>List your fixes.</td></tr>
+        <tr><td><code>/speakit panel</code></td><td>Open your SpeakIt Panel, or set one up if you don't have one yet.</td></tr>
         <tr><td><code>/speakit bug</code></td><td>Start a bug report. Claude reads the logs, asks what happened and drafts an issue you check before it's sent.</td></tr>
       </tbody>
     </table></div>
@@ -114,8 +116,27 @@
       <li>Only the session on screen reads aloud. Replies in other sessions wait for ▶.</li>
       <li>Sending a new prompt stops the reading.</li>
       <li>After a restart nothing plays until you ask. ▶ plays the session's last reply.</li>
+      <li>To the right of the speed: SayIt's head, teal while SayIt is running (a click starts it, or opens sayit.sh if it isn't installed), the panel button that opens or closes your <a href="#panel">SpeakIt Panel</a>, and the name of the voice that's reading.</li>
+      <li>When the panel reads in Claude's voice, the skip buttons jump a paragraph instead of 10 seconds, a click on the bar goes to that paragraph, and the speeds are 1×, 1.25× and 1.5×.</li>
+      <li>SpeakIt doesn't pop up notifications in the app. Anything it needs to tell you shows on the player as one short line, with a × to clear it.</li>
       <li>The faint <strong>⚑</strong> at the right starts a bug report.</li>
     </ul>
+
+    <h2 id="panel">SpeakIt Panel</h2>
+    <p>New in 0.2. SpeakIt Panel is a small page in your own Claude account, private to you, that opens in the Claude desktop app's side pane next to your session. It shows each reply as clean text and highlights the paragraph and sentence being read.</p>
+    <h3>Open it</h3>
+    <p>Type <code>/speakit panel</code>, or click the panel button on the player. If you don't have a panel yet, SpeakIt makes one first. SpeakIt also offers it once: with <strong>Set up</strong>, <strong>Get SayIt</strong>, <strong>Not now</strong> or <strong>Don't ask again</strong>.</p>
+    <h3>With SayIt, it reads along</h3>
+    <p>SayIt speaks, as before. The panel shows the reply and marks the sentence SayIt is on. There's nothing to press.</p>
+    <h3>Without SayIt, it's the voice</h3>
+    <p>Press <strong>Start listening</strong> once each time the panel opens. From then on every reply is read in Claude's voice, the one you picked in Claude's settings. If SayIt quits mid-session, the panel takes over before the Mac voice does.</p>
+    <ul>
+      <li><strong>Closed panel:</strong> the player says <em>Reply waiting</em> and you get a notification. The reply plays as soon as you open the panel. A reply that waited more than 10 minutes is dropped.</li>
+      <li><strong>Two windows:</strong> only the one where you last pressed Start listening speaks. The other offers <strong>Listen here</strong>.</li>
+      <li><strong>Privacy:</strong> a reply passes through the panel's private storage and is deleted once its speech starts. Only you can read or write that storage.</li>
+      <li><strong>Updates:</strong> SpeakIt updates your panel page at the start of a session. A panel window left open from before keeps the old page until you reload it.</li>
+    </ul>
+    <p>The panel needs the Claude desktop app. In the terminal, SpeakIt uses SayIt or the Mac voice.</p>
 
     <h2 id="reading">What gets read</h2>
     <p>SpeakIt rewrites each reply for the ear before your Mac reads it:</p>
@@ -131,13 +152,15 @@
     <h2 id="voices">Voices</h2>
     <p><strong><a href="https://sayit.sh/">SayIt</a></strong> gives the best sound: natural voices that run locally. When it's installed and open, SpeakIt uses it.</p>
     <p>Keep SayIt's recommended model, <strong>Phonon 31M English</strong> (Voices settings). It is the one SpeakIt is tuned for, and it reads cleanly from the first word.</p>
-    <p>Without SayIt, or while it's closed, SpeakIt reads with the best voice your Mac has, and tries SayIt again with each new reply. A fresh Mac only has robotic voices. To get a natural one:</p>
+    <p>The order is SayIt, then <a href="#panel">SpeakIt Panel</a> if you've set one up, then the Mac voice.</p>
+    <p>Without SayIt or a panel, or while SayIt is closed, SpeakIt reads with the best voice your Mac has, and tries SayIt again with each new reply. A fresh Mac only has robotic voices. To get a natural one:</p>
     <ol>
       <li>Open <strong>System Settings → Accessibility → Read &amp; Speak</strong>.</li>
       <li>On the <strong>System voice</strong> row, click <strong>ⓘ</strong>.</li>
       <li>Click <strong>Voice</strong> at the top of the sheet.</li>
       <li>Download <strong>Zoe (Premium)</strong> or <strong>Ava (Premium)</strong>. It's a few hundred MB.</li>
     </ol>
+    <p>Want to hear the panel or the Mac voice while SayIt is installed? Start Claude with <code>SPEAKIT_NO_SAYIT=1</code> in its environment and SpeakIt acts as if SayIt weren't there.</p>
     <p>You don't have to change your system voice. SpeakIt picks the Premium voice from the next reply. Siri's voices can't be used: Apple keeps them for its own features.</p>
 
     <h2 id="logs">Logs and bug reports</h2>
