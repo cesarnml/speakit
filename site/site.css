@@ -90,6 +90,21 @@ h1 span { color: var(--teal-text); }
 .hero-art::before { content: ''; position: absolute; inset: -12% 0; z-index: -1; background: radial-gradient(closest-side, var(--glow), transparent); }
 .hero-art img { display: block; width: 100%; height: auto; border-radius: 20px; border: 1px solid var(--line); box-shadow: 0 40px 90px -40px rgba(0,0,0,.7); }
 
+/* New in 0.2: the pill above the hero, and the panel section */
+.new-pill { display: inline-flex; align-items: center; gap: 10px; margin: 0 0 18px; padding: 5px 14px 5px 5px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); text-decoration: none; font-size: 15px; max-width: 100%; }
+.new-pill b { flex: none; background: var(--teal); color: var(--on-teal); border-radius: 999px; padding: 2px 10px; font: 600 12px/1.6 var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.new-pill span { min-width: 0; }
+.new-pill:hover { border-color: var(--teal); color: var(--text); }
+.kick.new { color: var(--teal-text); }
+.tour { margin: 22px 0 18px; }
+.tour video { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); background: #14181A; box-shadow: 0 30px 80px -30px rgba(0,0,0,.6); }
+.shots { margin-top: 18px; }
+.shot { margin: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow: hidden; display: flex; flex-direction: column; }
+.shot img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--line); }
+.shot figcaption { padding: 14px 18px 16px; font-size: 15.5px; line-height: 1.5; color: var(--muted); }
+.shot figcaption b { display: block; color: var(--text); font-weight: 600; margin-bottom: 2px; }
+.perks i { font-style: normal; color: var(--text); }
+
 /* Sections */
 section { padding: clamp(56px, 8vw, 88px) 0; border-top: 1px solid var(--line); scroll-margin-top: 8px; }
 .cols { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: clamp(20px, 4vw, 56px); }
@@ -274,6 +289,7 @@ footer nav { display: flex; gap: 20px; }
 }
 @media (max-width: 680px) {
   .duo, .trio { grid-template-columns: minmax(0, 1fr); }
+  .new-pill span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chore { grid-template-columns: minmax(0, 1fr); }
   .tally { grid-template-columns: 1fr 1fr; }
   .count b { font-size: 32px; }

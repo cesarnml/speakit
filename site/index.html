@@ -39,6 +39,7 @@
   <!-- Hero: the pitch, and the command chair -->
   <div class="wrap hero">
     <div class="hero-copy">
+      <a class="new-pill" href="#panel"><b>New in 0.2</b><span>Meet SpeakIt Panel</span><span aria-hidden="true">→</span></a>
       <p class="eyebrow">A Claude Code mod for macOS</p>
       <h1>Stop reading Claude. <span>Listen.</span></h1>
       <p class="lede">Your agent talks back. SpeakIt reads every Claude Code reply aloud the moment it's done, with <em>.gitignore</em>, <em>SQLite</em> and <em>stderr</em> said the way you say them.</p>
@@ -77,6 +78,38 @@
           <div class="app-foot"><span>Reads each reply as it finishes.</span><button type="button" id="hear"><span aria-hidden="true">▶</span> Hear this reply</button></div>
         </div>
         <p class="heard" id="heard"><b>What your Mac hears, with the fixes in teal:</b></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="panel">
+    <div class="wrap cols">
+      <div>
+        <p class="kick new">New in 0.2</p>
+        <h2 class="sec">SpeakIt Panel</h2>
+        <p class="aside">A small page beside your session that shows the reply as it's read.</p>
+      </div>
+      <div class="body">
+        <p>Sometimes I want to listen and still see the words. SpeakIt Panel opens in the Claude desktop app's side pane, next to your session. Each reply lands there as clean text, and the sentence being spoken lights up as it goes.</p>
+        <figure class="tour">
+          <video id="tour" src="panel.mp4" poster="img/panel-poster.jpg" width="1280" height="720" muted loop playsinline preload="metadata" aria-label="A 31-second silent tour: a reply finishes in Claude Code, the panel button on the SpeakIt player opens SpeakIt Panel beside the session, and the reply is read with each sentence highlighted."></video>
+        </figure>
+        <div class="duo shots">
+          <figure class="shot">
+            <img src="img/panel-sayit-light.webp" width="1120" height="1096" loading="lazy" alt="SpeakIt Panel in light mode, status Reading with SayIt. The paragraph being read has a teal rule, and its current sentence is tinted.">
+            <figcaption><b>Have SayIt? It reads along.</b> SayIt does the talking. The panel follows it and marks the sentence it's on.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="img/panel-claude-dark.webp" width="1120" height="1096" loading="lazy" alt="SpeakIt Panel in dark mode, status Reading. The second paragraph is being read in Claude's voice, its first sentence tinted.">
+            <figcaption><b>No SayIt? It's the voice.</b> Replies are read in Claude's own voice. Press Start listening once and the rest play on their own.</figcaption>
+          </figure>
+        </div>
+        <ul class="perks">
+          <li><b>Open it from the player.</b> Type <code>/speakit panel</code>, or click the panel button on the player. The first time, SpeakIt makes one for you.</li>
+          <li><b>It's yours.</b> The panel is a page in your own Claude account, private to you. A reply sits in its storage only until it's read, then it's deleted.</li>
+          <li><b>Closed it? The reply waits.</b> The player says <i>Reply waiting</i>, and the reply plays as soon as you open the panel again.</li>
+          <li><b>One voice at a time.</b> Open it in two windows and only the one where you last pressed Start listening speaks.</li>
+        </ul>
       </div>
     </div>
   </section>
@@ -191,6 +224,8 @@
           <li><b>Scrub it.</b> Skip 10 seconds either way, pause, stop, click the bar, change the speed.</li>
           <li><b>One key.</b> <kbd>⌃⌥P</kbd> plays, pauses and resumes from anywhere in the Claude desktop app.</li>
           <li><b>Only the session you're watching speaks.</b> Other sessions wait for ▶.</li>
+          <li><b>Everything at a glance.</b> SayIt's little head turns teal while SayIt is running, and a click starts it. The speaker names the voice that's reading. The panel button opens SpeakIt Panel.</li>
+          <li><b>No pop-ups.</b> When SpeakIt has something to tell you, it says it on the player in one short line, with a × to clear it.</li>
         </ul>
       </div>
     </div>
@@ -211,9 +246,14 @@
           <p><b>Keep the default model.</b> SayIt's recommended model, Phonon 31M English, is the one SpeakIt is tuned for. It reads every sentence cleanly from the first word.</p>
         </div>
         <div class="voice">
-          <p class="kick">No SayIt?</p>
+          <p class="kick">No SayIt? New in 0.2</p>
+          <h3>Let SpeakIt Panel read</h3>
+          <p>In the Claude desktop app, <a href="#panel">SpeakIt Panel</a> reads replies in Claude's own voice, right beside your session. SpeakIt offers to set it up once. You can also type <code>/speakit panel</code> any time.</p>
+        </div>
+        <div class="voice">
+          <p class="kick">No SayIt, no panel, or the terminal?</p>
           <h3>Download a Premium Mac voice</h3>
-          <p>Without SayIt, SpeakIt falls back to your Mac's voice, and a fresh Mac only has robotic ones. A Premium voice is a big step up. It takes a minute:</p>
+          <p>Otherwise SpeakIt uses your Mac's voice, and a fresh Mac only has robotic ones. A Premium voice is a big step up. It takes a minute:</p>
           <div class="slides" id="slides">
             <div class="slide-frame">
               <img class="slide on" src="img/voice-1.jpg" width="1000" height="1040" alt="System Settings, Accessibility, with Read and Speak in the list.">
@@ -409,6 +449,11 @@
   // there the cursor jumps from reply to reply instead of gliding (see site.css).
   let shown = false
   new IntersectionObserver(([e]) => { if (e.isIntersecting && !shown) { shown = true; chore(); setInterval(chore, still ? 2200 : 1800) } }).observe(scene)
+
+  // ── The panel tour: plays muted while on screen, paused otherwise; with Reduce Motion, only on request ──
+  const tour = document.getElementById('tour')
+  if (still) tour.controls = true
+  else new IntersectionObserver(([e]) => { if (e.isIntersecting) tour.play().catch(() => { tour.controls = true }); else tour.pause() }, { threshold: .35 }).observe(tour)
 
   // ── The Premium-voice slideshow: click a step, or let it advance ──
   const slides = document.getElementById('slides')
