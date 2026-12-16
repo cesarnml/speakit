@@ -1559,10 +1559,7 @@ async function holdKeys($: KeysHost & { plugin: { root: string }; process: Engin
       for (const line of lines) {
         const [word, arg] = line.trim().split(' ')
         if (word !== 'press') ev($, `key: ${line.trim()}`)
-        if (word === 'ready' && arg !== undefined && Number.isInteger(Number(arg))) {
-          await update($, keysHelper, () => Number(arg))
-          void syncGlobalKey($).catch(() => undefined) // a reply playing as the helper (re)starts
-        }
+        if (word === 'ready' && arg !== undefined && Number.isInteger(Number(arg))) await update($, keysHelper, () => Number(arg))
         if (word === 'busy') await update($, keysHelper, () => null) // another session holds the key
         if (word === 'press') await pressKeys($).catch(() => undefined) // a failed press keeps the key
         if (word === 'taken' && !keys.saidTaken) {
@@ -1576,39 +1573,55 @@ async function holdKeys($: KeysHost & { plugin: { root: string }; process: Engin
   }
 }
 
-// While a reply is playing or paused, ⌃⌥P works from any app, so it can pause Claude reading from
-// wherever you are and resume it later. ~/.claude/speakit/keys.global names this session's helper
-// then; the helper holds the key in every app while the file names it (keys.swift). Idle, the key
-// is held only while Claude is in front, so it takes ⌃⌥P from no other app longer than it must.
+// While a reply is playing or paused in any session, ⌃⌥P works from any app, so it can pause
+// Claude reading from wherever you are, or silence a session you moved away from. The session
+// with the reply writes its Claude process's pid to ~/.claude/speakit/keys.global; the helper
+// holding the key holds it in every app while that process lives (keys.swift). Idle, the key is
+// held only while Claude is in front, so it takes ⌃⌥P from no other app longer than it must.
 const KEYS_GLOBAL = '.claude/speakit/keys.global'
 type GlobalKeyHost = StateDollar & {
   env: { get: (name: string) => Promise<string | undefined> }
   fs: { read: (path: string) => Promise<string>; write: (path: string, text: string) => Promise<unknown>; rename: (from: string, to: string) => Promise<void>; remove: (path: string) => Promise<void> }
+  process: { hookEnv: () => Promise<Record<string, string>> }
 }
-let globalKeyFor: number | null = null // the helper pid this session last wrote to keys.global
+let wroteGlobal = false // whether keys.global names this session now, by its last write
 
-/** Points keys.global at this session's helper while it has a reply in the player; else lets go. */
+/** Names this session in keys.global while it has a reply in the player; else takes its name away. */
 async function syncGlobalKey($: StateDollar): Promise<void> {
-  const pid = (await read($, player)) ? await read($, keysHelper) : null
-  const was = globalKeyFor
-  if (pid === was) return
-  globalKeyFor = pid
+  const has = (await read($, player)) !== null
+  if (has === wroteGlobal) return
+  wroteGlobal = has
+  const me = (await ($ as unknown as GlobalKeyHost).process.hookEnv())['CLAUDE_PID']
   const home = (await ($ as unknown as GlobalKeyHost).env.get('HOME'))?.replace(/\/$/, '')
-  if (!home) return
+  if (!home || !me) return
   const file = `${home}/${KEYS_GLOBAL}`
-  if (pid !== null) {
-    await ($ as unknown as GlobalKeyHost).fs.write(`${file}.tmp`, `${pid}\n`)
+  if (has) {
+    await ($ as unknown as GlobalKeyHost).fs.write(`${file}.tmp`, `${me}\n`)
     await ($ as unknown as GlobalKeyHost).fs.rename(`${file}.tmp`, file) // in one step: the helper sees no half-written file
-    ev($, `key: global while playing (helper ${pid})`)
+    ev($, 'key: global while a reply plays')
     return
   }
-  // Another session's helper may have taken it since: only our own entry is taken away.
-  const named = Number((await ($ as unknown as GlobalKeyHost).fs.read(file).catch(() => '')).trim())
-  if (named > 0 && named === was) await ($ as unknown as GlobalKeyHost).fs.remove(file).catch(() => undefined)
+  // Another session may have named itself since: only our own name is taken away.
+  const named = (await ($ as unknown as GlobalKeyHost).fs.read(file).catch(() => '')).trim()
+  if (named === me) await ($ as unknown as GlobalKeyHost).fs.remove(file).catch(() => undefined)
   ev($, 'key: back to Claude only')
 }
 
-/** The key does what the band's ▶/⏸ does: idle, it reads the last reply; else it pauses or resumes. */
+/** Stops a reply another session is reading aloud now; whether there was one. A paused one waits. */
+async function silenceOthers($: KeysHost): Promise<boolean> {
+  const others = (await readingJobs($)).ids.filter(id => !ownJobs.includes(id))
+  if (others.length === 0) return false
+  const talking = (await listJobs($))?.filter(j => others.includes(j.id) && isLive(j) && j.state !== 'paused') ?? []
+  if (talking.length === 0) return false
+  ev($, 'press: silence the reply another session is reading')
+  await stopIfLive($, talking.map(j => j.id))
+  return true
+}
+
+/**
+ * The key does what the band's ▶/⏸ does: idle, it reads the last reply; else it pauses or resumes.
+ * With another session still talking, it first silences that one.
+ */
 async function pressKeys($: KeysHost): Promise<void> {
   const cur = await read($, player)
   if (cur) {
@@ -1622,6 +1635,9 @@ async function pressKeys($: KeysHost): Promise<void> {
     ev($, `press: ${session.pauseOnPlay === s ? 'pause' : 'unpause'} the reading starting`)
     return
   }
+  // Another session is still talking (you moved here while it read): the first press only
+  // silences it. A second press, with nothing talking, plays this session's last reply.
+  if (await silenceOthers($)) return
   const last = await read($, lastReply)
   const canSpeak = await read($, hasSayIt)
   ev($, last && canSpeak ? `press: play last reply ${gist(last)}` : `press: nothing to play${last ? ' (no voice)' : ''}`)

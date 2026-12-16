@@ -3,8 +3,9 @@
 //
 // - A plain hotkey (Carbon's RegisterEventHotKey) needs no Accessibility or Input Monitoring grant.
 // - The key is held while Claude is frontmost, and in every app while a reply is playing or
-//   paused (the mod writes this helper's pid to ~/.claude/speakit/keys.global then), so you can
-//   pause Claude from wherever you are. Idle and away from Claude, ⌃⌥P does what it always did.
+//   paused in any session (that session writes its Claude process's pid to
+//   ~/.claude/speakit/keys.global), so you can pause Claude, or silence a session you moved away
+//   from, from wherever you are. Idle and away from Claude, ⌃⌥P does what it always did.
 // - One helper holds the key: a new one (the session just shown) retires the last one, by the pid
 //   it left in ~/.claude/speakit/keys.pid.
 // - It quits when the session that started it ends, or when a newer helper takes over.
@@ -109,7 +110,7 @@ func releaseKey() {
 var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
 
 var claudeInFront = false
-var isGlobal = false // keys.global names this helper: a reply is playing or paused
+var isGlobal = false // keys.global names a live Claude: a reply is playing or paused
 
 let globalFile = stateDir.appendingPathComponent("keys.global")
 
@@ -120,14 +121,16 @@ func apply() {
 
 func follow(_ app: NSRunningApplication?) {
   claudeInFront = app?.bundleIdentifier == claudeBundleID
+  lookAtGlobal() // and again at each switch, in case the Claude it names has ended
   apply()
   note("front: \(claudeInFront ? "Claude" : "another app") global: \(isGlobal) holds key: \(hotKey != nil)")
 }
 
-/** Reads keys.global again: whether it names this helper. */
+/** Reads keys.global again: whether it names a Claude process that still runs. */
 func lookAtGlobal() {
   let text = (try? String(contentsOf: globalFile, encoding: .utf8)) ?? ""
-  let now = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) == getpid()
+  let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+  let now = pid > 0 && kill(pid, 0) == 0 // a session that crashed leaves no key held
   guard now != isGlobal else { return }
   isGlobal = now
   apply()

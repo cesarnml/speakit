@@ -2899,6 +2899,76 @@ test('⌃⌥P with nothing playing reads the last reply, even with auto-read off
   await ui.unmount()
 })
 
+test('⌃⌥P while another session reads only silences it; a second press reads this session’s last reply', async ($, on) => {
+  const keys = keyHelper(on)
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.put('autoRead', false)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  await onScreen(ui)
+  await clock.settle()
+  s.jobs.push({ id: 'other-session-job', state: 'playing' }) // the session you moved away from
+  s.put('readingJobs', ['other-session-job'])
+  keys.say('press')
+  await clock.settle()
+  expect(s.jobs.find(j => j.id === 'other-session-job')?.state).toBe('canceled')
+  expect(s.speaks()).toHaveLength(0)
+  keys.say('press')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
+  await ui.unmount()
+})
+
+test('⌃⌥P with another session’s reply paused reads this session’s last reply', async ($, on) => {
+  const keys = keyHelper(on)
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.put('autoRead', false)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  await onScreen(ui)
+  await clock.settle()
+  s.jobs.push({ id: 'other-session-job', state: 'paused' })
+  s.put('readingJobs', ['other-session-job'])
+  keys.say('press')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
+  await ui.unmount()
+})
+
+test('while a reply plays, keys.global names this session’s Claude, so ⌃⌥P works from any app; the reply ending takes it away', async ($, on) => {
+  const files = disk(on)
+  on('process.hookEnv', () => ({ value: { CLAUDE_PID: '4242' } }))
+  on('fs.remove', (_, e) => (files.written.delete(e.path), { value: undefined }))
+  const GLOBAL = '/Users/me/.claude/speakit/keys.global'
+  const { clock, ui } = await playing($, on)
+  await clock.settle()
+  expect(files.written.get(GLOBAL)).toBe('4242\n')
+  await $.prompt.submit(prompt('composer')) // a prompt stops the reading
+  await clock.settle()
+  expect(files.written.has(GLOBAL)).toBe(false)
+  await ui.unmount()
+})
+
+test('a session whose reply ends leaves keys.global alone when another session named itself since', async ($, on) => {
+  const files = disk(on)
+  on('process.hookEnv', () => ({ value: { CLAUDE_PID: '4242' } }))
+  on('fs.remove', (_, e) => (files.written.delete(e.path), { value: undefined }))
+  const GLOBAL = '/Users/me/.claude/speakit/keys.global'
+  const { clock, ui } = await playing($, on)
+  await clock.settle()
+  files.written.set(GLOBAL, '777\n') // another session's reply started
+  await $.prompt.submit(prompt('composer'))
+  await clock.settle()
+  expect(files.written.get(GLOBAL)).toBe('777\n')
+  await ui.unmount()
+})
+
 test('⌃⌥P before any reply does nothing', async ($, on) => {
   const keys = keyHelper(on)
   const clock = mock.clock(on)
