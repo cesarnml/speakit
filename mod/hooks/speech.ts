@@ -292,7 +292,18 @@ function readTense(text: string, lex: Lexicon): string {
 
 /** The reply as it should sound: cleaned, then each term and identifier read by the dictionary. */
 export function toSpeech(text: string, lexicon: Lexicon): string {
-  const spoken = applyLexicon(readTense(cleanMarkdown(text), lexicon), lexicon)
+  return tidy(applyLexicon(readTense(cleanMarkdown(text), lexicon), lexicon))
+}
+
+/**
+ * The reply as written, for the eye: the markdown cleaned as for speech (so its paragraphs line up
+ * with the spoken form's), with no respelling ("read" stays "read", SayIt stays SayIt).
+ */
+export function toReadable(text: string): string {
+  return tidy(cleanMarkdown(text))
+}
+
+function tidy(spoken: string): string {
   return spoken
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([.,;:!?])(?=\s|$)/g, '$1') // "Command ." from a symbol's padding; .gitignore keeps its space

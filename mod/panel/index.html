@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Press Start listening once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="5">
+<meta name="speakit-panel-version" content="6">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -101,7 +101,7 @@ function setState(s) {
 function render() {
   const box = el('reply')
   box.replaceChildren()
-  reply.lines.forEach((text, i) => {
+  reply.shown.forEach((text, i) => {
     const p = document.createElement('p')
     for (const s of text.match(/[^.!?]+(?:[.!?]+["')\]]*\s*|$)/g) || [text]) {
       const span = document.createElement('span')
@@ -128,7 +128,9 @@ function mark() {
   const p = ps[line]
   if (!p) return
   inView(p)
-  let at = posMs / 1000 * CPS * rate
+  // Where the voice is in the spoken line, carried over to the written one by its share.
+  const said = reply.lines[line] || '', seen = reply.shown[line] || ''
+  let at = posMs / 1000 * CPS * rate * (said.length ? seen.length / said.length : 1)
   for (const s of p.children) {
     if (at < s.textContent.length || s === p.lastElementChild) { s.classList.add('est'); break }
     at -= s.textContent.length
@@ -178,7 +180,9 @@ function take(id, d) {
   const lines = Array.isArray(d.lines) ? d.lines.filter(l => typeof l === 'string' && l.trim()) : []
   if (!lines.length) return db.doc('replies/' + id).delete().catch(() => {})
   if (follow) { clearInterval(followTimer); follow = null }
-  reply = { id, lines }
+  // Shown as written (`shown`, one per spoken line); the voice says the respelled `lines`.
+  const shown = Array.isArray(d.shown) && d.shown.length === lines.length && d.shown.every(l => typeof l === 'string') ? d.shown : lines
+  reply = { id, lines, shown }
   pending = id
   if (typeof d.rate === 'number' && d.rate >= 0.7 && d.rate <= 1.5) rate = d.rate
   render()
@@ -256,7 +260,7 @@ function onReading(q) {
   el('arm').hidden = true
   if (!follow || follow.key !== key || follow.textKey !== carrier.id) {
     reply = null
-    follow = { key, textKey: carrier.id, chunks: carrier.d.chunks, spans: renderAlong(carrier.d.text, carrier.d.chunks), shown: -1 }
+    follow = { key, textKey: carrier.id, chunks: carrier.d.chunks, spans: renderAlong(carrier.d.text, carrier.d.chunks, carrier.d.written), shown: -1 }
   }
   Object.assign(follow, { state: newest.d.state, elapsed: Number(newest.d.elapsed) || 0, at: Number(newest.d.at) || Date.now(), rate: Number(newest.d.rate) || 1, duration: Number(newest.d.duration) || 0 })
   clearInterval(followTimer)
@@ -268,35 +272,54 @@ function alongState() {
   el('state').textContent = follow.state === 'playing' ? 'Reading with SayIt' : follow.state === 'paused' ? 'Paused' : 'Listening'
   document.body.classList.toggle('reading', follow.state === 'playing')
 }
-function renderAlong(text, chunks) {
+const SENTENCES = /[^.!?]+(?:[.!?]+["')\]]*\s*|$)/g
+// Each span carries the stretch of SayIt's text (`from`, `to`) it stands for: the highlight finds
+// the span holding the place SayIt's clock gives.
+function renderAlong(text, chunks, written) {
   const box = el('reply')
   box.replaceChildren()
   shown = null
-  // SayIt joins paragraphs with one line break; each of its chunks may hold several sentences,
-  // so each sentence gets its own span, placed within its chunk by position.
   const spans = [], paras = [], gap = /\s*\n\s*/g
   let start = 0, m
-  while ((m = gap.exec(text))) { paras.push([start, m.index]); start = m.index + m[0].length }
-  paras.push([start, text.length])
-  for (const [a, b] of paras) {
-    if (!text.slice(a, b).trim()) continue
-    const p = document.createElement('p')
-    let at = a
-    chunks.forEach((c, i) => {
-      const from = Math.max(a, c.textStart), to = Math.min(b, c.textEnd)
-      if (to <= from) return
-      if (from > at) p.append(text.slice(at, from))
-      let s0 = from
-      for (const piece of text.slice(from, to).match(/[^.!?]+(?:[.!?]+["')\]]*\s*|$)/g) || [text.slice(from, to)]) {
+  while ((m = gap.exec(text))) { if (m.index > start) paras.push([start, m.index]); start = m.index + m[0].length }
+  if (start < text.length) paras.push([start, text.length])
+  const lines = typeof written === 'string' ? written.split(/\s*\n\s*/).filter(l => l.trim()) : []
+  if (lines.length === paras.length) {
+    // As written: each line stands for its spoken paragraph, its sentences placed by their share.
+    paras.forEach(([a, b], k) => {
+      const p = document.createElement('p'), w = lines[k]
+      let w0 = 0
+      for (const piece of w.match(SENTENCES) || [w]) {
         if (!piece) continue
         const span = document.createElement('span')
         span.textContent = piece
         p.append(span)
-        spans.push({ el: span, i, p, from: s0, to: s0 + piece.length })
+        spans.push({ el: span, p, from: a + (w0 / w.length) * (b - a), to: a + ((w0 + piece.length) / w.length) * (b - a) })
+        w0 += piece.length
+      }
+      box.append(p)
+    })
+    return spans
+  }
+  // As SayIt said it (the written form didn't line up): its chunks, split into sentences.
+  for (const [a, b] of paras) {
+    const p = document.createElement('p')
+    let at = a
+    for (const c of chunks) {
+      const from = Math.max(a, c.textStart), to = Math.min(b, c.textEnd)
+      if (to <= from) continue
+      if (from > at) p.append(text.slice(at, from))
+      let s0 = from
+      for (const piece of text.slice(from, to).match(SENTENCES) || [text.slice(from, to)]) {
+        if (!piece) continue
+        const span = document.createElement('span')
+        span.textContent = piece
+        p.append(span)
+        spans.push({ el: span, p, from: s0, to: s0 + piece.length })
         s0 += piece.length
       }
       at = to
-    })
+    }
     if (at < b) p.append(text.slice(at, b))
     box.append(p)
   }
@@ -321,8 +344,7 @@ function alongTick() {
   const c = f.chunks[i]
   const share = c && c.audioEnd > c.audioStart ? Math.min(1, Math.max(0, (t - c.audioStart) / (c.audioEnd - c.audioStart))) : 0
   const at = c ? c.textStart + share * (c.textEnd - c.textStart) : 0
-  const mine = f.spans.filter(x => x.i === i)
-  const span = mine.find(x => at < x.to) || mine[mine.length - 1]
+  const span = f.spans.find(x => at < x.to) || f.spans[f.spans.length - 1]
   const n = span ? f.spans.indexOf(span) : -1
   if (n !== f.shown) { f.shown = n; markAlong(n) }
 }

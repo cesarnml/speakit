@@ -3452,3 +3452,15 @@ test('a stored panel whose link is unknown gets no set-up button', async ($, on)
   expect(JSON.stringify(await ui.find({ key: 'open-panel' }) ?? null)).not.toContain('Set up')
   await ui.unmount()
 })
+
+test('with SayIt, the panel reads along in the reply as written, not its respelling', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  await $.session.start(start())
+  await $.turn.complete(reply('Yesterday I read the **docs**.\n\nThen I fixed `toLines`.'))
+  await clock.settle()
+  const first = panel.reading()[0]
+  expect(first?.text).toContain('red') // SayIt's timings count in what it said
+  expect(first).toMatchObject({ written: 'Yesterday I read the docs.\n\nThen I fixed toLines.' })
+})

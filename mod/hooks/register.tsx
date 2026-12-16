@@ -15,6 +15,8 @@ import {
   PanelNotArmed,
   currentReply,
   hasPanel,
+  rememberWritten,
+  writtenFor,
   mirrorReading,
   panelGoto,
   forgetReply,
@@ -33,7 +35,7 @@ import { createPanel, ensurePanelCurrent, findPanel, storedPanel } from './panel
 import type { Host, Playback } from './sayit'
 import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
 import type { DictionaryHost } from './dictionary'
-import { parseCommandArgs, toSpeech } from './speech'
+import { parseCommandArgs, toReadable, toSpeech } from './speech'
 import { gist, logEvent, trimLog } from './log'
 import type { LogHost } from './log'
 
@@ -281,7 +283,7 @@ function readAlong($: unknown): void {
   const sent = { key, state, elapsed: a.elapsed, at: a.at, rate: a.rate, textKey }
   along.sent = sent
   const data: Record<string, unknown> = { reply: key, state, elapsed: a.elapsed, duration: a.duration, rate: a.rate, at: a.at }
-  if (last?.textKey !== textKey) Object.assign(data, { text: text.text, chunks: text.chunks })
+  if (last?.textKey !== textKey) Object.assign(data, { text: text.text, chunks: text.chunks, written: writtenFor(text.text) })
   along.chain = along.chain
     .then(() => mirrorReading($ as unknown as PanelHost, a.at, data))
     .catch(() => {
@@ -584,7 +586,9 @@ async function readAloud(
   await clearWaiting($ as unknown as Parameters<typeof clearWaiting>[0]) // it plays now: nothing waits any more
   ev($, `read: ${force ? 'asked' : 'auto'}, ${voice ?? '?'} voice ${gist(text)}`)
   // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
+  const asWritten = toReadable(text)
   text = await spokenForm($, text)
+  rememberWritten(text, asWritten)
   void offerSayIt($ as unknown as Parameters<typeof offerSayIt>[0]).catch(() => undefined)
   void offerReadAlong($ as unknown as Parameters<typeof offerReadAlong>[0]).catch(() => undefined)
   if (session.promptCount !== localAtStart) return // overtaken before SayIt heard of it

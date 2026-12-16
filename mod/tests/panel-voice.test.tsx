@@ -406,3 +406,15 @@ test('when the watch gives up, the band stops saying a reply waits, and ▶ send
   expect(w.replies()).toHaveLength(1)
   await ui.unmount()
 })
+
+test('the panel is handed the reply as written to show, beside the respelled lines it speaks', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  await $.turn.complete(reply('Yesterday I read the **docs**.\n\nThen I fixed `toLines`.'))
+  await clock.settle()
+  const [r] = w.replies()
+  expect((r?.lines as string[] | undefined)?.[0]).toContain('red') // the voice gets the sound
+  expect(r).toMatchObject({ shown: ['Yesterday I read the docs.', 'Then I fixed toLines.'] }) // the eye gets the word
+})

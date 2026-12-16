@@ -105,7 +105,7 @@ export function estimate(
 }
 
 /** The panel page's version (mod/panel/index.html's speakit-panel-version meta). Raise both together. */
-export const PANEL_PAGE_VERSION = 5
+export const PANEL_PAGE_VERSION = 6
 
 // ── The networked part: the voice SpeakIt drives, through the panel's database ──────────────
 // SayIt and the Mac voice answer speak, jobs, status, stop and control as processes; the panel
@@ -186,6 +186,19 @@ function heard(r: Reading, now: number): number {
   return r.audioMs + (r.state === 'playing' ? Math.max(0, now - r.since) * r.rate : 0)
 }
 
+// The reply as written, kept beside its spoken form: the panel shows it, the voice says the other.
+const written: { spoken: string; text: string }[] = []
+/** Remembers `text`, the reply as written, for its spoken form `spoken`. */
+export function rememberWritten(spoken: string, text: string): void {
+  written.unshift({ spoken, text })
+  written.length = Math.min(written.length, 4)
+}
+/** The reply as written whose spoken form begins with `spoken`'s start (SayIt reports it as made). */
+export function writtenFor(spoken: string): string | undefined {
+  const head = spoken.slice(0, 80)
+  return written.find(w => w.spoken.startsWith(head))?.text
+}
+
 /** Writes the reply for the panel. Throws PanelNotArmed when no panel is listening now. */
 export async function panelSpeak(h: PanelHost, text: string, rate?: number): Promise<Job> {
   const s = need()
@@ -193,7 +206,11 @@ export async function panelSpeak(h: PanelHost, text: string, rate?: number): Pro
   const id = `r${now}-${++seq}`
   const lines = toLines(text)
   const r = clampRate(rate)
-  await dbCreate(h, s, `replies/${id}`, { id, at: now, lines, rate: r })
+  const doc: Record<string, unknown> = { id, at: now, lines, rate: r }
+  // Shown as written when its paragraphs match the spoken ones; else the spoken lines are shown.
+  const shown = toLines(writtenFor(text) ?? '')
+  if (shown.length === lines.length) doc.shown = shown
+  await dbCreate(h, s, `replies/${id}`, doc)
   reading = { id, lines, rate: r, state: 'waiting', audioMs: 0, since: now, toldBusy: false, confirmed: false }
   const job: Job = { id, state: 'queued', title: lines[0] ?? '' }
   if (!isLive(await presence(h).catch(() => undefined), now)) throw new PanelNotArmed(job)
