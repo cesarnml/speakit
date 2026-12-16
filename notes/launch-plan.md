@@ -279,6 +279,16 @@ Body (both):
 >
 > I'm the author. Tell me what it mispronounces in your stack.
 
+### r/ClaudeAI showcase version (2026-12-17)
+Their mod bot rejected an earlier showcase (Media Claw) for "(b) no detail on how Claude was used to build it" and "(e) promotional tagline language", with a minimal description. Flood rule: one post per hour. So this version leads with what it does, plainly, and gives a real section on how it was built.
+
+Title: **I built a Claude Code mod with Claude Code that reads each reply aloud as it finishes**
+> **What it does.** SpeakIt is a Claude Code mod for macOS. When a reply finishes, it reads it aloud. A player above the prompt has pause, skip by paragraph, speed, the session's last ten replies, and Control-Option-P from any app. In the desktop app it can use Claude's own voice through a side panel that highlights the paragraph being read; click a paragraph to hear it from there. It also works with SayIt (a free local voice app) or the Mac's voices. Before speaking it rewrites the reply for listening: a code block is read as "32 lines of TypeScript", links as their words, and a dictionary fixes terms such as kubectl, nginx and .gitignore. If it says a word wrong, you tell Claude and it saves the fix.
+>
+> **How Claude built it.** I built it over about a week with Claude Code (Opus) in the desktop app, mostly by dictating. Claude wrote all of the code: the TypeScript mod (the player band, the voice choice, the text cleanup and dictionary), a small Swift helper for the Mac's voices and the global shortcut, and the HTML page for the panel, which talks to the mod through the artifact's private storage. The mod API was new, so a lot of the work was Claude reading the engine's type definitions to find what a band, a Client region or a Select could do. Each change came with tests (about 300 now), and after each chunk I had a second Claude and Codex review it in parallel and fixed what a person could plausibly hit. I tested it live by hot-reloading the mod into the session I was working in, which meant the replies about a bug were read aloud by the code being fixed. My part was the design calls: what the band hides first when the window is narrow, that a picked older reply gives way to a new one, and that nothing polls in the background.
+>
+> Free, MIT, macOS. Repo and install: https://github.com/cesarnml/speakit
+
 ## X / Bluesky
 > Claude Code now reads its replies to me, in Claude's own voice, and finally says kubectl right.
 >
