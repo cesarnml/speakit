@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Click it once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="10">
+<meta name="speakit-panel-version" content="11">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -418,7 +418,8 @@ async function arm() {
   el('arm').hidden = true
   el('ahead').hidden = true
   hint.textContent = 'Listening. The next reply from Claude Code is read here.'
-  if (!hint.isConnected) el('reply').replaceChildren(hint)
+  // A reply on screen stays: SayIt may be reading it, and the click only readies Claude's voice.
+  if (!el('reply').childElementCount) el('reply').replaceChildren(hint)
   state = 'listening'
   show(label())
   await beat()
