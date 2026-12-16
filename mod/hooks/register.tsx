@@ -594,6 +594,12 @@ async function readAloud(
   const localAtStart = session.promptCount
   const [isOn, seqAtStart, rate] = await Promise.all([isAutoReadOn($), promptSeq($), chosenRate($)])
   await update($, autoRead, () => isOn)
+  // A reply that lands before this load's session start has looked (a reload at a turn's end, as
+  // an update does): look now, or the panel is unknown and the Mac voice reads in its place.
+  if (!voiceLooked) {
+    const found = await findVoice($ as unknown as VoiceHost)
+    await update($, hasSayIt, () => found !== undefined)
+  }
   if ((!isOn && !force) || !(await read($, hasSayIt))) return ev($, `read: skipped, ${isOn || force ? 'no voice' : 'auto-read off'} ${gist(text)}`)
   if (force && voice === 'panel' && waitingReply() !== undefined) {
     // The reply waits in the panel already: opening the panel plays it.
@@ -959,6 +965,7 @@ const MAC_VOICE_FAILED = 'Mac voice failed: see voice.log'
 let voice: 'sayit' | 'panel' | 'mac' | undefined
 let macVoiceFailed = false
 let needsVoice = false // the panel failed: the next reply looks for a voice again
+let voiceLooked = false // this load has looked for a voice (and the panel) once
 const PANEL_FAILED = 'SpeakIt Panel unreachable: reply skipped'
 const PANEL_BUSY = 'Claude’s voice is busy: try again soon'
 
@@ -993,6 +1000,7 @@ async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | unde
   voice = hasSayIt ? 'sayit' : slug !== undefined ? 'panel' : hasHelper ? 'mac' : undefined
   useVoice(voice === 'mac' ? [helperPath($), 'voice'] : voice === 'panel' ? [PANEL] : [SAYIT_CLI])
   needsVoice = false
+  voiceLooked = true
   await showVoice($)
   return voice
 }

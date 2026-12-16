@@ -590,3 +590,12 @@ test('a startup publish the app refuses is tried again, so ▤ opens at once lat
   expect(w.calls.filter(c => c.tool === 'show_pane')).toHaveLength(1) // shown on the first try
   await ui.unmount()
 })
+
+test('a reply that lands before the session start finishes (a reload) still goes to the panel', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.turn.complete(reply(STORY)) // the mod just reloaded: no session start has looked for a voice yet
+  await clock.settle()
+  expect(w.replies()).toHaveLength(1)
+})
