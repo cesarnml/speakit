@@ -44,7 +44,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   const store = new Map<string, unknown>()
   const versions = new Map<string, number>()
   const bump = (key: string) => versions.set(key, (versions.get(key) ?? 0) + 1)
-  const toasts: string[] = []
+  const said: string[] = []
   const speakGates: Promise<void>[] = []
   const speakBeforeGates: Promise<void>[] = []
   const commandGates = new Map<string, Promise<void>[]>()
@@ -160,9 +160,16 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     bump(e.key)
     return { value: e.ifVersion !== undefined ? { isDeleted: true, version: version + 1 } : undefined }
   })
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-    return { value: undefined }
+  // What SpeakIt says on the band, in place of said: each message as it is set.
+  on('state.set', { plugin: 'speakit', key: 'bandNotes' }, (_, e, next) => {
+    // Each message once, as it first appears.
+    const now = ((e as { value?: { text: string }[] }).value ?? []).map(n => n.text)
+    const before = new Set(((e as { previous?: { text: string }[] }).previous ?? []).map(n => n.text))
+    for (const text of now) if (!before.has(text)) said.push(text)
+    return next(e)
+  })
+  on('ui.toast', () => {
+    throw new Error('SpeakIt says things on the band, not in said')
   })
   // Native notifications: those raised, by key, and the keys taken back.
   const notes: { text: string; key?: string }[] = []
@@ -192,7 +199,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     jobs,
     audio,
     store,
-    toasts,
+    said,
     notes,
     cancels,
     asks,
@@ -336,7 +343,7 @@ test('SayIt refusing a reply, or answering garbage, is silent: no toast, no job 
   await clock.settle()
 
   expect(s.speaks().length).toBe(2)
-  expect(s.toasts).toEqual([])
+  expect(s.said).toEqual([])
   expect(s.store.has('readingJobs')).toBe(false)
 })
 
@@ -650,7 +657,7 @@ test('without SayIt or the helper: the chip says so, replies start no process, a
   expect(s.ran.length).toBe(0)
 
   await ui.press({ key: 'auto-read' })
-  expect(s.toasts).toEqual([expect.stringContaining('sayit.sh')])
+  expect(s.said).toEqual([expect.stringContaining('sayit.sh')])
   expect(s.store.has('autoRead')).toBe(false) // the click did not flip the switch
   await ui.unmount()
 })
@@ -668,7 +675,7 @@ test('SayIt removed mid-session: one toast, the chip updates, and later replies 
   await clock.settle()
 
   expect(s.speaks().length).toBe(1)
-  expect(s.toasts).toEqual([expect.stringContaining('SayIt')])
+  expect(s.said).toEqual([expect.stringContaining('SayIt')])
   expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 Get SayIt')
   await ui.unmount()
 })
@@ -684,7 +691,7 @@ test('SayIt slow or failing to start (but installed): silent, and the next reply
   await $.turn.complete(reply('two'))
   await clock.settle()
 
-  expect(s.toasts).toEqual([])
+  expect(s.said).toEqual([])
   expect(s.speaks().length).toBe(2)
   expect(s.jobs[0]?.state).toBe('playing')
   expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 SpeakIt')
@@ -699,7 +706,7 @@ test('installing SayIt later: a click on the chip finds it', async ($, on) => {
   s.mode.hasCli = true
   await ui.press({ key: 'auto-read' })
 
-  expect(s.toasts).toEqual([])
+  expect(s.said).toEqual([])
   expect((await ui.find({ key: 'auto-read' }))?.props.label).toBe('〰 SpeakIt')
   await ui.unmount()
 })
@@ -723,7 +730,7 @@ test('without SayIt, replies are read with the Mac’s own voice through the hel
   expect(s.ran.some(r => r.argv[0] === SAYIT_CLI)).toBe(false)
   // Offered once a session: the Mac voice is a fallback, SayIt the better voice.
   expect(s.asks).toEqual([expect.stringContaining('Get SayIt?')])
-  expect(s.toasts).toEqual([])
+  expect(s.said).toEqual([])
   await $.turn.complete(reply('Another one.'))
   await clock.settle()
   expect(s.asks).toHaveLength(1)
@@ -739,7 +746,7 @@ test('while the mic is in use, a reply waits for ▶: the band and a notificatio
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(s.speaks()).toHaveLength(0)
-  expect(s.toasts).toEqual([])
+  expect(s.said).toEqual([])
   expect(s.notes).toEqual([{ text: expect.stringContaining('⌃⌥P'), key: 'reply-waiting' }])
   expect(JSON.stringify(await ui.find({ key: 'reply-waiting' }))).toContain('Reply waiting')
   expect(await ui.find({ key: 'play-pause-tip' })).toBeUndefined() // the notice shows the key already
@@ -874,7 +881,7 @@ test('a Mac voice that cannot start says so once, instead of staying silent', as
   await clock.settle()
   await $.turn.complete(reply('two'))
   await clock.settle()
-  expect(s.toasts).toEqual([expect.stringContaining('could not start the Mac')])
+  expect(s.said).toEqual([expect.stringContaining('could not start the Mac')])
 })
 
 test('with SayIt installed but not running, the Mac voice reads instead, and says why once', async ($, on) => {
@@ -889,7 +896,7 @@ test('with SayIt installed but not running, the Mac voice reads instead, and say
   await $.turn.complete(reply('Another one.'))
   await clock.settle()
   expect(s.speaks().at(-1)?.argv[0]).toMatch(/\/helper\/speakit-helper$/)
-  expect(s.toasts).toEqual([expect.stringContaining('SayIt isn’t running')])
+  expect(s.said).toEqual([expect.stringContaining('SayIt isn’t running')])
 })
 
 test('with SayIt not running and no Mac voice to fall back on, it says so once', async ($, on) => {
@@ -902,7 +909,7 @@ test('with SayIt not running and no Mac voice to fall back on, it says so once',
   await clock.settle()
   await $.turn.complete(reply('two'))
   await clock.settle()
-  expect(s.toasts).toEqual([expect.stringContaining('SayIt isn’t running')])
+  expect(s.said).toEqual([expect.stringContaining('SayIt isn’t running')])
 })
 
 test('with SayIt installed, the Mac voice is never used', async ($, on) => {
@@ -912,7 +919,7 @@ test('with SayIt installed, the Mac voice is never used', async ($, on) => {
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(s.ran.every(r => r.argv[0] === SAYIT_CLI || r.argv[1] === 'busy')).toBe(true) // the helper only checks the mic
-  expect(s.toasts).toEqual([])
+  expect(s.said).toEqual([])
 })
 
 // ── The wave while a reply plays ────────────────────────────────────────────────────────────
@@ -2894,7 +2901,7 @@ test('⌃⌥P before any reply does nothing', async ($, on) => {
   keys.say('press')
   await clock.settle()
   expect(s.speaks()).toHaveLength(0)
-  expect(s.toasts).toEqual([])
+  expect(s.said).toEqual([])
   await ui.unmount()
 })
 
@@ -2906,8 +2913,8 @@ test('another app holding ⌃⌥P gets one quiet notice', async ($, on) => {
   keys.say('taken')
   keys.say('taken')
   await clock.settle()
-  expect(s.toasts).toHaveLength(1)
-  expect(s.toasts[0]).toContain('⌃⌥P')
+  expect(s.said).toHaveLength(1)
+  expect(s.said[0]).toContain('⌃⌥P')
   await ui.unmount()
 })
 
@@ -2936,7 +2943,7 @@ test('no helper on the terminal, or when the mod has no built helper', async ($,
   await onScreen(desk)
   await clock.settle()
   expect(keys.spawns).toHaveLength(0)
-  expect(s.toasts).toEqual([])
+  expect(s.said).toEqual([])
   await desk.unmount()
 })
 
@@ -3386,7 +3393,7 @@ test('Set up under SayIt makes the panel and the next reading follows in it', as
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(s.store.get('panel')).toMatchObject({ slug: 'made-1' })
-  expect(s.toasts).toEqual(['SpeakIt Panel is in the Artifacts pane beside your session: it reads along with SayIt'])
+  expect(s.said).toEqual(['SpeakIt Panel is in the Artifacts pane beside your session: it reads along with SayIt'])
   expect(panel.tools).toContain('show_pane')
   await $.prompt.submit(prompt('composer'))
   await $.turn.complete(reply('Another one.'))
@@ -3475,11 +3482,54 @@ test('with SayIt down and a panel set up, the panel reads in Claude’s voice, n
   await clock.settle()
   expect(s.speaks().some(r => /speakit-helper$/.test(r.argv[0] ?? ''))).toBe(false)
   expect(panel.docs.filter(d => d.path.startsWith('replies/'))).toHaveLength(1)
-  expect(s.toasts).toEqual([expect.stringContaining('SpeakIt Panel')])
+  expect(s.said).toEqual([expect.stringContaining('SpeakIt Panel reads in Claude’s voice'), 'Press Start listening in SpeakIt Panel to hear it'])
   s.mode.sayitDown = false // SayIt is back: the next reply is its
   await $.prompt.submit(prompt('composer'))
   await $.turn.complete(reply('Another one.'))
   await clock.settle()
   expect(s.speaks().at(-1)?.argv[0]).toMatch(/sayit$/)
   expect(s.speaks().at(-1)?.stdin).toBe('Another one.')
+})
+
+test('a message shows on the band, stays, and a click on a one-off note clears it', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  await press(ui, 'report')
+  await clock.settle()
+  expect(s.said).toHaveLength(1)
+  await clock.advance(60_000) // no toast's few seconds: still there a minute on
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ key: 'band-note' }))).toContain(s.said[0]!.slice(0, 20))
+  await press(ui, 'band-note')
+  await clock.settle()
+  expect(await ui.find({ key: 'band-note' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a situation message stays until it no longer applies, and shows again from under a newer one', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  s.mode.sayitDown = true
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  const note = async () => JSON.stringify((await ui.find({ key: 'band-note' })) ?? null)
+  expect(await note()).toContain('SayIt isn’t running')
+  await press(ui, 'report') // a one-off note on top
+  await clock.settle()
+  expect(await note()).not.toContain('SayIt isn’t running')
+  await press(ui, 'band-note') // cleared: the situation shows again
+  await clock.settle()
+  expect(await note()).toContain('SayIt isn’t running')
+  s.mode.sayitDown = false // SayIt is back: the next reply clears it
+  await $.prompt.submit(prompt('composer'))
+  await $.turn.complete(reply('Another one.'))
+  await clock.settle()
+  expect(await ui.find({ key: 'band-note' })).toBeUndefined()
+  await ui.unmount()
 })

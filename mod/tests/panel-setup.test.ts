@@ -48,7 +48,7 @@ test('Set up publishes the page as SpeakIt Panel, declares tts and owner-only db
   const publish = w.calls.find(c => c.tool === 'publish_version')
   expect(publish?.args).toMatchObject({ title: 'SpeakIt Panel', icon: 'speaker' })
   expect(w.store.get('panel')).toEqual({ slug: 'made-1', pageVersion: PANEL_PAGE_VERSION, url: 'https://claude.ai/artifact/made-1' })
-  expect(w.toasts).toEqual(['SpeakIt Panel is in the Artifacts pane beside your session: press Start listening there'])
+  expect(w.said).toEqual(['SpeakIt Panel is in the Artifacts pane beside your session: press Start listening there'])
   expect(w.calls.filter(c => c.server === 'ccd_view')).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }])
   // The next reply goes to the panel.
   w.db.set('panel/presence', { version: 1, data: { armedAt: clock.now(), seenAt: clock.now(), state: 'listening' } })
@@ -67,7 +67,7 @@ test('a deleted panel is forgotten and the ask returns', async ($, on) => {
   await $.turn.complete(reply('First.'))
   await clock.settle()
   expect(w.asks.map(a => a.question)).toEqual([ASK])
-  expect(w.toasts).toEqual([])
+  expect(w.said).toEqual([])
 })
 
 test('with two SpeakIt Panels the newest one owned is adopted', async ($, on) => {

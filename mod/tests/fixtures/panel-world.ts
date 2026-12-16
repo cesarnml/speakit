@@ -25,7 +25,7 @@ type Artifact = { title: string; version: number; mine: boolean; updatedAt: stri
 export function world(on: TestOn, options: { panel?: boolean; pageVersion?: number } = {}) {
   const db = new Map<string, Doc>()
   const calls: { tool: string; args: Record<string, unknown>; server?: string }[] = []
-  const toasts: string[] = []
+  const said: string[] = []
   const notes: { text: string; key?: string }[] = []
   const cancels: string[] = []
   const store = new Map<string, unknown>()
@@ -61,9 +61,16 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
     store.delete(e.key)
     return { value: e.ifVersion !== undefined ? { isDeleted: true, version: 1 } : undefined }
   })
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-    return { value: undefined }
+  // What SpeakIt says on the band, in place of said: each message as it is set.
+  on('state.set', { plugin: 'speakit', key: 'bandNotes' }, (_, e, next) => {
+    // Each message once, as it first appears.
+    const now = ((e as { value?: { text: string }[] }).value ?? []).map(n => n.text)
+    const before = new Set(((e as { previous?: { text: string }[] }).previous ?? []).map(n => n.text))
+    for (const text of now) if (!before.has(text)) said.push(text)
+    return next(e)
+  })
+  on('ui.toast', () => {
+    throw new Error('SpeakIt says things on the band, not in said')
   })
   on('ui.notify', (_, e) => {
     notes.push({ text: e.text, key: e.key })
@@ -147,7 +154,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
     asks,
     answer,
     calls,
-    toasts,
+    said,
     notes,
     cancels,
     state,

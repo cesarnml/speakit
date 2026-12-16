@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
 
-import type { Bar, Following, Idle, LastReply, Player, ReplyText } from '../types'
+import type { BandNote, Bar, Following, Idle, LastReply, Player, ReplyText } from '../types'
 import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { CLOCK_COLUMNS } from './clock'
 import type { ClockProps } from './clock'
@@ -65,6 +65,17 @@ const idleShown = atom({ plugin: 'speakit', key: 'idle' } as const, { duration: 
 const lastReply = atom({ plugin: 'speakit', key: 'lastReply' } as const, null as LastReply)
 const waiting = atom({ plugin: 'speakit', key: 'waiting' } as const, false as boolean)
 const panelLink = atom({ plugin: 'speakit', key: 'panelLink' } as const, null as string | null)
+const bandNotes = atom({ plugin: 'speakit', key: 'bandNotes' } as const, [] as BandNote[])
+
+/** Says `text` on the band, in place of a toast: it stays until what `until` names clears it. */
+async function say($: StateDollar, text: string, until: BandNote['until'] = 'reply'): Promise<void> {
+  await update($, bandNotes, ns => [...ns.filter(n => n.until !== until), { text, until }])
+}
+/** Clears the band's message of kind `until`, if there is one: the one under it shows again. */
+async function unsay($: StateDollar, until: BandNote['until']): Promise<void> {
+  if (!(await read($, bandNotes)).some(n => n.until === until)) return
+  await update($, bandNotes, ns => ns.filter(n => n.until !== until))
+}
 /** The pid of this session's key helper, kept across a reload so the next load can start it again. */
 const barColumns = atom({ plugin: 'speakit', key: 'barColumns' } as const, null as number | null) // the bar's slot, as last laid out
 const keysHelper = atom({ plugin: 'speakit', key: 'keysHelper' } as const, null as number | null)
@@ -576,7 +587,7 @@ async function readAloud(
   if (force && voice === 'panel' && waitingReply() !== undefined) {
     // The reply waits in the panel already: opening the panel plays it.
     // Opened beside the session; its voice needs the one click there (a page can't start it).
-    $.ui.toast((await showPanel($ as unknown as PanelFindHost)) ? PANEL_NOTE : `${PANEL_NOTE} (Artifacts pane)`)
+    await say($, (await showPanel($ as unknown as PanelFindHost)) ? PANEL_NOTE : `${PANEL_NOTE} (Artifacts pane)`, 'waiting')
     return ev($, 'read: ▶ while the panel reply waits')
   }
   if (!force && !(await isOnScreen($))) return ev($, `read: kept for ▶, not on screen ${gist(text)}`) // another session is in front: ▶ still plays it here
@@ -587,6 +598,7 @@ async function readAloud(
   }
   await clearWaiting($ as unknown as Parameters<typeof clearWaiting>[0]) // it plays now: nothing waits any more
   ev($, `read: ${force ? 'asked' : 'auto'}, ${voice ?? '?'} voice ${gist(text)}`)
+  await unsay($, 'reply') // a one-off note has had its reply's time
   // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
   const asWritten = toReadable(text)
   text = await spokenForm($, text)
@@ -644,17 +656,17 @@ async function startReading(
     if (err instanceof ArtifactsError) {
       ev($, `voice: SpeakIt Panel unreachable (${err.code ?? err.message})`)
       needsVoice = true // the next reply looks for a voice again
-      $.ui.toast(PANEL_FAILED)
+      await say($ as unknown as StateDollar, PANEL_FAILED)
       await followIfOrphaned($)
       return
     }
     const found = await findVoice($ as unknown as VoiceHost)
     if (found === undefined) {
       await update($, hasSayIt, () => false)
-      $.ui.toast(GET_SAYIT)
+      await say($ as unknown as StateDollar, GET_SAYIT)
     } else if (found === 'mac' && !macVoiceFailed) {
       macVoiceFailed = true // once a session: each reply after tries again, quietly
-      $.ui.toast(MAC_VOICE_FAILED)
+      await say($ as unknown as StateDollar, MAC_VOICE_FAILED)
     }
     await followIfOrphaned($) // a re-speak this start dropped from the line left a reading unfollowed
     return
@@ -992,7 +1004,7 @@ async function showPanel($: PanelFindHost): Promise<boolean> {
 async function openPanel($: PanelFindHost & ToastHost): Promise<void> {
   if (!hasPanel() && (await read($ as unknown as StateDollar, panelLink)) === '') return setUpPanel($, voice === 'sayit' ? READ_ALONG_HOWTO : PANEL_HOWTO)
   ev($, 'panel: shown')
-  if (!(await showPanel($ as unknown as PanelFindHost))) $.ui.toast(PANEL_FROM_ARTIFACTS)
+  if (!(await showPanel($ as unknown as PanelFindHost))) await say($ as unknown as StateDollar, PANEL_FROM_ARTIFACTS)
 }
 const PANEL_SETUP_FAILED = 'SpeakIt couldn’t set up SpeakIt Panel. Try /speakit panel.'
 
@@ -1003,14 +1015,14 @@ async function setUpPanel($: PanelFindHost & ToastHost, howto = PANEL_HOWTO): Pr
     found => found ?? createPanel($),
     () => undefined,
   ).catch(() => undefined)
-  if (made === undefined) return void $.ui.toast(PANEL_SETUP_FAILED)
+  if (made === undefined) return say($ as unknown as StateDollar, PANEL_SETUP_FAILED)
   ev($, 'panel: set up')
   await update($ as unknown as StateDollar, panelLink, () => made.url)
   needsVoice = true
   usePanel(made.slug)
   const reading = howto === READ_ALONG_HOWTO
-  if (await showPanel($ as unknown as PanelFindHost)) $.ui.toast(reading ? PANEL_SHOWN_READ_ALONG : PANEL_SHOWN)
-  else $.ui.toast(reading ? `${READ_ALONG_HOWTO} (Artifacts pane)` : PANEL_FROM_ARTIFACTS)
+  const shown = await showPanel($ as unknown as PanelFindHost)
+  await say($ as unknown as StateDollar, shown ? (reading ? PANEL_SHOWN_READ_ALONG : PANEL_SHOWN) : reading ? `${READ_ALONG_HOWTO} (Artifacts pane)` : PANEL_FROM_ARTIFACTS)
 }
 
 const READ_ALONG_KEY = 'askedPanel' // shared: when SpeakIt last offered SayIt users the panel, or 'never'
@@ -1058,7 +1070,7 @@ let toldSayItDown = false
 function tellSayItDownOnce($: ToastHost): void {
   if (toldSayItDown) return
   toldSayItDown = true
-  $.ui.toast(voice === 'panel' ? SAYIT_DOWN_PANEL : voice === 'mac' ? SAYIT_DOWN : SAYIT_DOWN_NO_MAC)
+  void say($ as unknown as StateDollar, voice === 'panel' ? SAYIT_DOWN_PANEL : voice === 'mac' ? SAYIT_DOWN : SAYIT_DOWN_NO_MAC, 'sayit').catch(() => undefined)
 }
 
 /**
@@ -1079,6 +1091,7 @@ async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: 
       sayItDown = false
       toldSayItDown = false
       voice = 'sayit'
+      await unsay($ as unknown as StateDollar, 'sayit')
       if (was === 'panel') await panelStop($ as unknown as PanelHost).catch(() => undefined)
       else await $.process.run([helper, 'voice', 'stop'], { timeoutMs: 5_000 }).catch(() => undefined)
     }
@@ -1138,6 +1151,7 @@ async function holdForPanel($: PanelDollar, job: { id: string; title?: string },
   ev($, 'read: kept for SpeakIt Panel, not listening')
   await rememberJob($, job.id) // so a prompt or ■ takes it back
   await holdForMic($, PANEL_NOTE)
+  void say($, PANEL_NOTE, 'waiting').catch(() => undefined) // on the band until the reply plays or is let go
   void watchPanel($, job, rate).catch(() => undefined)
 }
 
@@ -1189,7 +1203,7 @@ async function checkPickup($: PanelDollar, job: { id: string; title?: string }, 
   const isBusy = await panelBusy($ as unknown as PanelHost, job.id)
   if (currentReply() !== job.id) return // a prompt or ■ meanwhile took it back
   if (isBusy) {
-    $.ui.toast(PANEL_BUSY)
+    await say($ as unknown as StateDollar, PANEL_BUSY)
     await forgetReply($ as unknown as PanelHost, job.id).catch(() => undefined)
     if (isMine && session.watching === job.id) await endPlayer($)
     return
@@ -1201,6 +1215,7 @@ async function checkPickup($: PanelDollar, job: { id: string; title?: string }, 
 
 /** The held reply is played or overtaken by a new prompt: the band's label and the notification go. */
 async function clearWaiting($: StateDollar & NotifyHost): Promise<void> {
+  void unsay($, 'waiting').catch(() => undefined)
   if (!(await read($, waiting))) return
   await update($, waiting, () => false)
   const sent = notifying
@@ -1306,7 +1321,7 @@ async function holdKeys($: KeysHost & { plugin: { root: string }; process: Engin
         if (word === 'press') await pressKeys($).catch(() => undefined) // a failed press keeps the key
         if (word === 'taken' && !keys.saidTaken) {
           keys.saidTaken = true
-          $.ui.toast(`SpeakIt: another app holds ${KEYS}, so it reads nothing here`)
+          await say($ as unknown as StateDollar, `Another app holds ${KEYS}, so SpeakIt reads nothing here`)
         }
       }
     }
@@ -1526,7 +1541,7 @@ export const register: Register = on => {
     const started = await next(e)
     session.offeredSayIt = false // the store's day limit keeps a new session from asking again too soon
     session.offeredPanel = false
-    whenBusy(() => $.ui.toast(PANEL_BUSY))
+    whenBusy(() => void say($ as unknown as StateDollar, PANEL_BUSY).catch(() => undefined))
     void registerDictionaryTools($).catch(() => undefined)
     const [isOn, found] = await Promise.all([isAutoReadOn($), findVoice($).then(v => v !== undefined)])
     await update($, autoRead, () => isOn)
@@ -1943,7 +1958,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
       if (!found) {
         // Look again: SayIt may have been installed since.
         if ((await findVoice($)) !== undefined) await update($, hasSayIt, () => true)
-        else $.ui.toast(GET_SAYIT)
+        else await say($ as unknown as StateDollar, GET_SAYIT)
         return
       }
       const turnOn = !(await isAutoReadOn($))
@@ -1962,6 +1977,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const canReplay = found && last !== ''
     const idleShow = await read($, idleShown)
     const link = await read($, panelLink)
+    const note = (await read($, bandNotes)).at(-1)
     const drawn = await read($, bar)
     const idle = () => undefined
     // The time counts on from the anchor alone, never from `player`, so the two cannot part. Each
@@ -2110,10 +2126,25 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           svg={flagIconSvg(FADED)}
           glyph="⚑"
           dim
-          onPress={async () => $.ui.toast(await reportBug($))}
+          onPress={async () => say($, await reportBug($))}
         />
         {/* Right of the flag, so what shows here moves nothing to its left. */}
         <Messages el={el} action={isPlaying ? 'Pause' : 'Play'} isWaiting={isWaiting} onPlay={canReplay ? () => readAloud($, last, true) : idle} />
+        {/* What a toast would say, kept in the band's free space until it no longer applies. */}
+        {note && (
+          <Box key="band-note-line" flexShrink={1} minWidth={0} marginLeft={1}>
+            {note.until === 'reply' ? (
+              // A one-off note: a click says it was seen, and clears it.
+              <Button key="band-note" plain dimColor label={`${note.text} (click to dismiss)`} onPress={() => unsay($, 'reply')}>
+                <Text dimColor wrap="truncate-end">{note.text}</Text>
+              </Button>
+            ) : (
+              <Box key="band-note">
+                <Text dimColor wrap="truncate-end">{note.text}</Text>
+              </Box>
+            )}
+          </Box>
+        )}
       </Box>
     )
 }
