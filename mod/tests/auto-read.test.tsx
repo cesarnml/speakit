@@ -58,7 +58,9 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, sayitDown: false, answer: 'Not now', mic: false }
 
   on('process.run', async (_, e) => {
-    ran.push({ argv: e.argv, stdin: e.init?.stdin })
+    // `ran` is what SpeakIt sent, less the band's 10-second look at whether SayIt runs.
+    const isWatch = e.argv[1] === 'service' && e.argv[2] === 'status'
+    if (!isWatch) ran.push({ argv: e.argv, stdin: e.init?.stdin })
     // SayIt's CLI, or the helper's Mac voice answering the same commands (`helper voice <sub>`).
     if (e.argv[0]?.endsWith(HELPER) === true && e.argv[1] === 'busy') {
       return mode.hasKeys ? out(0, JSON.stringify({ mic: mode.mic, output: false, micApps: mode.mic ? ['com.apple.dictation'] : [], outputApps: [] })) : out(127, '', 'not found')
@@ -103,6 +105,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
       if (held) await held
       return answer
     }
+    if (sub === 'service' && args[1] === 'status') return out(0, 'Say It background service is running.')
     if (sub === 'status') {
       const job = active()
       const a = job && audio.get(job.id)
@@ -3521,15 +3524,50 @@ test('a message shows on the band, stays, and its × clears it', async ($, on) =
 const sayItHead = async (ui: { find: (q: { key: string }) => Promise<unknown> }) => JSON.stringify((await ui.find({ key: 'sayit-icon' })) ?? null)
 const voiceName = async (ui: { find: (q: { key: string }) => Promise<unknown> }) => JSON.stringify((await ui.find({ key: 'voice-name' })) ?? null)
 
-test('with SayIt on, the head is teal and not a button, and the voice is SayIt', async ($, on) => {
+test('with SayIt on, the head is teal, a click starts nothing, and the voice is SayIt', async ($, on) => {
   const clock = mock.clock(on)
-  fake(on)
+  const s = fake(on)
   await $.session.start(start())
   const ui = await $.ui.mount(HINT('desktop'))
   await clock.settle()
   expect(await sayItHead(ui)).toContain('#13A08F')
-  expect(await ui.find({ key: 'sayit' })).toBeUndefined() // status, nothing to press
   expect(await voiceName(ui)).toContain('SayIt')
+  await press(ui, 'sayit') // it looks, finds SayIt on, and leaves it
+  await clock.settle()
+  expect(s.ran.filter(r => r.argv[0] === '/usr/bin/open')).toEqual([])
+  await ui.unmount()
+})
+
+test('quitting SayIt is noticed within seconds, with no reply', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  s.mode.sayitDown = true // quit from its menu
+  await clock.advance(10_000)
+  await clock.settle()
+  expect(await sayItHead(ui)).not.toContain('#13A08F')
+  expect(await voiceName(ui)).toContain('Mac')
+  s.mode.sayitDown = false // and opened again
+  await clock.advance(10_000)
+  await clock.settle()
+  expect(await sayItHead(ui)).toContain('#13A08F')
+  await ui.unmount()
+})
+
+test('a click on a teal head after SayIt quit, before it was noticed, starts SayIt', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  s.mode.sayitDown = true
+  await press(ui, 'sayit')
+  await clock.advance(2_000)
+  await clock.settle()
+  expect(s.ran.map(r => r.argv.join(' '))).toContain('/usr/bin/open -b sh.sayit.mac')
+  expect(await sayItHead(ui)).toContain('#13A08F')
   await ui.unmount()
 })
 

@@ -69,6 +69,9 @@ const panelLink = atom({ plugin: 'speakit', key: 'panelLink' } as const, null as
 // app tells SpeakIt nothing when the pane is closed by its own ×, so it is looked at again at each
 // click on ▤, each reply and each session start.
 const paneOpen = atom({ plugin: 'speakit', key: 'paneOpen' } as const, false as boolean)
+// Which load of the module watches SayIt: a reload starts a new watcher, and the old one stops.
+const sayItWatcher = atom({ plugin: 'speakit', key: 'sayItWatcher' } as const, 0 as number)
+const THIS_LOAD = Math.random()
 const voiceShown = atom({ plugin: 'speakit', key: 'voiceShown' } as const, { sayIt: 'on', speaker: null } as VoiceShown)
 const bandNotes = atom({ plugin: 'speakit', key: 'bandNotes' } as const, [] as BandNote[])
 
@@ -1112,21 +1115,37 @@ const SAYIT_APP = 'sh.sayit.mac'
 async function showVoice($: StateDollar): Promise<void> {
   const sayIt: VoiceShown['sayIt'] = !sayItInstalled ? 'missing' : sayItSeen
   const speaker: VoiceShown['speaker'] = sayIt === 'on' ? 'SayIt' : hasPanel() ? 'Claude' : hasMacVoice ? 'Mac' : null
-  await update($, voiceShown, (cur): VoiceShown => (cur.sayIt === sayIt && cur.speaker === speaker ? cur : { sayIt, speaker }))
+  const cur = await read($, voiceShown)
+  if (cur.sayIt === sayIt && cur.speaker === speaker) return // unchanged: no redraw
+  await update($, voiceShown, (): VoiceShown => ({ sayIt, speaker }))
 }
 
 /** Asks SayIt whether it is running, and draws the answer; true when it is. */
 async function lookAtSayIt($: Host & StateDollar): Promise<boolean> {
   if (!sayItInstalled) return false
-  const r = await $.process.run([SAYIT_CLI, 'status', '--json'], { timeoutMs: 3_000 }).catch(() => undefined)
+  const r = await $.process.run([SAYIT_CLI, 'service', 'status'], { timeoutMs: 3_000 }).catch(() => undefined)
   if (r?.exitCode === 0) sayItSeen = 'on'
   else if (r?.exitCode === VOICE_DID_NOT_START) sayItSeen = 'off'
   await showVoice($)
   return sayItSeen === 'on'
 }
 
-/** SayIt's head, pressed while SayIt is off: starts it, or, not installed, opens sayit.sh. */
+/**
+ * Looks at SayIt every 10 s, so quitting or opening it shows on the band within seconds, not at the
+ * next reply. One `sayit status` is about 30 ms. Ends when a newer load of the module takes over.
+ */
+async function watchSayIt($: Host & StateDollar & ClockHost): Promise<void> {
+  await update($, sayItWatcher, () => THIS_LOAD)
+  for (;;) {
+    await wait($, 10_000)
+    if ((await read($, sayItWatcher)) !== THIS_LOAD) return
+    await lookAtSayIt($)
+  }
+}
+
+/** SayIt's head, pressed: starts SayIt if it isn't running, or, not installed, opens sayit.sh. */
 async function startSayIt($: Host & StateDollar & ClockHost): Promise<void> {
+  if (sayItInstalled && (await lookAtSayIt($))) return // on already: nothing to do
   if (!sayItInstalled) {
     ev($, 'sayit: opening sayit.sh')
     await $.process.run(['/usr/bin/open', SAYIT_SITE], { timeoutMs: 5_000 }).catch(() => undefined)
@@ -1626,6 +1645,7 @@ export const register: Register = on => {
     void trimLog($ as unknown as Parameters<typeof trimLog>[0]).catch(() => undefined)
     ev($, `start: voice ${voice ?? 'none'}, auto-read ${isOn ? 'on' : 'off'}`)
     void lookAtSayIt($ as unknown as Host & StateDollar).catch(() => undefined) // the band's SayIt head and voice
+    if (sayItInstalled) void watchSayIt($ as unknown as Parameters<typeof watchSayIt>[0]).catch(() => undefined)
     if (hasPanel()) void ensurePanelCurrent($ as unknown as PanelFindHost).catch(() => undefined) // with any voice: SayIt's reads along
     if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // ▤ starts the right colour
     // A reload starts the module over with no follower: take the player down, then follow again
@@ -2215,22 +2235,18 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
             </Button>
           )}
         </Box>
-        {/* SayIt: teal while it is on, as status alone; else a button that starts it, or opens sayit.sh. */}
-        {Svg &&
-          (vs.sayIt === 'on' ? (
-            <Box key="sayit-icon" width={ICON_COLUMNS} height={1} alignItems="center" justifyContent="center">
-              <Svg source={sayItIconSvg(TEAL)} alt="SayIt is on" width={ICON_PX} height={ICON_PX} />
-            </Box>
-          ) : (
-            <IconButton
-              el={el}
-              id="sayit"
-              label={vs.sayIt === 'missing' ? 'Get SayIt at sayit.sh' : 'Start SayIt'}
-              svg={sayItIconSvg(INK)}
-              glyph=""
-              onPress={() => startSayIt($ as unknown as Parameters<typeof startSayIt>[0])}
-            />
-          ))}
+        {/* SayIt: teal while it is on. A click starts it when it isn't running (even if the head
+            hadn't caught up yet), or, not installed, opens sayit.sh. */}
+        {Svg && (
+          <IconButton
+            el={el}
+            id="sayit"
+            label={vs.sayIt === 'on' ? 'SayIt is on' : vs.sayIt === 'missing' ? 'Get SayIt at sayit.sh' : 'Start SayIt'}
+            svg={sayItIconSvg(vs.sayIt === 'on' ? TEAL : INK)}
+            glyph=""
+            onPress={() => startSayIt($ as unknown as Parameters<typeof startSayIt>[0])}
+          />
+        )}
         {/* SpeakIt Panel: opens it, or sets one up. Not drawn without the artifact tools (the terminal). */}
         {link !== null &&
           (link === '' ? (
