@@ -55,7 +55,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
   const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number; generated?: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
-  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, sayitDown: false, answer: 'Not now', mic: false }
+  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, sayitDown: false, slowStart: false, answer: 'Not now', mic: false }
 
   on('process.run', async (_, e) => {
     // `ran` is what SpeakIt sent, less the band's 10-second look at whether SayIt runs.
@@ -67,7 +67,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     }
     // macOS's open: SayIt's app (it starts, and answers from then on) or a web page.
     if (e.argv[0] === '/usr/bin/open') {
-      if (e.argv.includes('sh.sayit.mac')) mode.sayitDown = !mode.hasCli
+      if (e.argv.includes('sh.sayit.mac')) mode.sayitDown = !mode.hasCli || mode.slowStart // slow: not up yet
       return out(mode.hasCli || !e.argv.includes('sh.sayit.mac') ? 0 : 1)
     }
     const isMac = e.argv[0]?.endsWith(HELPER) === true && e.argv[1] === 'voice'
@@ -3589,7 +3589,8 @@ test('with SayIt off from the start, the head is grey and the Mac voice is named
   await $.turn.complete(reply(STORY)) // and the next reply is SayIt's
   await clock.settle()
   expect(s.speaks().at(-1)?.argv[0]).toBe(SAYIT_CLI)
-  expect(s.said).toEqual([])
+  expect(s.said).toEqual(['Starting SayIt…']) // and nothing else
+  expect(await ui.find({ key: 'band-note' })).toBeUndefined() // gone once SayIt answered
   await ui.unmount()
 })
 
@@ -3628,5 +3629,40 @@ test('with no voice at all, no voice is named', async ($, on) => {
   const ui = await $.ui.mount(HINT('desktop'))
   await clock.settle()
   expect(await ui.find({ key: 'voice-name' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a click on the grey head says SayIt is starting, until it answers', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.sayitDown = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  s.mode.slowStart = true // SayIt takes a few seconds to come up after open
+  await press(ui, 'sayit')
+  await clock.settle()
+  const note = async () => JSON.stringify((await ui.find({ key: 'band-note' })) ?? null)
+  expect(await note()).toContain('Starting SayIt')
+  s.mode.sayitDown = false // it's up
+  await clock.advance(1_000)
+  await clock.settle()
+  expect(await ui.find({ key: 'band-note' })).toBeUndefined()
+  expect(await sayItHead(ui)).toContain('#13A08F')
+  await ui.unmount()
+})
+
+test('SayIt not answering 15 s after a click says so', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.sayitDown = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  s.mode.slowStart = true // it never comes up
+  await press(ui, 'sayit')
+  await clock.advance(16_000)
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ key: 'band-note' }))).toContain('SayIt didn’t start')
   await ui.unmount()
 })

@@ -14,10 +14,11 @@ export type Player = { state: 'playing' | 'paused'; elapsed: number; duration: n
 
 /**
  * The band's one-line messages, in place of toasts: one per kind, the newest drawn. `until` says
- * what clears it: `reply`, the next reply or its ×; `waiting`, the waiting reply playing or let go.
+ * what clears it: `reply`, the next reply or its ×; `waiting`, the waiting reply playing or let go;
+ * `sayit`, SayIt answering after a click started it.
  * Clearing one shows the one under it, if any.
  */
-export type BandNote = { text: string; until: 'reply' | 'waiting' }
+export type BandNote = { text: string; until: 'reply' | 'waiting' | 'sayit' }
 
 /**
  * What the band shows of the voice: SayIt's head (`on` teal; `off` and `missing` a button that

@@ -1107,6 +1107,8 @@ let sayItInstalled = true
 let hasMacVoice = false
 let sayItSeen: 'on' | 'off' = 'on' // as last seen: at session start, each reading, and a click on SayIt's head
 const SAYIT_APP = 'sh.sayit.mac'
+const SAYIT_STARTING = 'Starting SayIt…'
+const SAYIT_NO_START = 'SayIt didn’t start: open it from Applications'
 
 /**
  * Draws SayIt's state and the voice that reads the next reply. Each reading tries SayIt first,
@@ -1152,6 +1154,7 @@ async function startSayIt($: Host & StateDollar & ClockHost): Promise<void> {
     return
   }
   ev($, 'sayit: starting it')
+  await say($, SAYIT_STARTING, 'sayit') // until it answers
   await $.process.run(['/usr/bin/open', '-b', SAYIT_APP], { timeoutMs: 5_000 }).catch(() => undefined)
   void waitForSayIt($).catch(() => undefined) // a press's own time is short; SayIt may take seconds
 }
@@ -1159,9 +1162,12 @@ async function startSayIt($: Host & StateDollar & ClockHost): Promise<void> {
 /** Looks for SayIt once a second, up to 15 s, until it answers: the head turns teal then. */
 async function waitForSayIt($: Host & StateDollar & ClockHost): Promise<void> {
   for (let i = 0; i < 15; i++) {
-    if (await lookAtSayIt($)) return
+    if (await lookAtSayIt($)) return unsay($, 'sayit')
     await wait($, 1_000)
   }
+  ev($, 'sayit: did not start')
+  await unsay($, 'sayit')
+  await say($, SAYIT_NO_START)
 }
 
 /**
