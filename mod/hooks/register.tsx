@@ -257,6 +257,8 @@ async function syncBar($: StateDollar & ClockHost): Promise<void> {
 // the panel gets where the reply is; its own clock counts on from there. Steady play writes
 // nothing. The first write for a reply carries SayIt's text and sentence timings.
 
+let lookedUp = false // this session's panel lookup worked: "none" is known, not a failed look
+
 const along = {
   key: undefined as string | undefined, // the reply the panel shows: kept across re-speaks of it
   sent: undefined as { key: string; state: string; elapsed: number; at: number; rate: number; textKey: string } | undefined,
@@ -276,10 +278,16 @@ function readAlong($: unknown): void {
     const counted = last.elapsed + (state === 'playing' ? ((a.at - last.at) / 1000) * last.rate : 0)
     if (Math.abs(counted - a.elapsed) < 1) return // where the panel's clock already has it
   }
-  along.sent = { key, state, elapsed: a.elapsed, at: a.at, rate: a.rate, textKey }
+  const sent = { key, state, elapsed: a.elapsed, at: a.at, rate: a.rate, textKey }
+  along.sent = sent
   const data: Record<string, unknown> = { reply: key, state, elapsed: a.elapsed, duration: a.duration, rate: a.rate, at: a.at }
   if (last?.textKey !== textKey) Object.assign(data, { text: text.text, chunks: text.chunks })
-  along.chain = along.chain.then(() => mirrorReading($ as unknown as PanelHost, a.at, data)).catch(() => undefined)
+  along.chain = along.chain
+    .then(() => mirrorReading($ as unknown as PanelHost, a.at, data))
+    .catch(() => {
+      // Not written: the next change sends everything again, the text included.
+      if (along.sent === sent) along.sent = undefined
+    })
 }
 
 /** The reading ended: the panel stops following it. */
@@ -944,10 +952,12 @@ async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | unde
   const hasSayIt = installed && !hidden
   // The panel is looked for with every voice: under SayIt it reads along (and the band links to it).
   const connected = await artifactsConnected($ as unknown as ConnectHost)
-  const panel = connected ? await findPanel($ as unknown as PanelFindHost).catch(() => undefined) : undefined
+  const panel = connected ? await findPanel($ as unknown as PanelFindHost).catch(() => null) : null
   const slug = panel?.slug
   usePanel(slug)
-  await update($, panelLink, () => (connected ? (panel?.url ?? '') : null))
+  // The button: the panel's link; set-up only when the lookup worked and found none.
+  await update($, panelLink, () => (panel === undefined ? '' : panel?.url || null))
+  lookedUp = panel !== null
   voice = hasSayIt ? 'sayit' : slug !== undefined ? 'panel' : hasHelper ? 'mac' : undefined
   useVoice(voice === 'mac' ? [helperPath($), 'voice'] : voice === 'panel' ? [PANEL] : [SAYIT_CLI])
   needsVoice = false
@@ -963,7 +973,11 @@ const PANEL_SETUP_FAILED = 'SpeakIt couldn’t set up SpeakIt Panel. Try /speaki
 
 /** Sets up the panel, and has the next reply read there. Answers the link, said as a toast. */
 async function setUpPanel($: PanelFindHost & ToastHost, howto = PANEL_HOWTO): Promise<void> {
-  const made = await createPanel($).catch(() => undefined)
+  // One made elsewhere since this session looked is taken, not made again.
+  const made = await findPanel($).then(
+    found => found ?? createPanel($),
+    () => undefined,
+  ).catch(() => undefined)
   if (made === undefined) return void $.ui.toast(PANEL_SETUP_FAILED)
   ev($, 'panel: set up')
   await update($ as unknown as StateDollar, panelLink, () => made.url)
@@ -980,7 +994,7 @@ const READ_ALONG_HOWTO = 'Open SpeakIt Panel beside your session to read along'
  * never again once told so. Only where the artifact tools are (the desktop app).
  */
 async function offerReadAlong($: StoreHost & AskHost & PanelFindHost & ToastHost): Promise<void> {
-  if (voice !== 'sayit' || hasPanel() || session.offeredPanel) return
+  if (voice !== 'sayit' || hasPanel() || !lookedUp || session.offeredPanel) return
   session.offeredPanel = true
   if (!(await artifactsConnected($))) return
   const last = await $.store.get(READ_ALONG_KEY)
@@ -994,11 +1008,16 @@ async function offerReadAlong($: StoreHost & AskHost & PanelFindHost & ToastHost
 /** `/speakit panel`: the link to the user's panel, made first when they have none. */
 async function panelCommand($: PanelFindHost): Promise<string> {
   if (!(await artifactsConnected($))) return 'SpeakIt Panel needs the claude-artifacts tools, which aren’t connected in this session.'
-  const found = (await findPanel($).catch(() => undefined)) ?? (await createPanel($).catch(() => undefined))
+  const found = await findPanel($).then(
+    f => f ?? createPanel($),
+    () => undefined,
+  ).catch(() => undefined)
   if (found === undefined) return PANEL_SETUP_FAILED
   await update($ as unknown as StateDollar, panelLink, () => found.url)
   if (voice !== 'sayit') needsVoice = true // the next reply reads there
-  return `SpeakIt Panel: ${found.url}\n${PANEL_HOWTO}. Replies are read there while SayIt isn’t installed.`
+  return voice === 'sayit'
+    ? `SpeakIt Panel: ${found.url}\n${READ_ALONG_HOWTO}. SayIt keeps reading replies aloud.`
+    : `SpeakIt Panel: ${found.url}\n${PANEL_HOWTO}. Replies are read there while SayIt isn’t installed.`
 }
 
 const SAYIT_DOWN = 'SayIt isn’t running, so SpeakIt is using the Mac’s voice. Open SayIt and the next reply reads with it.'
@@ -1532,6 +1551,11 @@ export const register: Register = on => {
   // Only its own jobs: another session's reading goes on. The exit's bound is short, so the stop
   // gets what is left of it and the end goes on either way.
   on('session.end', async ($, e, next) => {
+    if (along.sent && along.sent.state !== 'stopped') {
+      readAlongStopped(await $.clock.now(), $) // the panel stops following before the session goes
+      const left = Math.max(0, Math.min(1_500, next.budget.remainingMs - 200))
+      await Promise.race([along.chain, $.clock.sleep(left, { signal: next.signal }).catch(() => undefined)])
+    }
     const ids = [...ownJobs]
     const kept = await read($, following).catch(() => null)
     if (kept?.id && !ids.includes(kept.id)) ids.push(kept.id)

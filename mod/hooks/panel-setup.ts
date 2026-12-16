@@ -44,7 +44,8 @@ export async function findPanel($: SetupHost): Promise<{ slug: string; url: stri
     if (now !== undefined) return { slug: kept.slug, url: now.url || kept.url }
     await $.store.delete(PANEL_KEY).catch(() => undefined)
   }
-  const mine = (await findArtifacts($, PANEL_TITLE).catch(() => []))
+  // A listing that fails throws: "couldn't look" must not read as "none", or a second panel is made.
+  const mine = (await findArtifacts($, PANEL_TITLE))
     .filter(a => a.mine && a.title === PANEL_TITLE)
     .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
   const newest = mine[0]

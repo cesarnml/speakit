@@ -254,12 +254,15 @@ function onReading(q) {
     reply = null
     follow = { key, textKey: carrier.id, chunks: carrier.d.chunks, spans: renderAlong(carrier.d.text, carrier.d.chunks), shown: -1 }
   }
-  Object.assign(follow, { state: newest.d.state, elapsed: Number(newest.d.elapsed) || 0, at: Number(newest.d.at) || Date.now(), rate: Number(newest.d.rate) || 1 })
+  Object.assign(follow, { state: newest.d.state, elapsed: Number(newest.d.elapsed) || 0, at: Number(newest.d.at) || Date.now(), rate: Number(newest.d.rate) || 1, duration: Number(newest.d.duration) || 0 })
   clearInterval(followTimer)
   if (follow.state === 'playing') followTimer = setInterval(alongTick, 250)
+  alongState()
+  if (follow.state === 'stopped') { follow.shown = -1; markAlong(-1) } else alongTick()
+}
+function alongState() {
   el('state').textContent = follow.state === 'playing' ? 'Reading with SayIt' : follow.state === 'paused' ? 'Paused' : 'Listening'
   document.body.classList.toggle('reading', follow.state === 'playing')
-  if (follow.state === 'stopped') { follow.shown = -1; markAlong(-1) } else alongTick()
 }
 function renderAlong(text, chunks) {
   const box = el('reply')
@@ -292,6 +295,15 @@ function alongTick() {
   const f = follow
   if (!f) return
   const t = f.state === 'playing' ? f.elapsed + (Date.now() - f.at) / 1000 * f.rate : f.elapsed
+  // Well past its end with no word of a stop (the session quit, the Mac slept): it has ended.
+  if (f.state === 'playing' && f.duration > 0 && t > f.duration + 5) {
+    clearInterval(followTimer)
+    f.state = 'stopped'
+    alongState()
+    f.shown = -1
+    markAlong(-1)
+    return
+  }
   let i = f.chunks.findIndex(c => t < c.audioEnd)
   if (i === -1) i = f.chunks.length - 1
   if (i !== f.shown) { f.shown = i; markAlong(i) }

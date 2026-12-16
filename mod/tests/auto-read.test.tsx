@@ -3265,21 +3265,31 @@ function withPanel(on: TestOn, s: ReturnType<typeof fake>) {
   s.store.set('panel', { slug: 'panel-slug', pageVersion: 3, url: 'https://claude.ai/artifact/PANEL' })
   const docs: { path: string; data: Record<string, unknown> }[] = []
   const tools: string[] = []
+  const knobs = { listFails: false, writeFails: 0, getFails: false }
   on('mcp.connect', () => ({ value: { isConnected: true, server: 'claude-artifacts' } as never }))
   on('mcp.call', (_, e) => {
     const a = e.args as { slug?: string; ops?: { op: string; path: string; data?: Record<string, unknown> }[] }
     const text = (t: string) => ({ value: { content: [{ type: 'text', text: t }] } as never })
     tools.push(e.tool)
+    if (e.tool === 'list_artifacts') {
+      if (knobs.listFails) throw new Error('the artifact service did not answer')
+      return text('{"artifacts":[]}')
+    }
+    if (e.tool === 'get_artifact' && knobs.getFails) throw new Error('the artifact service did not answer')
     if (e.tool === 'get_artifact') return text(JSON.stringify({ slug: a.slug, title: 'SpeakIt Panel', version: 'v1', url: 'https://claude.ai/artifact/PANEL' }))
     if (e.tool === 'publish_version') return text(JSON.stringify({ slug: 'made-1', title: 'SpeakIt Panel', version: 'v1', url: 'https://claude.ai/artifact/made-1' }))
     if (e.tool === 'declare_capabilities') return text(JSON.stringify({ slug: a.slug, version: 'v2' }))
     if (e.tool === 'db_write') {
+      if (knobs.writeFails > 0) {
+        knobs.writeFails--
+        throw new Error('the artifact service did not answer')
+      }
       for (const op of a.ops ?? []) if (op.op === 'set') docs.push({ path: op.path, data: op.data ?? {} })
       return text('{"results":[{}]}')
     }
     return { value: { content: [{ type: 'text', text: `no ${e.tool}` }], isError: true } as never }
   })
-  return { reading: () => docs.filter(d => d.path.startsWith('reading/')).map(d => d.data), docs, tools }
+  return { reading: () => docs.filter(d => d.path.startsWith('reading/')).map(d => d.data), docs, tools, knobs }
 }
 
 test('with SayIt and a panel, a reading writes its text once and then only its changes', async ($, on) => {
@@ -3380,5 +3390,63 @@ test('Set up under SayIt makes the panel and the next reading follows in it', as
   await $.turn.complete(reply('Another one.'))
   await clock.settle()
   expect(panel.reading().at(-1)).toMatchObject({ state: 'playing', text: 'Another one.' })
+  await ui.unmount()
+})
+
+test('quitting Claude Code mid-reading tells the panel the reading stopped', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  await $.session.start(start())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  await $.session.end(end('prompt_input_exit'))
+  await clock.settle()
+  expect(panel.reading().at(-1)).toMatchObject({ state: 'stopped' })
+})
+
+test('when the first read-along write fails, the next one carries the text again', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  panel.knobs.writeFails = 1
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(panel.reading()).toEqual([])
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(panel.reading().at(-1)).toMatchObject({ state: 'paused', text: STORY })
+  await ui.unmount()
+})
+
+test('when the panel lookup fails, SayIt users get neither a set-up button nor the ask', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  s.store.delete('panel')
+  panel.knobs.listFails = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(await ui.find({ key: 'open-panel' })).toBeUndefined()
+  expect(s.asks).toEqual([])
+  await ui.unmount()
+})
+
+test('a stored panel whose link is unknown gets no set-up button', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  s.store.set('panel', { slug: 'panel-slug', pageVersion: 3, url: '' })
+  panel.knobs.getFails = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(await ui.find({ key: 'play-pause' })).toBeDefined() // the band is drawn
+  expect(JSON.stringify(await ui.find({ key: 'open-panel' }) ?? null)).not.toContain('Set up')
   await ui.unmount()
 })
