@@ -249,7 +249,7 @@ Title: **Show HN: SpeakIt – Claude Code reads its replies aloud, and says kube
 URL: https://github.com/cesarnml/speakit
 > I spend my day dictating prompts to Claude Code and then looking away while it works. Coming back meant hovering over each reply to find the speaker icon. SpeakIt is a mod that reads every reply aloud the moment it finishes, so I can keep my eyes on the diff.
 >
-> The voice comes from one of three places. With no install at all, a SpeakIt Panel beside your session reads replies in Claude's own voice and highlights the paragraph; click a paragraph to hear it from there. With SayIt (a free local voice app) or the Mac's own voices, it runs entirely on your Mac.
+> The voice comes from one of three places. With nothing else to install, in the Claude desktop app, a SpeakIt Panel beside your session reads replies in Claude's own voice and highlights the paragraph; click a paragraph to hear it from there. With SayIt (a free local voice app) or the Mac's own voices, it runs entirely on your Mac.
 >
 > Most of the work went into making developer text listenable. A code block becomes "32 lines of TypeScript", links read as their words, camelCase is split, and an open dictionary says kubectl, nginx, PostgreSQL and .gitignore the way people do. When it gets a word wrong, you tell Claude, and it saves the fix.
 >
@@ -265,7 +265,7 @@ r/ClaudeCode title: **SpeakIt 1.0: hear each Claude Code reply the moment it fin
 Body (both):
 > I dictate prompts and look away while Claude Code works, so I built a mod that reads each reply aloud the moment it's done.
 >
-> - **No install needed for the voice:** a SpeakIt Panel beside your session reads replies in Claude's own voice and highlights the paragraph it's on. Click any paragraph to hear it from there.
+> - **Nothing else to install for the voice:** in the Claude desktop app, a SpeakIt Panel beside your session reads replies in Claude's own voice and highlights the paragraph it's on. Click any paragraph to hear it from there.
 > - **Developer terms said right:** kubectl, nginx, PostgreSQL, .gitignore. Code blocks are read as "32 lines of TypeScript", not symbol by symbol. Tell Claude a word is wrong and it saves the fix.
 > - **A player above the prompt:** skip by paragraph, pause, speed, the session's last ten replies, and Control-Option-P from any app. Quiet mode if you only want to hear some replies.
 > - Prefer a local voice? It also works with SayIt (free, on your Mac) or the Mac's own voices.
