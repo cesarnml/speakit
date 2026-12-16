@@ -72,6 +72,8 @@ test('a phrase entry wins over its words, so context picks the sound', () => {
 test('symbols match with no spaces around them, and read as words', () => {
   const d = { '⌃': 'Control', '⌥': 'Option', '⌘': 'Command' }
   expect(say('Press ⌃⌥P or ⌘.', d)).toBe('Press Control Option P or Command.')
+  // The band's panel button, as base.json says it.
+  expect(say('Click ▤ on the player.', { '▤': 'side panel' })).toBe('Click side panel on the player.')
 })
 
 test('later layers win: your own dictionary over the packs over the base', () => {
