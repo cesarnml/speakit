@@ -242,25 +242,50 @@ Cover: `site/og.jpg`
 >
 > If it mispronounces something in your stack, tell me, or send a PR to the dictionary. That's how it gets better.
 
-## Show HN
-Title: **Show HN: SpeakIt – Claude Code reads its replies aloud, with dev terms said right**
-> I built a Claude Code mod that reads each reply aloud when it finishes, with a small player above the prompt (pause, scrub, speed, a global shortcut).
+## Show HN (rewritten for 1.0, 2026-12-17)
+Rules checked 2026-12-17 (news.ycombinator.com/showhn.html): title starts "Show HN", it must be your own work and you must be around to discuss it, people should be able to try it without a signup, no asking friends to upvote. A plain "1.0 is out" counts as too small, so post it as the project, not the release. Post on a weekday morning US time and stay for two hours.
+
+Title: **Show HN: SpeakIt – Claude Code reads its replies aloud, and says kubectl right**
+URL: https://github.com/cesarnml/speakit
+> I spend my day dictating prompts to Claude Code and then looking away while it works. Coming back meant hovering over each reply to find the speaker icon. SpeakIt is a mod that reads every reply aloud the moment it finishes, so I can keep my eyes on the diff.
 >
-> Most of the work went into making developer text listenable: code blocks are summarized ("32 lines of Java"), links read as words, identifiers are split, and an open dictionary fixes terms like kubectl, nginx and PostgreSQL. You can tell Claude a word is wrong and it adds the fix.
+> The voice comes from one of three places. With no install at all, a SpeakIt Panel beside your session reads replies in Claude's own voice and highlights the paragraph; click a paragraph to hear it from there. With SayIt (a free local voice app) or the Mac's own voices, it runs entirely on your Mac.
 >
-> Voices run locally on macOS via SayIt (Kokoro), falling back to the system voices. No network calls.
+> Most of the work went into making developer text listenable. A code block becomes "32 lines of TypeScript", links read as their words, camelCase is split, and an open dictionary says kubectl, nginx, PostgreSQL and .gitignore the way people do. When it gets a word wrong, you tell Claude, and it saves the fix.
 >
-> Repo: https://github.com/cesarnml/speakit. Happy to hear which terms it gets wrong in your stack.
+> A small player sits above the prompt: skip by paragraph, pause, a progress bar, speed, a list of the session's last ten replies, and Control-Option-P from any app. If you'd rather not hear every reply, quiet mode waits for that key.
+>
+> macOS, MIT licensed. I'd like to hear which terms from your stack it still gets wrong.
 
 ## Reddit (r/ClaudeAI, r/ClaudeCode)
-Title: **I made a mod so Claude Code reads its replies out loud (and pronounces kubectl correctly)**
-> Body: the Show HN text, plus the video, plus "Free/open source, macOS only for now. Feedback on mispronounced terms welcome."
+Reddit can't be read from here (fetcher and built-in browser both refused), so read each sub's sidebar rules yourself before posting: look for a self-promotion ratio, a required flair (likely something like "Built with Claude" or "Showcase"), and any weekly projects thread they want this in. Upload the video natively (`brand/social/speakit-panel-sound.mp4`, the Panel tour with sound, or `brand/social/speakit-demo.mp4`). Post the two a day apart, not the same hour.
+
+r/ClaudeAI title: **I made Claude Code read its replies out loud, in Claude's own voice**
+r/ClaudeCode title: **SpeakIt 1.0: hear each Claude Code reply the moment it finishes (and kubectl said right)**
+Body (both):
+> I dictate prompts and look away while Claude Code works, so I built a mod that reads each reply aloud the moment it's done.
+>
+> - **No install needed for the voice:** a SpeakIt Panel beside your session reads replies in Claude's own voice and highlights the paragraph it's on. Click any paragraph to hear it from there.
+> - **Developer terms said right:** kubectl, nginx, PostgreSQL, .gitignore. Code blocks are read as "32 lines of TypeScript", not symbol by symbol. Tell Claude a word is wrong and it saves the fix.
+> - **A player above the prompt:** skip by paragraph, pause, speed, the session's last ten replies, and Control-Option-P from any app. Quiet mode if you only want to hear some replies.
+> - Prefer a local voice? It also works with SayIt (free, on your Mac) or the Mac's own voices.
+>
+> Free and open source, macOS. Install:
+> ```
+> /plugin marketplace add cesarnml/speakit
+> /plugin install speakit@speakit
+> ```
+> Repo: https://github.com/cesarnml/speakit
+>
+> I'm the author. Tell me what it mispronounces in your stack.
 
 ## X / Bluesky
-> Claude Code now reads its replies to me, and finally says kubectl right.
-> SpeakIt: a free mod with a little player above the prompt, local voices, and an open dev-pronunciation dictionary. macOS.
-> github.com/cesarnml/speakit  🔊 [video]
-> (tag @callebtc for SayIt; @claudeai)
+> Claude Code now reads its replies to me, in Claude's own voice, and finally says kubectl right.
+>
+> SpeakIt 1.0: a free mod with a player above the prompt, a reading panel you can click to jump around, and an open dictionary for dev terms. macOS.
+>
+> github.com/cesarnml/speakit
+(attach the Panel tour video; tag @claudeai, and @callebtc when SayIt is shown)
 
 ## Thank-you note to SayIt's author (callebtc)
 Contact: no public email (GitHub profile, sayit.sh and the README list none; Discussions are off). Send it as a GitHub issue on callebtc/sayit, or by DM if you find a channel they publish. Don't dig an address out of commit metadata.
