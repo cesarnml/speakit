@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SpeakIt Panel</title>
+<meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Press Start listening once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
+<meta name="speakit-panel-version" content="1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f7f6,#0e1615);--ink:light-dark(#10201d,#e6efed);--card:light-dark(#fff,#15211f);--line:light-dark(#d5e0dd,#26403b);--dim:light-dark(#4e625e,#9db3ae);--teal:#13a08f;--tint:light-dark(#d8f1ec,#123c36);--soft:light-dark(#eef8f6,#172d2a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--teal);color:#fff;padding:20px 20px 18px}
+header div{max-width:760px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+h1{font-size:32px;line-height:1.05;margin:0;font-weight:800}
+#status{font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px}
+#status i{width:10px;height:10px;border-radius:50%;background:#fff;opacity:.5}
+body.reading #status i{opacity:1;animation:p 1.2s ease-in-out infinite}
+@keyframes p{50%{transform:scale(1.6)}}
+@media(prefers-reduced-motion:reduce){body.reading #status i{animation:none}}
+main{max-width:760px;margin:0 auto;padding:20px 16px 32px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+button{font:inherit;font-size:16px;min-height:44px;border-radius:10px;padding:0 18px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+#arm{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:800}
+#arm[hidden]{display:none}
+#reply{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 22px;min-height:40vh}
+#reply p{margin:14px 0;padding:6px 10px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;transition:background .2s}
+#reply p.now{background:var(--tint)}
+#reply span.est{background:var(--soft);box-shadow:0 0 0 2px var(--soft);border-radius:4px}
+#reply p.now span.est{background:light-dark(#b5e6dc,#1c5a51);box-shadow:0 0 0 2px light-dark(#b5e6dc,#1c5a51)}
+#reply .hint{color:var(--dim)}
+footer{max-width:760px;margin:0 auto;padding:0 16px 28px;color:var(--dim);font-size:14px}
+a{color:var(--teal)}
+</style>
+</head>
+<body>
+<header><div><h1>SpeakIt Panel</h1><span id="status" role="status"><i></i><span id="state">Not listening yet</span></span></div></header>
+<main>
+  <div class="bar"><button id="arm" type="button">Start listening</button></div>
+  <section id="reply" aria-live="off"><p class="hint" id="hint">Keep this panel open beside your Claude Code session and press Start listening. Claude's replies are read here. The voice needs one click each time the panel opens.</p></section>
+</main>
+<footer>Replies pass briefly through this panel's private storage and are deleted once read. For a voice that runs on your Mac, with the full player, install <a href="https://github.com/callebtc/sayit">SayIt</a>.</footer>
+<script>
+{
+const CPS = 15, BEAT_MS = 60000, FRESH_MS = 10 * 60000
+const el = id => document.getElementById(id)
+let tts = null, db = null, armed = false, armedAt = 0
+let reply = null, line = -1, posMs = 0, rate = 1, gen = 0, state = 'listening', error = undefined
+const spoken = new Set(), handled = new Set()
+
+function show(text) {
+  el('state').textContent = text
+  document.body.classList.toggle('reading', state === 'reading')
+}
+const label = () => error === 'rate_limited' ? "Claude's voice is busy; try again shortly"
+  : state === 'reading' ? 'Reading' : state === 'paused' ? 'Paused' : 'Listening'
+
+// ── Presence: one document the mod reads to know someone is listening. One write at a time.
+let writing = false, dirty = false
+async function beat(closed) {
+  if (!db || !armed) return
+  if (writing && !closed) { dirty = true; return }
+  writing = true
+  const p = { armedAt, seenAt: Date.now(), state: closed ? 'closed' : state }
+  if (reply) { p.reply = reply.id; p.paragraph = Math.max(0, line); p.paragraphs = reply.lines.length }
+  if (error) p.error = error
+  try { await db.doc('panel/presence').set(p) } catch {}
+  writing = false
+  if (dirty && !closed) { dirty = false; beat() }
+}
+function setState(s) {
+  if (s === state) return
+  state = s
+  show(label())
+  beat()
+}
+
+// ── The reply on screen: one <p> per line, each split into sentence spans for the softer mark.
+function render() {
+  const box = el('reply')
+  box.replaceChildren()
+  reply.lines.forEach((text, i) => {
+    const p = document.createElement('p')
+    for (const s of text.match(/[^.!?]+(?:[.!?]+["')\]]*\s*|$)/g) || [text]) {
+      const span = document.createElement('span')
+      span.textContent = s
+      p.append(span)
+    }
+    p.dataset.i = i
+    box.append(p)
+  })
+}
+function mark() {
+  if (!reply) return
+  const ps = el('reply').querySelectorAll('p')
+  ps.forEach((p, i) => p.classList.toggle('now', i === line))
+  for (const s of el('reply').querySelectorAll('span.est')) s.classList.remove('est')
+  const p = ps[line]
+  if (!p) return
+  let at = posMs / 1000 * CPS * rate
+  for (const s of p.children) {
+    if (at < s.textContent.length || s === p.lastElementChild) { s.classList.add('est'); break }
+    at -= s.textContent.length
+  }
+}
+
+// Reads the reply from line `from` on. A newer reading (gen) makes an older one's end quiet.
+async function read(from) {
+  if (!tts || !reply) return
+  const mine = ++gen
+  line = from
+  posMs = 0
+  mark()
+  error = undefined
+  setState('reading')
+  try {
+    await tts.speak(reply.lines.slice(from).map((text, i) => ({ text, id: String(from + i), rate })))
+    if (mine === gen) setState('listening')
+  } catch (e) {
+    if (mine !== gen) return
+    if (e?.code === 'rate_limited') { error = 'rate_limited'; state = 'listening'; show(label()); beat(); return }
+    setState('listening')
+  }
+}
+
+function take(d) {
+  const lines = Array.isArray(d.lines) ? d.lines.filter(l => typeof l === 'string' && l.trim()) : []
+  if (!lines.length) return
+  reply = { id: String(d.id), lines }
+  if (typeof d.rate === 'number' && d.rate >= 0.7 && d.rate <= 1.5) rate = d.rate
+  render()
+  read(0)
+}
+
+// Replies: speak the newest one not yet spoken; delete it as it starts, and any older one.
+function onReplies(q) {
+  if (!armed || q.metadata.fromCache) return
+  const docs = q.docs.filter(s => s.exists).map(s => ({ ref: s, d: s.data() || {} }))
+  docs.sort((a, b) => (Number(b.d.at) || 0) - (Number(a.d.at) || 0))
+  const [newest, ...older] = docs
+  for (const o of older) db.doc('replies/' + o.ref.id).delete().catch(() => {})
+  if (!newest || spoken.has(newest.ref.id)) return
+  spoken.add(newest.ref.id)
+  db.doc('replies/' + newest.ref.id).delete().catch(() => {})
+  // One left from long ago (a session that closed while it waited) is not read.
+  if ((Number(newest.d.at) || 0) < Date.now() - FRESH_MS) return
+  take(newest.d)
+}
+
+// Commands from the player in Claude Code, oldest first; each acted on once, then deleted.
+function onCommands(q) {
+  if (!armed || q.metadata.fromCache) return
+  const docs = q.docs.filter(s => s.exists && !handled.has(s.id)).map(s => ({ id: s.id, d: s.data() || {} }))
+  docs.sort((a, b) => (Number(a.d.at) || 0) - (Number(b.d.at) || 0))
+  for (const { id, d } of docs) {
+    handled.add(id)
+    db.doc('commands/' + id).delete().catch(() => {})
+    if ((Number(d.at) || 0) >= armedAt) act(d.op, d.value)
+  }
+}
+function act(op, value) {
+  if (!tts) return
+  if (op === 'pause' && state === 'reading') { tts.pause(); setState('paused') }
+  else if (op === 'resume' && state === 'paused') { tts.resume(); setState('reading') }
+  else if (op === 'stop') { gen++; tts.stop(); line = -1; mark(); setState('listening') }
+  else if (op === 'rate' && typeof value === 'number') { rate = Math.min(1.5, Math.max(0.7, value)); tts.setRate(rate); beat() }
+  else if (op === 'skip' && reply && (state === 'reading' || state === 'paused')) {
+    const to = Math.min(reply.lines.length - 1, Math.max(0, line + (value < 0 ? -1 : 1)))
+    if (to !== line || value < 0) { gen++; tts.stop(); read(to) }
+  }
+}
+
+async function arm() {
+  if (armed || !tts || !db) return
+  armed = true
+  armedAt = Date.now()
+  el('arm').hidden = true
+  el('hint').textContent = 'Listening. The next reply from Claude Code is read here.'
+  state = 'listening'
+  show(label())
+  await beat()
+  db.collection('replies').onSnapshot(onReplies, () => show('Lost the connection; reload this panel'))
+  db.collection('commands').onSnapshot(onCommands, () => {})
+  setInterval(() => beat(), BEAT_MS)
+}
+
+el('arm').onclick = arm
+addEventListener('pagehide', () => beat(true))
+
+;(async () => {
+  [tts, db] = await Promise.all([claude.use('tts'), claude.use('db')])
+  if (!tts || !db) {
+    el('arm').hidden = true
+    el('hint').textContent = "The Claude voice isn't available here. Open SpeakIt Panel beside a Claude Code session in the Claude desktop app."
+    show('No voice here')
+    return
+  }
+  tts.onLine(({ id }) => { const n = Number(id); if (Number.isFinite(n)) { line = n; posMs = 0; mark(); beat() } })
+  tts.onPosition(({ ms }) => { posMs = ms; mark() })
+  tts.onState(({ state: s }) => {
+    if (s === 'speaking' && state === 'paused') setState('reading')
+    if (s === 'paused' && state === 'reading') setState('paused')
+  })
+  show('Press Start listening')
+})()
+}
+</script>
+</body>
+</html>

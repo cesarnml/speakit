@@ -99,3 +99,6 @@ export function estimate(
   const line = at === -1 ? Math.max(0, chunks.length - 1) : at
   return { elapsed, duration, line, chunks }
 }
+
+/** The panel page's version (mod/panel/index.html's speakit-panel-version meta). Raise both together. */
+export const PANEL_PAGE_VERSION = 1
