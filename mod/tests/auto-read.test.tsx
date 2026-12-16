@@ -3491,7 +3491,7 @@ test('with SayIt down and a panel set up, the panel reads in Claude’s voice, n
   await clock.settle()
   expect(s.speaks().some(r => /speakit-helper$/.test(r.argv[0] ?? ''))).toBe(false)
   expect(panel.docs.filter(d => d.path.startsWith('replies/'))).toHaveLength(1)
-  expect(s.said).toEqual(['Press Start listening in the panel']) // SayIt being off shows on its head, not as a message
+  expect(s.said).toEqual(['Click anywhere in the panel to hear it']) // SayIt being off shows on its head, not as a message
   s.mode.sayitDown = false // SayIt is back: the next reply is its
   await $.prompt.submit(prompt('composer'))
   await $.turn.complete(reply('Another one.'))

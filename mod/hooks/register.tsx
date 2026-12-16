@@ -19,6 +19,7 @@ import {
   writtenFor,
   mirrorReading,
   panelGoto,
+  panelListening,
   panelStop,
   forgetReply,
   panelBusy,
@@ -1371,9 +1372,15 @@ async function holdForMic($: StateDollar & NotifyHost, note = WAITING_NOTE): Pro
 // The panel deletes a reply's document as it starts speaking it, so a document still there means
 // nobody heard it: a closed panel keeps running but its voice stays silent until it is opened.
 
-const PANEL_NOTE = 'Press Start listening in SpeakIt Panel to hear it' // the Mac's notification, read away from the band
-const PANEL_WAITING = 'Press Start listening in the panel'
+const PANEL_NOTE = 'Click anywhere in SpeakIt Panel to hear it' // the Mac's notification, read away from the band
+const PANEL_WAITING = 'Click anywhere in the panel to hear it'
 const PICKUP_CHECK_MS = 6_000
+
+/** The band's "reply waiting" note, pressed: the panel beside the session, where the click goes. */
+async function showWaitingPanel($: PanelFindHost): Promise<void> {
+  ev($, 'panel: waiting note pressed')
+  if (!(await showPanel($).catch(() => false))) await say($ as unknown as StateDollar, PANEL_FROM_ARTIFACTS, 'waiting')
+}
 const WATCH_EVERY_MS = 5_000
 const WATCH_FOR_MS = 10 * 60_000
 let watchGen = 0
@@ -1788,7 +1795,14 @@ export const register: Register = on => {
     // it and ▤ opens at once instead of failing, publishing, then retrying.
     openOnSend = false
     publishedHere = false // a new session (a /clear, a resume): its Artifacts pane lists nothing yet
-    if (hasPanel()) void publishForPane($ as unknown as PanelFindHost & ClockHost, 'startup').catch(() => undefined)
+    // A panel already open and listening (a reload, or the panel open in another session) is left
+    // as it is: a publish reloads it, and the reload undoes its Start listening. ▤ publishes here
+    // only if this session's pane then needs it.
+    if (hasPanel())
+      void (async () => {
+        if ((await panelListening($ as unknown as PanelHost)) === true) return ev($, 'panel: listening, startup publish skipped')
+        await publishForPane($ as unknown as PanelFindHost & ClockHost, 'startup')
+      })().catch(() => undefined)
     if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // ▤ starts the right colour
     if (hasPanel()) void watchPane($ as unknown as Parameters<typeof watchPane>[0]).catch(() => undefined) // and stays right
     // A reload starts the module over with no follower: take the player down, then follow again
@@ -1868,7 +1882,11 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     if (!e.isMeta && PERSON_ORIGINS.has(e.origin.kind)) {
       session.promptCount += 1
-      if (hasPanel() && !publishedHere) void publishForPane($ as unknown as PanelFindHost & ClockHost, 'prompt').catch(() => undefined)
+      if (hasPanel() && !publishedHere)
+        void (async () => {
+          if ((await panelListening($ as unknown as PanelHost)) === true) return
+          await publishForPane($ as unknown as PanelFindHost & ClockHost, 'prompt')
+        })().catch(() => undefined)
       if (openOnSend) {
         openOnSend = false
         void openAfterSend($ as unknown as PanelFindHost & ClockHost).catch(() => undefined)
@@ -2425,9 +2443,17 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
         {/* What a toast would say, kept in the band's free space until it no longer applies. */}
         {note && (
           <Box key="band-note-line" flexDirection="row" flexShrink={1} minWidth={0} marginLeft={1}>
-            <Box key="band-note" flexShrink={1} minWidth={0}>
-              <Text dimColor wrap="truncate-end">{note.text}</Text>
-            </Box>
+            {note.until === 'waiting' && voice === 'panel' ? (
+              // The reply waits for the panel: a press shows it. The click that lets it speak has to
+              // land in the panel itself (a browser rule), so the note says where.
+              <Button key="band-note" plain label="Show SpeakIt Panel" onPress={() => showWaitingPanel($ as unknown as PanelFindHost)}>
+                <Text color={TEAL} wrap="truncate-end">{note.text}</Text>
+              </Button>
+            ) : (
+              <Box key="band-note" flexShrink={1} minWidth={0}>
+                <Text dimColor wrap="truncate-end">{note.text}</Text>
+              </Box>
+            )}
             {/* Every message can be dismissed; one that still applies comes back only when its situation starts again. */}
             <Button key="band-note-dismiss" plain dimColor label="Dismiss" onPress={() => unsay($, note.until)}>
               <Text dimColor>{' ×'}</Text>

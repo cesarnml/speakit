@@ -78,6 +78,15 @@ export function isLive(p: Presence | undefined, now: number): boolean {
   return p !== undefined && p.state !== 'closed' && now - p.seenAt <= LIVE_MS
 }
 
+/** Whether a panel window is open and listening now; undefined when the panel can't be read. */
+export async function panelListening(h: PanelHost): Promise<boolean | undefined> {
+  try {
+    return isLive(await presence(h), await h.clock.now())
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Where the panel is likely to be, `playedMs` of wall-clock time into a reply read at `rate`.
  * Times are seconds of audio at 1× (the Playback convention); chunks index the lines joined by
@@ -105,7 +114,7 @@ export function estimate(
 }
 
 /** The panel page's version (mod/panel/index.html's speakit-panel-version meta). Raise both together. */
-export const PANEL_PAGE_VERSION = 9
+export const PANEL_PAGE_VERSION = 10
 
 // ── The networked part: the voice SpeakIt drives, through the panel's database ──────────────
 // SayIt and the Mac voice answer speak, jobs, status, stop and control as processes; the panel

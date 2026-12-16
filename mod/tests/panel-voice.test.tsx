@@ -38,7 +38,7 @@ test('with no SayIt and a live panel, a finished reply is written as lines and t
   await ui.unmount()
 })
 
-test('with the panel not live, the reply waits with "Press Start listening in SpeakIt Panel to hear it" and plays once the panel arms', async ($, on) => {
+test('with the panel not live, the reply waits with "Click anywhere in SpeakIt Panel to hear it" and plays once the panel arms', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on)
   w.presence(clock.now() - 200_000) // last seen long ago
@@ -47,7 +47,7 @@ test('with the panel not live, the reply waits with "Press Start listening in Sp
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(w.replies()).toHaveLength(1) // still written: arming the panel plays it
-  expect(w.notes).toEqual([{ text: 'Press Start listening in SpeakIt Panel to hear it', key: 'reply-waiting' }])
+  expect(w.notes).toEqual([{ text: 'Click anywhere in SpeakIt Panel to hear it', key: 'reply-waiting' }])
   expect(JSON.stringify(await ui.find({ key: 'reply-waiting' }))).toContain('Reply waiting')
   expect(await isPlaying(ui)).toBe(false)
 
@@ -73,7 +73,7 @@ test('a reply the panel never picks up is held as waiting after the check', asyn
   await clock.advance(6_000)
   await clock.settle()
   expect(w.replies()).toHaveLength(1)
-  expect(w.notes).toEqual([{ text: 'Press Start listening in SpeakIt Panel to hear it', key: 'reply-waiting' }])
+  expect(w.notes).toEqual([{ text: 'Click anywhere in SpeakIt Panel to hear it', key: 'reply-waiting' }])
   expect(await isPlaying(ui)).toBe(false)
   // Opened again, the panel plays it by itself; the band follows.
   w.pickUp()
@@ -128,9 +128,9 @@ test('nothing is read from the panel while idle', async ($, on) => {
   await $.session.start(start())
   const ui = await $.ui.mount(band())
   await clock.settle()
-  // As the session starts: is the panel still there (Task 6), and its page published into this
-  // session so the Artifacts pane can show it. Nothing more until a reply.
-  expect(panelCalls(w).map(c => c.tool)).toEqual(['get_artifact', 'get_artifact', 'publish_version', 'declare_capabilities'])
+  // As the session starts: is the panel still there (Task 6), and is it listening. It is, so its
+  // page is not published again (that would reload it and undo its click). Nothing more until a reply.
+  expect(panelCalls(w).map(c => c.tool)).toEqual(['get_artifact', 'db_get'])
   await $.turn.complete(reply('Short.'))
   await clock.settle()
   w.pickUp()
@@ -464,7 +464,7 @@ test('▶ on a waiting reply opens the panel beside the session and says what to
   // Shown on the first try: the panel was published into this session as it started.
   expect(w.calls.filter(c => c.tool === 'show_pane')).toHaveLength(1)
   expect(w.view.open).toBe(true)
-  expect(w.said.at(-1)).toBe('Press Start listening in the panel')
+  expect(w.said.at(-1)).toBe('Click anywhere in the panel to hear it')
   expect(w.replies()).toHaveLength(1) // not sent twice
   await ui.unmount()
 })
@@ -524,13 +524,13 @@ test('a lasting message shows again from under a newer one-off once that is dism
   await $.turn.complete(reply(STORY)) // waits for the panel: its message lasts
   await clock.settle()
   const note = async () => JSON.stringify((await ui.find({ key: 'band-note' })) ?? null)
-  expect(await note()).toContain('Press Start listening')
+  expect(await note()).toContain('Click anywhere in the panel')
   await ui.press({ key: 'report' }) // a one-off on top
   await clock.settle()
-  expect(await note()).not.toContain('Press Start listening')
+  expect(await note()).not.toContain('Click anywhere in the panel')
   await ui.press({ key: 'band-note-dismiss' })
   await clock.settle()
-  expect(await note()).toContain('Press Start listening')
+  expect(await note()).toContain('Click anywhere in the panel')
   await ui.unmount()
 })
 
@@ -598,4 +598,18 @@ test('a reply that lands before the session start finishes (a reload) still goes
   await $.turn.complete(reply(STORY)) // the mod just reloaded: no session start has looked for a voice yet
   await clock.settle()
   expect(w.replies()).toHaveLength(1)
+})
+
+test('the waiting note is a button that shows the panel beside the session', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply('Short.'))
+  await clock.settle()
+  expect(w.view.open).toBe(false)
+  await ui.press({ key: 'band-note' })
+  await clock.settle()
+  expect(w.view.open).toBe(true)
+  await ui.unmount()
 })

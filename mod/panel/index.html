@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
-<meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Press Start listening once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="9">
+<meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Click it once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
+<meta name="speakit-panel-version" content="10">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -34,7 +34,8 @@ main{max-width:760px;margin:0 auto;padding:20px 16px 32px}
 button{font:inherit;font-size:16px;min-height:44px;border-radius:10px;padding:0 18px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 button:focus-visible,a:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
 #arm{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:800}
-#arm[hidden]{display:none}
+#arm[hidden],#ahead[hidden]{display:none}
+#ahead{margin:0;color:var(--dim);font-size:15px}
 #reply{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 22px;min-height:40vh}
 #reply p{margin:14px 0;padding:6px 12px;white-space:pre-wrap;overflow-wrap:anywhere;transition:color .25s,box-shadow .25s}
 /* One green only: the paragraph being read keeps full ink and a teal rule; the rest steps back;
@@ -50,8 +51,8 @@ a{color:var(--teal)}
 <body>
 <header><div><h1 aria-label="SpeakIt Panel"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="in"><rect x="12" y="18" width="40" height="20"/></clipPath></defs><path d="M12 9h40a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H29l-11 9v-9h-6a8 8 0 0 1-8-8V17a8 8 0 0 1 8-8z" fill="#13a08f"/><path class="still" d="M15 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><g clip-path="url(#in)"><path class="move" d="M-2 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g></svg><span aria-hidden="true">Speak<span class="it">It</span></span><span class="panel" aria-hidden="true">Panel</span></h1><span id="status" role="status"><i></i><span id="state">Not listening yet</span></span></div></header>
 <main>
-  <div class="bar"><button id="arm" type="button">Start listening</button></div>
-  <section id="reply" aria-live="off"><p class="hint" id="hint">Keep this panel open beside your Claude Code session. With SayIt, replies show here as SayIt reads them. Without SayIt, press Start listening and they're read here in Claude's voice; the voice needs one click each time the panel opens.</p></section>
+  <div class="bar"><button id="arm" type="button">Start listening</button><p id="ahead" hidden>Reading along with SayIt. Click anywhere here once, so Claude's voice can take over if SayIt stops.</p></div>
+  <section id="reply" aria-live="off"><p class="hint" id="hint">Keep this panel open beside your Claude Code session. With SayIt, replies show here as SayIt reads them. Without SayIt, they're read here in Claude's voice: click anywhere in this panel once each time it opens (the browser lets a page speak only after a click in it).</p></section>
 </main>
 <footer>Replies pass briefly through this panel's private storage and are deleted once read. For a natural voice that runs on your Mac, install <a href="https://sayit.sh/">SayIt</a>.</footer>
 <script>
@@ -268,8 +269,26 @@ function onReading(q) {
   if (follow.state === 'stopped') { follow.shown = -1; markAlong(-1) } else alongTick()
 }
 function alongState() {
-  el('state').textContent = follow.state === 'playing' ? 'Reading with SayIt' : follow.state === 'paused' ? 'Paused' : armed ? 'Listening' : 'Press Start listening'
+  el('state').textContent = follow.state === 'playing' ? 'Reading with SayIt' : follow.state === 'paused' ? 'Paused' : armed ? 'Listening' : 'Reading along with SayIt'
   document.body.classList.toggle('reading', follow.state === 'playing')
+  armUi()
+}
+
+// Before the first click: under SayIt the button steps back for a quiet line (the click still
+// counts, anywhere); a reply waiting for Claude's voice, or no SayIt seen, shows the button.
+let waitingHere = false
+function armUi() {
+  if (armed || aside || !tts || !db) { el('ahead').hidden = true; return }
+  const quiet = sawSayIt && !waitingHere
+  el('arm').hidden = quiet
+  el('ahead').hidden = !quiet
+  if (waitingHere) {
+    el('arm').textContent = 'Hear the waiting reply'
+    show('Reply waiting: click anywhere')
+  } else {
+    el('arm').textContent = 'Start listening'
+    if (!follow || follow.state !== 'playing') show(sawSayIt ? 'Reading along with SayIt' : 'Click anywhere to listen')
+  }
 }
 const SENTENCES = /[^.!?]+(?:[.!?]+["')\]]*\s*|$)/g
 // Each span carries the stretch of SayIt's text (`from`, `to`) it stands for: the highlight finds
@@ -397,6 +416,7 @@ async function arm() {
   aside = false
   armedAt = Date.now()
   el('arm').hidden = true
+  el('ahead').hidden = true
   hint.textContent = 'Listening. The next reply from Claude Code is read here.'
   if (!hint.isConnected) el('reply').replaceChildren(hint)
   state = 'listening'
@@ -412,6 +432,13 @@ async function arm() {
 }
 
 el('arm').onclick = arm
+// Any click in the panel lets its voice speak, so any click counts as Start listening: the reply's
+// text, the empty space, the button. Not while another window has the voice (Listen here moves it),
+// and not on a link.
+addEventListener('click', e => {
+  if (armed || aside || (e.target instanceof Element && e.target.closest('a, button'))) return
+  arm()
+})
 addEventListener('pagehide', () => beat(true))
 // Closing the panel sends no event, so a closed panel tries its waiting reply again now and then.
 setInterval(() => { if (asleep) pick() }, RETRY_MS)
@@ -438,7 +465,13 @@ setInterval(() => { if (asleep) pick() }, RETRY_MS)
     if (s === 'speaking' && state === 'paused') setState('reading')
     if (s === 'paused' && state === 'reading') setState('paused')
   })
-  if (!sawSayIt) show('Press Start listening')
+  // Before the first click, a reply waiting for this panel brings the button forward.
+  db.collection('replies').onSnapshot(q => {
+    if (q.metadata.fromCache) return
+    waitingHere = q.docs.some(x => x.exists)
+    armUi()
+  }, () => {})
+  armUi()
 })()
 }
 </script>
