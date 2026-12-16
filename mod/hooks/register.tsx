@@ -14,6 +14,8 @@ import {
   PANEL_RATES,
   PanelNotArmed,
   currentReply,
+  hasPanel,
+  mirrorReading,
   panelGoto,
   forgetReply,
   panelBusy,
@@ -236,6 +238,7 @@ async function syncBar($: StateDollar & ClockHost): Promise<void> {
   const rate = session.audioRate
   const elapsed = Math.min(cur.elapsed, cur.duration)
   session.anchor = { elapsed, at: now, isPlaying, rate, duration: cur.duration }
+  readAlong($)
   const seq = (session.barSeq += 1)
   await update($, bar, (): Bar => ({
     fraction: Math.min(1, elapsed / cur.duration),
@@ -246,6 +249,45 @@ async function syncBar($: StateDollar & ClockHost): Promise<void> {
     duration: cur.duration,
     rate,
   }))
+}
+
+// ── The panel reads along with SayIt ──────────────────────────────────────────────────────────
+// Each time the band re-anchors (a start, pause, seek, speed, a longer reply as SayIt makes more),
+// the panel gets where the reply is; its own clock counts on from there. Steady play writes
+// nothing. The first write for a reply carries SayIt's text and sentence timings.
+
+const along = {
+  key: undefined as string | undefined, // the reply the panel shows: kept across re-speaks of it
+  sent: undefined as { key: string; state: string; elapsed: number; at: number; rate: number; textKey: string } | undefined,
+  chain: Promise.resolve() as Promise<unknown>,
+}
+
+/** Sends the anchor to the panel when it says something new. Writes go one at a time, in order. */
+function readAlong($: unknown): void {
+  const a = session.anchor
+  const text = session.reply
+  if (voice !== 'sayit' || !hasPanel() || !a || !text) return
+  const key = (along.key ??= `r${a.at}`)
+  const state = a.isPlaying ? 'playing' : 'paused'
+  const textKey = `${text.text.length}:${text.chunks.length}`
+  const last = along.sent?.key === key ? along.sent : undefined
+  if (last && last.state === state && Math.abs(last.rate - a.rate) < 0.01 && last.textKey === textKey) {
+    const counted = last.elapsed + (state === 'playing' ? ((a.at - last.at) / 1000) * last.rate : 0)
+    if (Math.abs(counted - a.elapsed) < 1) return // where the panel's clock already has it
+  }
+  along.sent = { key, state, elapsed: a.elapsed, at: a.at, rate: a.rate, textKey }
+  const data: Record<string, unknown> = { reply: key, state, elapsed: a.elapsed, duration: a.duration, rate: a.rate, at: a.at }
+  if (last?.textKey !== textKey) Object.assign(data, { text: text.text, chunks: text.chunks })
+  along.chain = along.chain.then(() => mirrorReading($ as unknown as PanelHost, a.at, data)).catch(() => undefined)
+}
+
+/** The reading ended: the panel stops following it. */
+function readAlongStopped(at: number, $: unknown): void {
+  const last = along.sent
+  along.key = undefined
+  if (!last || last.state === 'stopped' || !hasPanel()) return
+  along.sent = { ...last, state: 'stopped' }
+  along.chain = along.chain.then(() => mirrorReading($ as unknown as PanelHost, at, { reply: last.key, state: 'stopped', at })).catch(() => undefined)
 }
 
 /** Where the reply is at `now` (ms), counted on from anchor `a`, up to its end. */
@@ -456,6 +498,8 @@ async function followRecorded($: Host & StoreHost & StateDollar & ClockHost, id:
 
 /** Takes the player away at once, when this session stops or loses the reply. */
 async function endPlayer($: StateDollar): Promise<void> {
+  if (along.sent && along.sent.state !== 'stopped') readAlongStopped(await ($ as unknown as ClockHost).clock.now(), $)
+  else along.key = undefined
   session.generation++
   session.watching = undefined
   session.title = undefined
@@ -1406,7 +1450,7 @@ export const register: Register = on => {
     await update($, hasSayIt, () => found)
     void trimLog($ as unknown as Parameters<typeof trimLog>[0]).catch(() => undefined)
     ev($, `start: voice ${voice ?? 'none'}, auto-read ${isOn ? 'on' : 'off'}`)
-    if (voice === 'panel') void ensurePanelCurrent($ as unknown as PanelFindHost).catch(() => undefined)
+    if (hasPanel()) void ensurePanelCurrent($ as unknown as PanelFindHost).catch(() => undefined) // with any voice: SayIt's reads along
     // A reload starts the module over with no follower: take the player down, then follow again
     // a job the last load was following, if SayIt still has it live.
     const kept = await read($, following)

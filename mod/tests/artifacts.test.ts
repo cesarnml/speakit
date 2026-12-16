@@ -127,6 +127,7 @@ test('the panel declaration is owner-only on all three paths', async () => {
           { path: 'replies', read: 'owner', write: 'owner' },
           { path: 'commands', read: 'owner', write: 'owner' },
           { path: 'panel', read: 'owner', write: 'owner' },
+      { path: 'reading', read: 'owner', write: 'owner' },
         ],
       },
     },

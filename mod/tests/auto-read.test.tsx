@@ -3257,3 +3257,90 @@ test('without the artifact tools (the terminal), the band has no SpeakIt Panel b
   expect(await ui.find({ key: 'open-panel' })).toBeUndefined()
   await ui.unmount()
 })
+
+// ── The panel follows SayIt ───────────────────────────────────────────────────────────────────
+
+/** A SpeakIt Panel beside the SayIt fake: the artifact tools answer, and its writes are kept. */
+function withPanel(on: TestOn, s: ReturnType<typeof fake>) {
+  s.store.set('panel', { slug: 'panel-slug', pageVersion: 3, url: 'https://claude.ai/artifact/PANEL' })
+  const docs: { path: string; data: Record<string, unknown> }[] = []
+  const tools: string[] = []
+  on('mcp.connect', () => ({ value: { isConnected: true, server: 'claude-artifacts' } as never }))
+  on('mcp.call', (_, e) => {
+    const a = e.args as { slug?: string; ops?: { op: string; path: string; data?: Record<string, unknown> }[] }
+    const text = (t: string) => ({ value: { content: [{ type: 'text', text: t }] } as never })
+    tools.push(e.tool)
+    if (e.tool === 'get_artifact') return text(JSON.stringify({ slug: a.slug, title: 'SpeakIt Panel', version: 'v1', url: 'https://claude.ai/artifact/PANEL' }))
+    if (e.tool === 'db_write') {
+      for (const op of a.ops ?? []) if (op.op === 'set') docs.push({ path: op.path, data: op.data ?? {} })
+      return text('{"results":[{}]}')
+    }
+    return { value: { content: [{ type: 'text', text: `no ${e.tool}` }], isError: true } as never }
+  })
+  return { reading: () => docs.filter(d => d.path.startsWith('reading/')).map(d => d.data), docs, tools }
+}
+
+test('with SayIt and a panel, a reading writes its text once and then only its changes', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(1) // SayIt reads it
+  const first = panel.reading()[0]
+  expect(first).toMatchObject({ state: 'playing', text: STORY, rate: 1 })
+  expect((first?.chunks as unknown[]).length).toBeGreaterThan(0)
+  const written = panel.reading().length
+  for (let t = 1; t <= 5; t++) {
+    s.audio.get('job-1')!.elapsed = t // steady play: SayIt's audio moves with the clock
+    await clock.advance(1_000)
+  }
+  await clock.settle()
+  expect(panel.reading()).toHaveLength(written)
+  await press(ui, 'play-pause')
+  await clock.settle()
+  const paused = panel.reading().at(-1)
+  expect(paused).toMatchObject({ state: 'paused', reply: first?.reply })
+  expect(paused?.text).toBeUndefined() // the text went once
+  expect(panel.docs.some(d => d.path.startsWith('replies/'))).toBe(false) // the panel doesn't speak
+  await ui.unmount()
+})
+
+test('a stop under SayIt tells the panel', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  await press(ui, 'stop')
+  await clock.settle()
+  expect(panel.reading().at(-1)).toMatchObject({ state: 'stopped' })
+  await ui.unmount()
+})
+
+test('without a panel, SayIt readings write nothing', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  s.store.delete('panel')
+  s.mode.answer = 'Not now'
+  await $.session.start(start())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(panel.reading()).toEqual([])
+})
+
+test('under SayIt too, an older panel page is brought up to date as the session starts', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  s.store.set('panel', { slug: 'panel-slug', pageVersion: 1, url: 'https://claude.ai/artifact/PANEL' })
+  on('fs.read', (_, e) => (e.path.endsWith('/panel/index.html') ? { value: '<!DOCTYPE html>' as never } : (() => { throw new Error('ENOENT') })()))
+  await $.session.start(start())
+  await clock.settle()
+  expect(panel.tools).toContain('publish_version')
+})

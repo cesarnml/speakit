@@ -105,7 +105,7 @@ export function estimate(
 }
 
 /** The panel page's version (mod/panel/index.html's speakit-panel-version meta). Raise both together. */
-export const PANEL_PAGE_VERSION = 2
+export const PANEL_PAGE_VERSION = 3
 
 // ── The networked part: the voice SpeakIt drives, through the panel's database ──────────────
 // SayIt and the Mac voice answer speak, jobs, status, stop and control as processes; the panel
@@ -155,6 +155,19 @@ export class PanelNotArmed extends Error {
     super('SpeakIt Panel is not listening')
     this.job = job
   }
+}
+
+/** Whether a panel is set up (with any voice). */
+export function hasPanel(): boolean {
+  return slug !== undefined
+}
+
+/**
+ * Under SayIt, the panel reads along: one small document each time the reading's place changes
+ * (`reading/m<at>-<seq>`); the panel counts on from it by its own clock.
+ */
+export async function mirrorReading(h: McpHost, at: number, data: Record<string, unknown>): Promise<void> {
+  await dbCreate(h, need(), `reading/m${at}-${++seq}`, data)
 }
 
 function need(): string {

@@ -158,7 +158,7 @@ const owner = (path: string) => ({ path, read: 'owner', write: 'owner' })
 
 /** Declares the voice and the panel's database, readable and writable by the owner alone. */
 export async function declarePanel(h: McpHost, slug: string, baseVersion: string): Promise<{ version: string }> {
-  const capabilities = { tts: {}, db: { rules: [owner('replies'), owner('commands'), owner('panel')] } }
+  const capabilities = { tts: {}, db: { rules: [owner('replies'), owner('commands'), owner('panel'), owner('reading')] } }
   const { summary } = parseAnswer(await call(h, 'declare_capabilities', { slug, base_version: baseVersion, capabilities }))
   return { version: need(str(summary.version), 'version') }
 }

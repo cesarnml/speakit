@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Press Start listening once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="2">
+<meta name="speakit-panel-version" content="3">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -51,7 +51,7 @@ a{color:var(--teal)}
 <header><div><h1 aria-label="SpeakIt Panel"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="in"><rect x="12" y="18" width="40" height="20"/></clipPath></defs><path d="M12 9h40a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H29l-11 9v-9h-6a8 8 0 0 1-8-8V17a8 8 0 0 1 8-8z" fill="#13a08f"/><path class="still" d="M15 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><g clip-path="url(#in)"><path class="move" d="M-2 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g></svg><span aria-hidden="true">Speak<span class="it">It</span></span><span class="panel" aria-hidden="true">Panel</span></h1><span id="status" role="status"><i></i><span id="state">Not listening yet</span></span></div></header>
 <main>
   <div class="bar"><button id="arm" type="button">Start listening</button></div>
-  <section id="reply" aria-live="off"><p class="hint" id="hint">Keep this panel open beside your Claude Code session and press Start listening. Claude's replies are read here. The voice needs one click each time the panel opens.</p></section>
+  <section id="reply" aria-live="off"><p class="hint" id="hint">Keep this panel open beside your Claude Code session. With SayIt, replies show here as SayIt reads them. Without SayIt, press Start listening and they're read here in Claude's voice; the voice needs one click each time the panel opens.</p></section>
 </main>
 <footer>Replies pass briefly through this panel's private storage and are deleted once read. For a natural voice that runs on your Mac, install <a href="https://sayit.sh/">SayIt</a>.</footer>
 <script>
@@ -173,6 +173,7 @@ function started() {
 function take(id, d) {
   const lines = Array.isArray(d.lines) ? d.lines.filter(l => typeof l === 'string' && l.trim()) : []
   if (!lines.length) return db.doc('replies/' + id).delete().catch(() => {})
+  if (follow) { clearInterval(followTimer); follow = null }
   reply = { id, lines }
   pending = id
   if (typeof d.rate === 'number' && d.rate >= 0.7 && d.rate <= 1.5) rate = d.rate
@@ -231,6 +232,78 @@ function act(op, value) {
   }
 }
 
+// ── Reading along with SayIt. The mod sends where the reply is each time that changes (a start,
+// pause, seek, speed); this page counts on from there by its own clock and marks the sentence SayIt
+// is saying, from SayIt's own timings. It doesn't speak, and needs no Start listening.
+let follow = null, followTimer = 0, sawSayIt = false
+function onReading(q) {
+  if (q.metadata.fromCache) return
+  const docs = q.docs.filter(x => x.exists).map(x => ({ id: x.id, d: x.data() || {} }))
+  docs.sort((a, b) => (Number(b.d.at) || 0) - (Number(a.d.at) || 0))
+  const newest = docs[0]
+  if (!newest) return
+  const key = newest.d.reply
+  const carrier = docs.find(x => x.d.reply === key && typeof x.d.text === 'string')
+  // Kept: the newest, and the one with this reply's text. The rest go.
+  for (const x of docs) if (x !== newest && x !== carrier) db.doc('reading/' + x.id).delete().catch(() => {})
+  if (!carrier || !Array.isArray(carrier.d.chunks)) return
+  if (state === 'reading' || state === 'paused') return // Claude's voice is reading here: it wins
+  sawSayIt = true
+  el('arm').hidden = true
+  if (!follow || follow.key !== key || follow.textKey !== carrier.id) {
+    reply = null
+    follow = { key, textKey: carrier.id, chunks: carrier.d.chunks, spans: renderAlong(carrier.d.text, carrier.d.chunks), shown: -1 }
+  }
+  Object.assign(follow, { state: newest.d.state, elapsed: Number(newest.d.elapsed) || 0, at: Number(newest.d.at) || Date.now(), rate: Number(newest.d.rate) || 1 })
+  clearInterval(followTimer)
+  if (follow.state === 'playing') followTimer = setInterval(alongTick, 250)
+  el('state').textContent = follow.state === 'playing' ? 'Reading with SayIt' : follow.state === 'paused' ? 'Paused' : 'Listening'
+  document.body.classList.toggle('reading', follow.state === 'playing')
+  if (follow.state === 'stopped') { follow.shown = -1; markAlong(-1) } else alongTick()
+}
+function renderAlong(text, chunks) {
+  const box = el('reply')
+  box.replaceChildren()
+  shown = null
+  const spans = [], paras = [], gap = /\n\s*\n/g
+  let start = 0, m
+  while ((m = gap.exec(text))) { paras.push([start, m.index]); start = m.index + m[0].length }
+  paras.push([start, text.length])
+  for (const [a, b] of paras) {
+    if (!text.slice(a, b).trim()) continue
+    const p = document.createElement('p')
+    let at = a
+    chunks.forEach((c, i) => {
+      const from = Math.max(a, c.textStart), to = Math.min(b, c.textEnd)
+      if (to <= from) return
+      if (from > at) p.append(text.slice(at, from))
+      const span = document.createElement('span')
+      span.textContent = text.slice(from, to)
+      p.append(span)
+      spans.push({ el: span, i, p })
+      at = to
+    })
+    if (at < b) p.append(text.slice(at, b))
+    box.append(p)
+  }
+  return spans
+}
+function alongTick() {
+  const f = follow
+  if (!f) return
+  const t = f.state === 'playing' ? f.elapsed + (Date.now() - f.at) / 1000 * f.rate : f.elapsed
+  let i = f.chunks.findIndex(c => t < c.audioEnd)
+  if (i === -1) i = f.chunks.length - 1
+  if (i !== f.shown) { f.shown = i; markAlong(i) }
+}
+function markAlong(i) {
+  const now = follow ? follow.spans.filter(x => x.i === i) : []
+  for (const p of el('reply').querySelectorAll('p')) p.classList.toggle('now', now.length > 0 && p === now[0].p)
+  for (const x of el('reply').querySelectorAll('span.est')) x.classList.remove('est')
+  for (const x of now) x.el.classList.add('est')
+  if (now[0]) inView(now[0].p)
+}
+
 async function arm() {
   if (armed || !tts || !db) return
   armed = true
@@ -252,6 +325,13 @@ setInterval(() => { if (asleep) pick() }, RETRY_MS)
 
 ;(async () => {
   [tts, db] = await Promise.all([claude.use('tts'), claude.use('db')])
+  if (db) db.collection('reading').onSnapshot(onReading, () => {})
+  if (!tts && db) {
+    el('arm').hidden = true
+    el('hint').textContent = 'Replies SayIt reads show here as they are read.'
+    show('Waiting for a reply')
+    return
+  }
   if (!tts || !db) {
     el('arm').hidden = true
     el('hint').textContent = "The Claude voice isn't available here. Open SpeakIt Panel beside a Claude Code session in the Claude desktop app."
@@ -265,7 +345,7 @@ setInterval(() => { if (asleep) pick() }, RETRY_MS)
     if (s === 'speaking' && state === 'paused') setState('reading')
     if (s === 'paused' && state === 'reading') setState('paused')
   })
-  show('Press Start listening')
+  if (!sawSayIt) show('Press Start listening')
 })()
 }
 </script>
