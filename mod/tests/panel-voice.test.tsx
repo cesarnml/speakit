@@ -142,7 +142,7 @@ test('nothing is read from the panel while idle', async ($, on) => {
   await ui.unmount()
 })
 
-test('the artifacts server failing shows a toast and the next reply picks the voice again', async ($, on) => {
+test('the artifacts server failing says so on the band and the next reply picks the voice again', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on)
   w.presence(clock.now())
@@ -190,7 +190,7 @@ test('stop, pause and speed reach the panel as commands', async ($, on) => {
   await ui.unmount()
 })
 
-test('a busy voice reported by the panel shows one toast', async ($, on) => {
+test('a busy voice reported by the panel says so once on the band', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on)
   w.presence(clock.now())
@@ -202,7 +202,7 @@ test('a busy voice reported by the panel shows one toast', async ($, on) => {
   w.presence(clock.now(), { state: 'listening', reply: id, error: 'rate_limited' })
   await clock.advance(30_000)
   await clock.settle()
-  expect(w.said).toEqual(["Claude's voice is busy; try again shortly"])
+  expect(w.said).toEqual(['Claude’s voice is busy: try again soon'])
 })
 
 test('with the panel the band shows the bar and time, and the skip buttons move by paragraph', async ($, on) => {
@@ -430,7 +430,7 @@ test('▶ on a waiting reply opens the panel beside the session and says what to
   await ui.press({ key: 'play-pause' })
   await clock.settle()
   expect(w.calls.filter(c => c.server === 'ccd_view')).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }])
-  expect(w.said.at(-1)).toBe('Press Start listening in SpeakIt Panel to hear it')
+  expect(w.said.at(-1)).toBe('Press Start listening in the panel')
   expect(w.replies()).toHaveLength(1) // not sent twice
   await ui.unmount()
 })

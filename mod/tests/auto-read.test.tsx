@@ -332,7 +332,7 @@ test('with auto-read off, replies stay silent', async ($, on) => {
   expect(s.speaks().length).toBe(0)
 })
 
-test('SayIt refusing a reply, or answering garbage, is silent: no toast, no job recorded', async ($, on) => {
+test('SayIt refusing a reply, or answering garbage, is silent: no message, no job recorded', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on, { speak: 'refuse' })
   await $.session.start(start())
@@ -662,7 +662,7 @@ test('without SayIt or the helper: the chip says so, replies start no process, a
   await ui.unmount()
 })
 
-test('SayIt removed mid-session: one toast, the chip updates, and later replies start nothing', async ($, on) => {
+test('SayIt removed mid-session: one message, the chip updates, and later replies start nothing', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on, { speak: 'throw' })
   await $.session.start(start())
@@ -881,7 +881,7 @@ test('a Mac voice that cannot start says so once, instead of staying silent', as
   await clock.settle()
   await $.turn.complete(reply('two'))
   await clock.settle()
-  expect(s.said).toEqual([expect.stringContaining('could not start the Mac')])
+  expect(s.said).toEqual(['Mac voice failed: see voice.log'])
 })
 
 test('with SayIt installed but not running, the Mac voice reads instead, and says why once', async ($, on) => {
@@ -896,7 +896,7 @@ test('with SayIt installed but not running, the Mac voice reads instead, and say
   await $.turn.complete(reply('Another one.'))
   await clock.settle()
   expect(s.speaks().at(-1)?.argv[0]).toMatch(/\/helper\/speakit-helper$/)
-  expect(s.said).toEqual([expect.stringContaining('SayIt isn’t running')])
+  expect(s.said).toEqual([expect.stringContaining('SayIt is off')])
 })
 
 test('with SayIt not running and no Mac voice to fall back on, it says so once', async ($, on) => {
@@ -909,7 +909,7 @@ test('with SayIt not running and no Mac voice to fall back on, it says so once',
   await clock.settle()
   await $.turn.complete(reply('two'))
   await clock.settle()
-  expect(s.said).toEqual([expect.stringContaining('SayIt isn’t running')])
+  expect(s.said).toEqual([expect.stringContaining('SayIt is off')])
 })
 
 test('with SayIt installed, the Mac voice is never used', async ($, on) => {
@@ -3393,7 +3393,7 @@ test('Set up under SayIt makes the panel and the next reading follows in it', as
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(s.store.get('panel')).toMatchObject({ slug: 'made-1' })
-  expect(s.said).toEqual(['SpeakIt Panel is in the Artifacts pane beside your session: it reads along with SayIt'])
+  expect(s.said).toEqual(['Panel ready: it reads along with SayIt'])
   expect(panel.tools).toContain('show_pane')
   await $.prompt.submit(prompt('composer'))
   await $.turn.complete(reply('Another one.'))
@@ -3482,7 +3482,7 @@ test('with SayIt down and a panel set up, the panel reads in Claude’s voice, n
   await clock.settle()
   expect(s.speaks().some(r => /speakit-helper$/.test(r.argv[0] ?? ''))).toBe(false)
   expect(panel.docs.filter(d => d.path.startsWith('replies/'))).toHaveLength(1)
-  expect(s.said).toEqual([expect.stringContaining('SpeakIt Panel reads in Claude’s voice'), 'Press Start listening in SpeakIt Panel to hear it'])
+  expect(s.said).toEqual(['SayIt is off: reading in SpeakIt Panel', 'Press Start listening in the panel'])
   s.mode.sayitDown = false // SayIt is back: the next reply is its
   await $.prompt.submit(prompt('composer'))
   await $.turn.complete(reply('Another one.'))
@@ -3491,7 +3491,7 @@ test('with SayIt down and a panel set up, the panel reads in Claude’s voice, n
   expect(s.speaks().at(-1)?.stdin).toBe('Another one.')
 })
 
-test('a message shows on the band, stays, and a click on a one-off note clears it', async ($, on) => {
+test('a message shows on the band, stays, and its × clears it', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
@@ -3504,7 +3504,7 @@ test('a message shows on the band, stays, and a click on a one-off note clears i
   await clock.advance(60_000) // no toast's few seconds: still there a minute on
   await clock.settle()
   expect(JSON.stringify(await ui.find({ key: 'band-note' }))).toContain(s.said[0]!.slice(0, 20))
-  await press(ui, 'band-note')
+  await press(ui, 'band-note-dismiss')
   await clock.settle()
   expect(await ui.find({ key: 'band-note' })).toBeUndefined()
   await ui.unmount()
@@ -3519,13 +3519,13 @@ test('a situation message stays until it no longer applies, and shows again from
   await $.turn.complete(reply(STORY))
   await clock.settle()
   const note = async () => JSON.stringify((await ui.find({ key: 'band-note' })) ?? null)
-  expect(await note()).toContain('SayIt isn’t running')
+  expect(await note()).toContain('SayIt is off')
   await press(ui, 'report') // a one-off note on top
   await clock.settle()
-  expect(await note()).not.toContain('SayIt isn’t running')
-  await press(ui, 'band-note') // cleared: the situation shows again
+  expect(await note()).not.toContain('SayIt is off')
+  await press(ui, 'band-note-dismiss') // cleared: the situation shows again
   await clock.settle()
-  expect(await note()).toContain('SayIt isn’t running')
+  expect(await note()).toContain('SayIt is off')
   s.mode.sayitDown = false // SayIt is back: the next reply clears it
   await $.prompt.submit(prompt('composer'))
   await $.turn.complete(reply('Another one.'))

@@ -92,7 +92,7 @@ const RATE_SETTLE_MS = 500 // a speed is applied once the clicks stop for this l
 const PERSON_ORIGINS = new Set(['composer', 'bridge', 'sdk'])
 
 const SAYIT_SITE = 'https://sayit.sh'
-const GET_SAYIT = 'SpeakIt reads replies aloud with SayIt, which is not installed: sayit.sh'
+const GET_SAYIT = 'Install SayIt to hear replies: sayit.sh'
 
 // Text presentation, so no font draws these as colour emoji of another width.
 const PAUSE = '\u23F8\uFE0E'
@@ -587,7 +587,7 @@ async function readAloud(
   if (force && voice === 'panel' && waitingReply() !== undefined) {
     // The reply waits in the panel already: opening the panel plays it.
     // Opened beside the session; its voice needs the one click there (a page can't start it).
-    await say($, (await showPanel($ as unknown as PanelFindHost)) ? PANEL_NOTE : `${PANEL_NOTE} (Artifacts pane)`, 'waiting')
+    await say($, (await showPanel($ as unknown as PanelFindHost)) ? PANEL_WAITING : PANEL_FROM_ARTIFACTS, 'waiting')
     return ev($, 'read: ▶ while the panel reply waits')
   }
   if (!force && !(await isOnScreen($))) return ev($, `read: kept for ▶, not on screen ${gist(text)}`) // another session is in front: ▶ still plays it here
@@ -942,12 +942,12 @@ const ASK_PANEL = 'SayIt isn’t installed. Hear replies in a Claude voice in a 
 const SET_UP = 'Set up'
 const NOT_NOW = 'Not now'
 const NEVER = 'Don’t ask again'
-const MAC_VOICE_FAILED = 'SpeakIt could not start the Mac’s voice (see ~/.claude/speakit/voice.log)'
+const MAC_VOICE_FAILED = 'Mac voice failed: see voice.log'
 let voice: 'sayit' | 'panel' | 'mac' | undefined
 let macVoiceFailed = false
 let needsVoice = false // the panel failed: the next reply looks for a voice again
-const PANEL_FAILED = 'SpeakIt couldn’t reach SpeakIt Panel, so this reply wasn’t read. The next one tries again.'
-const PANEL_BUSY = "Claude's voice is busy; try again shortly"
+const PANEL_FAILED = 'SpeakIt Panel unreachable: reply skipped'
+const PANEL_BUSY = 'Claude’s voice is busy: try again soon'
 
 
 const helperPath = ($: { plugin: { root: string } }) => `${$.plugin.root}/helper/speakit-helper`
@@ -986,9 +986,9 @@ async function artifactsConnected($: ConnectHost): Promise<boolean> {
 }
 
 const PANEL_HOWTO = 'Open SpeakIt Panel beside your session and press Start listening'
-const PANEL_SHOWN = 'SpeakIt Panel is in the Artifacts pane beside your session: press Start listening there'
-const PANEL_SHOWN_READ_ALONG = 'SpeakIt Panel is in the Artifacts pane beside your session: it reads along with SayIt'
-const PANEL_FROM_ARTIFACTS = 'Open SpeakIt Panel from the Artifacts pane beside your session'
+const PANEL_SHOWN = 'Panel ready: press Start listening'
+const PANEL_SHOWN_READ_ALONG = 'Panel ready: it reads along with SayIt'
+const PANEL_FROM_ARTIFACTS = 'Open SpeakIt Panel from Artifacts'
 const VIEW = 'ccd_view' // the desktop app's own panes
 
 /**
@@ -1006,7 +1006,7 @@ async function openPanel($: PanelFindHost & ToastHost): Promise<void> {
   ev($, 'panel: shown')
   if (!(await showPanel($ as unknown as PanelFindHost))) await say($ as unknown as StateDollar, PANEL_FROM_ARTIFACTS)
 }
-const PANEL_SETUP_FAILED = 'SpeakIt couldn’t set up SpeakIt Panel. Try /speakit panel.'
+const PANEL_SETUP_FAILED = 'Panel setup failed: try /speakit panel'
 
 /** Sets up the panel, and has the next reply read there. Answers the link, said as a toast. */
 async function setUpPanel($: PanelFindHost & ToastHost, howto = PANEL_HOWTO): Promise<void> {
@@ -1022,7 +1022,7 @@ async function setUpPanel($: PanelFindHost & ToastHost, howto = PANEL_HOWTO): Pr
   usePanel(made.slug)
   const reading = howto === READ_ALONG_HOWTO
   const shown = await showPanel($ as unknown as PanelFindHost)
-  await say($ as unknown as StateDollar, shown ? (reading ? PANEL_SHOWN_READ_ALONG : PANEL_SHOWN) : reading ? `${READ_ALONG_HOWTO} (Artifacts pane)` : PANEL_FROM_ARTIFACTS)
+  await say($ as unknown as StateDollar, !shown ? PANEL_FROM_ARTIFACTS : reading ? PANEL_SHOWN_READ_ALONG : PANEL_SHOWN)
 }
 
 const READ_ALONG_KEY = 'askedPanel' // shared: when SpeakIt last offered SayIt users the panel, or 'never'
@@ -1057,13 +1057,15 @@ async function panelCommand($: PanelFindHost): Promise<string> {
   if (voice !== 'sayit') needsVoice = true // the next reply reads there
   usePanel(found.slug)
   const shown = await showPanel($ as unknown as PanelFindHost)
-  if (voice === 'sayit') return shown ? `${PANEL_SHOWN_READ_ALONG}.` : `${PANEL_FROM_ARTIFACTS}. It reads along with SayIt.`
-  return shown ? `${PANEL_SHOWN}. Replies are read there while SayIt isn’t installed.` : `${PANEL_FROM_ARTIFACTS} and press Start listening.`
+  // Command output, not the band: room for the whole sentence.
+  const where = shown ? 'SpeakIt Panel is in the Artifacts pane beside your session' : 'Open SpeakIt Panel from the Artifacts pane beside your session'
+  if (voice === 'sayit') return `${where}. It reads along with SayIt.`
+  return `${where}. Press Start listening there; replies are read there while SayIt isn’t installed.`
 }
 
-const SAYIT_DOWN = 'SayIt isn’t running, so SpeakIt is using the Mac’s voice. Open SayIt and the next reply reads with it.'
-const SAYIT_DOWN_PANEL = 'SayIt isn’t running, so SpeakIt Panel reads in Claude’s voice. Open SayIt and the next reply reads with it.'
-const SAYIT_DOWN_NO_MAC = 'SayIt isn’t running. Open it to hear replies.'
+const SAYIT_DOWN = 'SayIt is off: using the Mac voice'
+const SAYIT_DOWN_PANEL = 'SayIt is off: reading in SpeakIt Panel'
+const SAYIT_DOWN_NO_MAC = 'SayIt is off: open it to hear replies'
 let sayItDown = false
 let toldSayItDown = false
 
@@ -1138,7 +1140,8 @@ async function holdForMic($: StateDollar & NotifyHost, note = WAITING_NOTE): Pro
 // The panel deletes a reply's document as it starts speaking it, so a document still there means
 // nobody heard it: a closed panel keeps running but its voice stays silent until it is opened.
 
-const PANEL_NOTE = 'Press Start listening in SpeakIt Panel to hear it'
+const PANEL_NOTE = 'Press Start listening in SpeakIt Panel to hear it' // the Mac's notification, read away from the band
+const PANEL_WAITING = 'Press Start listening in the panel'
 const PICKUP_CHECK_MS = 6_000
 const WATCH_EVERY_MS = 5_000
 const WATCH_FOR_MS = 10 * 60_000
@@ -1151,7 +1154,7 @@ async function holdForPanel($: PanelDollar, job: { id: string; title?: string },
   ev($, 'read: kept for SpeakIt Panel, not listening')
   await rememberJob($, job.id) // so a prompt or ■ takes it back
   await holdForMic($, PANEL_NOTE)
-  void say($, PANEL_NOTE, 'waiting').catch(() => undefined) // on the band until the reply plays or is let go
+  void say($, PANEL_WAITING, 'waiting').catch(() => undefined) // on the band until the reply plays or is let go
   void watchPanel($, job, rate).catch(() => undefined)
 }
 
@@ -1291,11 +1294,11 @@ export const BUG_REQUEST =
 /** Fills the prompt box with the bug request; answers what the person should do next. */
 async function reportBug($: { prompt: { read: EngineInterface['prompt']['read']; fill: EngineInterface['prompt']['fill'] } }): Promise<string> {
   const draft = await $.prompt.read().catch(() => ({ text: '' }))
-  if (draft.text.trim() !== '') return 'SpeakIt: send or clear what you\'re typing first, then report the problem again.'
+  if (draft.text.trim() !== '') return 'Clear the prompt box, then press ⚑ again'
   const filled = await $.prompt.fill({ text: BUG_REQUEST, mode: 'replace' }).catch(() => undefined)
   ev($, `bug: report request ${filled?.isFilled ? 'in the prompt box' : 'could not be placed'}`)
-  if (!filled?.isFilled) return `SpeakIt could not reach the prompt box. Paste this to report the problem:\n${BUG_REQUEST}`
-  return 'SpeakIt: the bug report request is in the prompt box. Press Enter to send it. Claude shows you the issue before anything is posted.'
+  if (!filled?.isFilled) return 'Couldn’t fill the prompt box: type /speakit bug'
+  return 'Bug report ready: press Enter to send'
 }
 const keys = { isRunning: false, saidTaken: false }
 
@@ -1321,7 +1324,7 @@ async function holdKeys($: KeysHost & { plugin: { root: string }; process: Engin
         if (word === 'press') await pressKeys($).catch(() => undefined) // a failed press keeps the key
         if (word === 'taken' && !keys.saidTaken) {
           keys.saidTaken = true
-          await say($ as unknown as StateDollar, `Another app holds ${KEYS}, so SpeakIt reads nothing here`)
+          await say($ as unknown as StateDollar, `Another app holds ${KEYS}: not reading here`)
         }
       }
     }
@@ -2132,17 +2135,14 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
         <Messages el={el} action={isPlaying ? 'Pause' : 'Play'} isWaiting={isWaiting} onPlay={canReplay ? () => readAloud($, last, true) : idle} />
         {/* What a toast would say, kept in the band's free space until it no longer applies. */}
         {note && (
-          <Box key="band-note-line" flexShrink={1} minWidth={0} marginLeft={1}>
-            {note.until === 'reply' ? (
-              // A one-off note: a click says it was seen, and clears it.
-              <Button key="band-note" plain dimColor label={`${note.text} (click to dismiss)`} onPress={() => unsay($, 'reply')}>
-                <Text dimColor wrap="truncate-end">{note.text}</Text>
-              </Button>
-            ) : (
-              <Box key="band-note">
-                <Text dimColor wrap="truncate-end">{note.text}</Text>
-              </Box>
-            )}
+          <Box key="band-note-line" flexDirection="row" flexShrink={1} minWidth={0} marginLeft={1}>
+            <Box key="band-note" flexShrink={1} minWidth={0}>
+              <Text dimColor wrap="truncate-end">{note.text}</Text>
+            </Box>
+            {/* Every message can be dismissed; one that still applies comes back only when its situation starts again. */}
+            <Button key="band-note-dismiss" plain dimColor label="Dismiss" onPress={() => unsay($, note.until)}>
+              <Text dimColor>{' ×'}</Text>
+            </Button>
           </Box>
         )}
       </Box>
