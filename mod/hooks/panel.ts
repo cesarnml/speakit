@@ -105,7 +105,7 @@ export function estimate(
 }
 
 /** The panel page's version (mod/panel/index.html's speakit-panel-version meta). Raise both together. */
-export const PANEL_PAGE_VERSION = 7
+export const PANEL_PAGE_VERSION = 8
 
 // ── The networked part: the voice SpeakIt drives, through the panel's database ──────────────
 // SayIt and the Mac voice answer speak, jobs, status, stop and control as processes; the panel

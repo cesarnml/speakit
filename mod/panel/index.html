@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Press Start listening once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="7">
+<meta name="speakit-panel-version" content="8">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -256,8 +256,7 @@ function onReading(q) {
   for (const x of docs) if (x !== newest && x !== carrier) db.doc('reading/' + x.id).delete().catch(() => {})
   if (!carrier || !Array.isArray(carrier.d.chunks)) return
   if (state === 'reading' || state === 'paused') return // Claude's voice is reading here: it wins
-  sawSayIt = true
-  el('arm').hidden = true
+  sawSayIt = true // Start listening stays offered: if SayIt stops, Claude's voice reads here
   if (!follow || follow.key !== key || follow.textKey !== carrier.id) {
     reply = null
     follow = { key, textKey: carrier.id, chunks: carrier.d.chunks, spans: renderAlong(carrier.d.text, carrier.d.chunks, carrier.d.written), shown: -1 }
@@ -269,7 +268,7 @@ function onReading(q) {
   if (follow.state === 'stopped') { follow.shown = -1; markAlong(-1) } else alongTick()
 }
 function alongState() {
-  el('state').textContent = follow.state === 'playing' ? 'Reading with SayIt' : follow.state === 'paused' ? 'Paused' : 'Listening'
+  el('state').textContent = follow.state === 'playing' ? 'Reading with SayIt' : follow.state === 'paused' ? 'Paused' : armed ? 'Listening' : 'Press Start listening'
   document.body.classList.toggle('reading', follow.state === 'playing')
 }
 const SENTENCES = /[^.!?]+(?:[.!?]+["')\]]*\s*|$)/g

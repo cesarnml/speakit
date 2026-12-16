@@ -575,7 +575,8 @@ async function readAloud(
   if ((!isOn && !force) || !(await read($, hasSayIt))) return ev($, `read: skipped, ${isOn || force ? 'no voice' : 'auto-read off'} ${gist(text)}`)
   if (force && voice === 'panel' && waitingReply() !== undefined) {
     // The reply waits in the panel already: opening the panel plays it.
-    if (!(await showPanel($ as unknown as PanelFindHost))) $.ui.toast(`${PANEL_NOTE} from the Artifacts pane`)
+    // Opened beside the session; its voice needs the one click there (a page can't start it).
+    $.ui.toast((await showPanel($ as unknown as PanelFindHost)) ? PANEL_NOTE : `${PANEL_NOTE} (Artifacts pane)`)
     return ev($, 'read: ▶ while the panel reply waits')
   }
   if (!force && !(await isOnScreen($))) return ev($, `read: kept for ▶, not on screen ${gist(text)}`) // another session is in front: ▶ still plays it here
@@ -1124,7 +1125,7 @@ async function holdForMic($: StateDollar & NotifyHost, note = WAITING_NOTE): Pro
 // The panel deletes a reply's document as it starts speaking it, so a document still there means
 // nobody heard it: a closed panel keeps running but its voice stays silent until it is opened.
 
-const PANEL_NOTE = 'Open SpeakIt Panel to hear it'
+const PANEL_NOTE = 'Press Start listening in SpeakIt Panel to hear it'
 const PICKUP_CHECK_MS = 6_000
 const WATCH_EVERY_MS = 5_000
 const WATCH_FOR_MS = 10 * 60_000

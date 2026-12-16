@@ -36,7 +36,7 @@ test('with no SayIt and a live panel, a finished reply is written as lines and t
   await ui.unmount()
 })
 
-test('with the panel not live, the reply waits with "Open SpeakIt Panel to hear it" and plays once the panel arms', async ($, on) => {
+test('with the panel not live, the reply waits with "Press Start listening in SpeakIt Panel to hear it" and plays once the panel arms', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on)
   w.presence(clock.now() - 200_000) // last seen long ago
@@ -45,7 +45,7 @@ test('with the panel not live, the reply waits with "Open SpeakIt Panel to hear 
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(w.replies()).toHaveLength(1) // still written: arming the panel plays it
-  expect(w.notes).toEqual([{ text: 'Open SpeakIt Panel to hear it', key: 'reply-waiting' }])
+  expect(w.notes).toEqual([{ text: 'Press Start listening in SpeakIt Panel to hear it', key: 'reply-waiting' }])
   expect(JSON.stringify(await ui.find({ key: 'reply-waiting' }))).toContain('Reply waiting')
   expect(await isPlaying(ui)).toBe(false)
 
@@ -71,7 +71,7 @@ test('a reply the panel never picks up is held as waiting after the check', asyn
   await clock.advance(6_000)
   await clock.settle()
   expect(w.replies()).toHaveLength(1)
-  expect(w.notes).toEqual([{ text: 'Open SpeakIt Panel to hear it', key: 'reply-waiting' }])
+  expect(w.notes).toEqual([{ text: 'Press Start listening in SpeakIt Panel to hear it', key: 'reply-waiting' }])
   expect(await isPlaying(ui)).toBe(false)
   // Opened again, the panel plays it by itself; the band follows.
   w.pickUp()
@@ -417,4 +417,20 @@ test('the panel is handed the reply as written to show, beside the respelled lin
   const [r] = w.replies()
   expect((r?.lines as string[] | undefined)?.[0]).toContain('red') // the voice gets the sound
   expect(r).toMatchObject({ shown: ['Yesterday I read the docs.', 'Then I fixed toLines.'] }) // the eye gets the word
+})
+
+test('▶ on a waiting reply opens the panel beside the session and says what to press', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now() - 200_000)
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  await ui.press({ key: 'play-pause' })
+  await clock.settle()
+  expect(w.calls.filter(c => c.server === 'ccd_view')).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }])
+  expect(w.toasts.at(-1)).toBe('Press Start listening in SpeakIt Panel to hear it')
+  expect(w.replies()).toHaveLength(1) // not sent twice
+  await ui.unmount()
 })
