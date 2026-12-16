@@ -153,7 +153,7 @@ Portal: claude.ai/directory/manage → Submit new → **Plugin bundle**.
 - Data handling:
   - Reads or stores personal data? **Yes, locally.** It reads the session's finished replies to speak them (and, as a session opens, that session's recent replies from its transcript, for replay). It stores your pronunciation fixes in `~/.config/speakit/dictionary.json` and settings plus a log under `~/.claude/speakit/` (the log keeps a short hash and length of each reply, never its text).
   - Sends data to services other than its declared connectors? **No third-party service gets reply text.** With SpeakIt Panel, reply text goes to the panel's owner-only storage in the user's own Claude account via the Claude artifacts tools, deleted once read, and Claude's voice speaks it. The panel page loads a font from Google Fonts. SayIt and the Mac's voices run locally.
-  - How long is data kept? Panel reply text: until it's read (unread replies are skipped after 10 minutes and removed). Pronunciation fixes: until the user removes them. Log: trimmed to a small size, local only.
+  - How long is data kept? Panel reply text: until it's read; one never read is deleted, unread, the next time the panel opens if it is over 10 minutes old. Pronunciation fixes: until the user removes them. Log: trimmed to a small size, local only.
   - Intended for people under 18? **No.**
 - Compliance: contact email (yours), tick the four acknowledgements after reading them.
 - Review and submit: GitHub push webhook; auto-publish passing versions on.
