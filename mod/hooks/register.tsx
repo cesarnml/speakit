@@ -19,6 +19,7 @@ import {
   writtenFor,
   mirrorReading,
   panelGoto,
+  panelStop,
   forgetReply,
   panelBusy,
   panelConfirmed,
@@ -1048,6 +1049,7 @@ async function panelCommand($: PanelFindHost): Promise<string> {
 }
 
 const SAYIT_DOWN = 'SayIt isn’t running, so SpeakIt is using the Mac’s voice. Open SayIt and the next reply reads with it.'
+const SAYIT_DOWN_PANEL = 'SayIt isn’t running, so SpeakIt Panel reads in Claude’s voice. Open SayIt and the next reply reads with it.'
 const SAYIT_DOWN_NO_MAC = 'SayIt isn’t running. Open it to hear replies.'
 let sayItDown = false
 let toldSayItDown = false
@@ -1055,7 +1057,7 @@ let toldSayItDown = false
 function tellSayItDownOnce($: ToastHost): void {
   if (toldSayItDown) return
   toldSayItDown = true
-  $.ui.toast(voice === 'mac' ? SAYIT_DOWN : SAYIT_DOWN_NO_MAC)
+  $.ui.toast(voice === 'panel' ? SAYIT_DOWN_PANEL : voice === 'mac' ? SAYIT_DOWN : SAYIT_DOWN_NO_MAC)
 }
 
 /**
@@ -1070,16 +1072,27 @@ async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: 
   try {
     const job = await speak($, text, rate)
     if (sayItDown) {
-      ev($, 'voice: SayIt is back, the Mac voice stops')
-      // SayIt is back: hush the Mac voice's last reading, if it is still talking.
+      const was = voice
+      ev($, `voice: SayIt is back, the ${was === 'panel' ? 'panel' : 'Mac voice'} stops`)
+      // SayIt is back: hush the stand-in's last reading, if it is still talking.
       sayItDown = false
       toldSayItDown = false
       voice = 'sayit'
-      await $.process.run([helper, 'voice', 'stop'], { timeoutMs: 5_000 }).catch(() => undefined)
+      if (was === 'panel') await panelStop($ as unknown as PanelHost).catch(() => undefined)
+      else await $.process.run([helper, 'voice', 'stop'], { timeoutMs: 5_000 }).catch(() => undefined)
     }
     return job
   } catch (err) {
     if (!(err instanceof SayItNotRunning)) throw err
+    if (hasPanel()) {
+      // A panel is set up: it stands in, in Claude's voice, before the Mac's.
+      ev($, 'voice: SayIt not running, SpeakIt Panel reads')
+      sayItDown = true
+      voice = 'panel'
+      useVoice([PANEL])
+      tellSayItDownOnce($)
+      return speak($, text, rate)
+    }
     if (!(await $.fs.exists(helper).catch(() => false))) throw err
     ev($, 'voice: SayIt not running, the Mac voice reads')
     sayItDown = true

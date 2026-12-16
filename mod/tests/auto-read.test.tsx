@@ -3464,3 +3464,22 @@ test('with SayIt, the panel reads along in the reply as written, not its respell
   expect(first?.text).toContain('red') // SayIt's timings count in what it said
   expect(first).toMatchObject({ written: 'Yesterday I read the docs.\n\nThen I fixed toLines.' })
 })
+
+test('with SayIt down and a panel set up, the panel reads in Claude’s voice, not the Mac', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  await $.session.start(start())
+  s.mode.sayitDown = true // quit after the session started
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.speaks().some(r => /speakit-helper$/.test(r.argv[0] ?? ''))).toBe(false)
+  expect(panel.docs.filter(d => d.path.startsWith('replies/'))).toHaveLength(1)
+  expect(s.toasts).toEqual([expect.stringContaining('SpeakIt Panel')])
+  s.mode.sayitDown = false // SayIt is back: the next reply is its
+  await $.prompt.submit(prompt('composer'))
+  await $.turn.complete(reply('Another one.'))
+  await clock.settle()
+  expect(s.speaks().at(-1)?.argv[0]).toMatch(/sayit$/)
+  expect(s.speaks().at(-1)?.stdin).toBe('Another one.')
+})
