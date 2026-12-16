@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Press Start listening once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="3">
+<meta name="speakit-panel-version" content="4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -58,7 +58,11 @@ a{color:var(--teal)}
 {
 const CPS = 15, BEAT_MS = 60000, FRESH_MS = 10 * 60000, RETRY_MS = 5000
 const el = id => document.getElementById(id)
-let tts = null, db = null, armed = false, armedAt = 0
+const hint = el('hint') // kept: the reply's text replaces it on screen
+let tts = null, db = null, armed = false, armedAt = 0, subscribed = false, beatTimer = 0
+// This window, among every open copy of the panel (the side pane, a browser tab): the one where
+// Start listening was pressed last owns the voice; the others step aside.
+const me = Math.random().toString(36).slice(2) + Date.now().toString(36)
 let reply = null, line = -1, posMs = 0, rate = 1, gen = 0, state = 'listening', error = undefined
 // pending: the reply whose document stays until its speech really starts; lastQ: the latest replies snapshot.
 // asleep: the panel was closed. It keeps running, but its voice refuses (`stopped`) until it is opened again.
@@ -79,7 +83,7 @@ async function beat(closed) {
   if (!db || !armed) return
   if (writing && !closed) { dirty = true; return }
   writing = true
-  const p = { armedAt, seenAt: Date.now(), state: closed || asleep ? 'closed' : state }
+  const p = { armedAt, owner: me, seenAt: Date.now(), state: closed || asleep ? 'closed' : state }
   if (reply) { p.reply = reply.id; p.paragraph = Math.max(0, line); p.paragraphs = reply.lines.length }
   if (error) p.error = error
   try { await db.doc('panel/presence').set(p) } catch {}
@@ -316,18 +320,45 @@ function markAlong(i) {
   if (now[0]) inView(now[0].p)
 }
 
+// Another window took the voice: this one stops at once and lets go of a reply it hadn't started,
+// so the new owner reads it. Listen here takes the voice back.
+function onPresence(q) {
+  if (!armed || q.metadata.fromCache) return
+  const doc = q.docs.find(x => x.exists && x.id === 'presence')
+  const p = doc ? doc.data() || {} : {}
+  if (!p.owner || p.owner === me || !((Number(p.armedAt) || 0) > armedAt)) return
+  armed = false
+  clearInterval(beatTimer)
+  gen++
+  tts.stop()
+  pending = null
+  reply = null
+  line = -1
+  state = 'listening'
+  el('reply').replaceChildren(hint)
+  hint.textContent = 'SpeakIt Panel is listening in another window, so this one stays quiet. Press Listen here to move the voice to this window.'
+  el('arm').textContent = 'Listen here'
+  el('arm').hidden = false
+  show('Listening elsewhere')
+}
+
 async function arm() {
   if (armed || !tts || !db) return
   armed = true
   armedAt = Date.now()
   el('arm').hidden = true
-  el('hint').textContent = 'Listening. The next reply from Claude Code is read here.'
+  hint.textContent = 'Listening. The next reply from Claude Code is read here.'
+  if (!hint.isConnected) el('reply').replaceChildren(hint)
   state = 'listening'
   show(label())
   await beat()
-  db.collection('replies').onSnapshot(onReplies, () => show('Lost the connection; reload this panel'))
-  db.collection('commands').onSnapshot(onCommands, () => {})
-  setInterval(() => beat(), BEAT_MS)
+  if (!subscribed) {
+    subscribed = true
+    db.collection('replies').onSnapshot(onReplies, () => show('Lost the connection; reload this panel'))
+    db.collection('commands').onSnapshot(onCommands, () => {})
+    db.collection('panel').onSnapshot(onPresence, () => {})
+  } else pick() // back from another window: a reply waiting there is read here
+  beatTimer = setInterval(() => beat(), BEAT_MS)
 }
 
 el('arm').onclick = arm
@@ -340,13 +371,13 @@ setInterval(() => { if (asleep) pick() }, RETRY_MS)
   if (db) db.collection('reading').onSnapshot(onReading, () => {})
   if (!tts && db) {
     el('arm').hidden = true
-    el('hint').textContent = 'Replies SayIt reads show here as they are read.'
+    hint.textContent = 'Replies SayIt reads show here as they are read.'
     show('Waiting for a reply')
     return
   }
   if (!tts || !db) {
     el('arm').hidden = true
-    el('hint').textContent = "The Claude voice isn't available here. Open SpeakIt Panel beside a Claude Code session in the Claude desktop app."
+    hint.textContent = "The Claude voice isn't available here. Open SpeakIt Panel beside a Claude Code session in the Claude desktop app."
     show('No voice here')
     return
   }

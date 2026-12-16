@@ -572,8 +572,7 @@ async function readAloud(
   if ((!isOn && !force) || !(await read($, hasSayIt))) return ev($, `read: skipped, ${isOn || force ? 'no voice' : 'auto-read off'} ${gist(text)}`)
   if (force && voice === 'panel' && waitingReply() !== undefined) {
     // The reply waits in the panel already: opening the panel plays it.
-    const url = (await storedPanel($).catch(() => undefined))?.url
-    $.ui.toast(url ? `${PANEL_NOTE}: ${url}` : PANEL_NOTE)
+    if (!(await showPanel($ as unknown as PanelFindHost))) $.ui.toast(`${PANEL_NOTE} from the Artifacts pane`)
     return ev($, 'read: ▶ while the panel reply waits')
   }
   if (!force && !(await isOnScreen($))) return ev($, `read: kept for ▶, not on screen ${gist(text)}`) // another session is in front: ▶ still plays it here
@@ -956,7 +955,7 @@ async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | unde
   const slug = panel?.slug
   usePanel(slug)
   // The button: the panel's link; set-up only when the lookup worked and found none.
-  await update($, panelLink, () => (panel === undefined ? '' : panel?.url || null))
+  await update($, panelLink, () => (panel === undefined ? '' : panel ? panel.url || panel.slug : null))
   lookedUp = panel !== null
   voice = hasSayIt ? 'sayit' : slug !== undefined ? 'panel' : hasHelper ? 'mac' : undefined
   useVoice(voice === 'mac' ? [helperPath($), 'voice'] : voice === 'panel' ? [PANEL] : [SAYIT_CLI])
@@ -969,6 +968,26 @@ async function artifactsConnected($: ConnectHost): Promise<boolean> {
 }
 
 const PANEL_HOWTO = 'Open SpeakIt Panel beside your session and press Start listening'
+const PANEL_SHOWN = 'SpeakIt Panel is open beside your session: press Start listening there'
+const PANEL_SHOWN_READ_ALONG = 'SpeakIt Panel is open beside your session: it reads along with SayIt'
+const PANEL_FROM_ARTIFACTS = 'Open SpeakIt Panel from the Artifacts pane beside your session'
+const VIEW = 'ccd_view' // the desktop app's own panes
+
+/**
+ * Shows the Artifacts pane beside the session, where the panel opens: never a browser tab, where
+ * its voice would also run. False where the desktop app's panes aren't reachable.
+ */
+async function showPanel($: PanelFindHost): Promise<boolean> {
+  const r = await $.mcp.call(VIEW, 'show_pane', { pane: 'artifact' }).catch(() => undefined)
+  return r !== undefined && (r as { isError?: boolean }).isError !== true
+}
+
+/** The band's ▤: the panel beside the session, set up first when there is none. */
+async function openPanel($: PanelFindHost & ToastHost): Promise<void> {
+  if (!hasPanel() && (await read($ as unknown as StateDollar, panelLink)) === '') return setUpPanel($, voice === 'sayit' ? READ_ALONG_HOWTO : PANEL_HOWTO)
+  ev($, 'panel: shown')
+  if (!(await showPanel($ as unknown as PanelFindHost))) $.ui.toast(PANEL_FROM_ARTIFACTS)
+}
 const PANEL_SETUP_FAILED = 'SpeakIt couldn’t set up SpeakIt Panel. Try /speakit panel.'
 
 /** Sets up the panel, and has the next reply read there. Answers the link, said as a toast. */
@@ -982,7 +1001,10 @@ async function setUpPanel($: PanelFindHost & ToastHost, howto = PANEL_HOWTO): Pr
   ev($, 'panel: set up')
   await update($ as unknown as StateDollar, panelLink, () => made.url)
   needsVoice = true
-  $.ui.toast(`${howto}: ${made.url}`)
+  usePanel(made.slug)
+  const reading = howto === READ_ALONG_HOWTO
+  if (await showPanel($ as unknown as PanelFindHost)) $.ui.toast(reading ? PANEL_SHOWN_READ_ALONG : PANEL_SHOWN)
+  else $.ui.toast(reading ? `${READ_ALONG_HOWTO} (Artifacts pane)` : PANEL_FROM_ARTIFACTS)
 }
 
 const READ_ALONG_KEY = 'askedPanel' // shared: when SpeakIt last offered SayIt users the panel, or 'never'
@@ -1015,9 +1037,10 @@ async function panelCommand($: PanelFindHost): Promise<string> {
   if (found === undefined) return PANEL_SETUP_FAILED
   await update($ as unknown as StateDollar, panelLink, () => found.url)
   if (voice !== 'sayit') needsVoice = true // the next reply reads there
-  return voice === 'sayit'
-    ? `SpeakIt Panel: ${found.url}\n${READ_ALONG_HOWTO}. SayIt keeps reading replies aloud.`
-    : `SpeakIt Panel: ${found.url}\n${PANEL_HOWTO}. Replies are read there while SayIt isn’t installed.`
+  usePanel(found.slug)
+  const shown = await showPanel($ as unknown as PanelFindHost)
+  if (voice === 'sayit') return shown ? `${PANEL_SHOWN_READ_ALONG}.` : `${PANEL_FROM_ARTIFACTS}. It reads along with SayIt.`
+  return shown ? `${PANEL_SHOWN}. Replies are read there while SayIt isn’t installed.` : `${PANEL_FROM_ARTIFACTS} and press Start listening.`
 }
 
 const SAYIT_DOWN = 'SayIt isn’t running, so SpeakIt is using the Mac’s voice. Open SayIt and the next reply reads with it.'
@@ -1875,22 +1898,6 @@ function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = IC
   )
 }
 
-/** An icon that opens a link: the drawing, with the link's text (spaces) over it as the hit area. */
-function LinkButton({ el, id, label, href, svg, glyph }: { el: object; id: string; label: string; href: string; svg: string; glyph: string }) {
-  const { Box, Link, Svg, Text } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
-  if (!Svg) return <Link key={id} href={href} label={label}>{glyph}</Link>
-  return (
-    <Box key={`${id}-icon`} width={ICON_COLUMNS} height={1} alignItems="center" justifyContent="center">
-      <Svg source={svg} alt={label} width={ICON_PX} height={ICON_PX} />
-      <Box key={`${id}-hit`} position="absolute">
-        <Link key={id} href={href} label={label}>
-          <Text>{' '.repeat(ICON_COLUMNS)}</Text>
-        </Link>
-      </Box>
-    </Box>
-  )
-}
-
 /** SpeakIt Panel: a window with a side column of lines. */
 function panelIconSvg(color: string): string {
   return (
@@ -2073,9 +2080,9 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
         {/* SpeakIt Panel: opens it, or sets one up. Not drawn without the artifact tools (the terminal). */}
         {link !== null &&
           (link === '' ? (
-            <IconButton el={el} id="open-panel" label="Set up SpeakIt Panel" svg={panelIconSvg(INK)} glyph="▤" onPress={() => setUpPanel($ as unknown as Parameters<typeof setUpPanel>[0])} />
+            <IconButton el={el} id="open-panel" label="Set up SpeakIt Panel" svg={panelIconSvg(INK)} glyph="▤" onPress={() => openPanel($ as unknown as Parameters<typeof openPanel>[0])} />
           ) : (
-            <LinkButton el={el} id="open-panel" label="Open SpeakIt Panel" href={link} svg={panelIconSvg(INK)} glyph="▤" />
+            <IconButton el={el} id="open-panel" label="Open SpeakIt Panel" svg={panelIconSvg(INK)} glyph="▤" onPress={() => openPanel($ as unknown as Parameters<typeof openPanel>[0])} />
           ))}
         {/* Report a problem: puts the /speakit bug request in the prompt box, for the person to send. */}
         <IconButton

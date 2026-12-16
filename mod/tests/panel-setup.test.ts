@@ -48,7 +48,8 @@ test('Set up publishes the page as SpeakIt Panel, declares tts and owner-only db
   const publish = w.calls.find(c => c.tool === 'publish_version')
   expect(publish?.args).toMatchObject({ title: 'SpeakIt Panel', icon: 'speaker' })
   expect(w.store.get('panel')).toEqual({ slug: 'made-1', pageVersion: PANEL_PAGE_VERSION, url: 'https://claude.ai/artifact/made-1' })
-  expect(w.toasts).toEqual(['Open SpeakIt Panel beside your session and press Start listening: https://claude.ai/artifact/made-1'])
+  expect(w.toasts).toEqual(['SpeakIt Panel is open beside your session: press Start listening there'])
+  expect(w.calls.filter(c => c.server === 'ccd_view')).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }])
   // The next reply goes to the panel.
   w.db.set('panel/presence', { version: 1, data: { armedAt: clock.now(), seenAt: clock.now(), state: 'listening' } })
   await $.turn.complete(reply('Second.'))
@@ -100,17 +101,18 @@ test('a newer page version republishes over the stored panel', async ($, on) => 
   expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(1)
 })
 
-test('/speakit panel answers the link, creating the panel when there is none', async ($, on) => {
+test('/speakit panel opens the panel beside the session, creating it when there is none', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on, { panel: false })
   w.artifacts.clear()
   await $.session.start(start())
   const made = await $.command.run({ command: 'speakit', args: 'panel' } as never)
   await clock.settle()
-  expect(made.text).toContain('https://claude.ai/artifact/made-1')
+  expect(made.text).toContain('open beside your session')
   expect(made.text).toContain('Start listening')
+  expect(made.text).not.toContain('https://') // a link would open it in the browser
   expect(w.store.get('panel')).toMatchObject({ slug: 'made-1' })
   const again = await $.command.run({ command: 'speakit', args: 'panel' } as never)
-  expect(again.text).toContain('https://claude.ai/artifact/made-1')
+  expect(w.calls.filter(c => c.server === 'ccd_view')).toHaveLength(2)
   expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(1)
 })

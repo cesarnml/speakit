@@ -260,7 +260,14 @@ test('the band opens the panel, and sets one up when there is none', async ($, o
   await ui.press({ key: 'open-panel' })
   await clock.settle()
   expect(w.store.get('panel')).toMatchObject({ slug: 'made-1' })
-  expect(JSON.stringify(await ui.find({ key: 'open-panel-hit' }))).toContain('"href":"https://claude.ai/artifact/made-1"')
+  const shows = () => w.calls.filter(c => c.server === 'ccd_view')
+  expect(shows()).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }]) // made, then shown
+  expect(JSON.stringify(await ui.find({ key: 'open-panel' }))).toContain('Open SpeakIt Panel')
+  await ui.press({ key: 'open-panel' })
+  await clock.settle()
+  expect(shows()).toHaveLength(2)
+  expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(1) // not made twice
+  expect(JSON.stringify(await ui.find({ key: 'open-panel-icon' }))).not.toContain('href') // never a link to the browser
   await ui.unmount()
 })
 

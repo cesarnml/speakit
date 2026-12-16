@@ -71,9 +71,9 @@ Click the `〰 SpeakIt` chip to switch. The player has back and ahead 10 seconds
 The voice is half the experience.
 
 - **Best: [SayIt](https://sayit.sh/).** Natural voices that run locally on your Mac. Free, open source, no cloud. Install it and SpeakIt uses it on its own. Keep its recommended model, **Phonon 31M English** (SayIt › Voices › Model): it reads cleanly from the first word.
-- **SpeakIt Panel, beside your session.** In the Claude desktop app, SpeakIt offers to set up a SpeakIt Panel once: a small page in your own account, private to you, easier to read than the chat. Click **Set up**, or the ▤ button on the player, or type `/speakit panel`. Keep it open beside your session.
+- **SpeakIt Panel, beside your session.** In the Claude desktop app, SpeakIt offers to set up a SpeakIt Panel once: a small page in your own account, private to you, easier to read than the chat. Click **Set up**, or the ▤ button on the player, or type `/speakit panel`: it opens in the side pane beside your session.
   - **With SayIt**, the panel reads along: it shows each reply and highlights the sentence SayIt is saying.
-  - **Without SayIt**, the panel is the voice: press **Start listening** and replies are read in Claude's voice, the paragraph highlighted. Each reply passes briefly through the panel's private storage and is deleted once it's read. If the panel is closed when a reply lands, the band says *Reply waiting* and the reply plays as soon as you open the panel.
+  - **Without SayIt**, the panel is the voice: press **Start listening** and replies are read in Claude's voice, the paragraph highlighted. If the panel is open in more than one window, only the one where you last pressed **Start listening** speaks. Each reply passes briefly through the panel's private storage and is deleted once it's read. If the panel is closed when a reply lands, the band says *Reply waiting* and the reply plays as soon as you open the panel.
 - **No SayIt and no panel? Mac voices.** This is also the voice in the terminal, which has no panel. Replies are read with the best voice installed, with the same player. A fresh Mac only has robotic ones, so download a Premium voice: System Settings › Accessibility › Read & Speak, click ⓘ on the System voice row, then Voice, and get Zoe (Premium) or Ava (Premium). SpeakIt picks it up on its own.
 
 ## Teach it, and pass it on

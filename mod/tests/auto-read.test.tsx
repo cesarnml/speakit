@@ -3271,6 +3271,7 @@ function withPanel(on: TestOn, s: ReturnType<typeof fake>) {
     const a = e.args as { slug?: string; ops?: { op: string; path: string; data?: Record<string, unknown> }[] }
     const text = (t: string) => ({ value: { content: [{ type: 'text', text: t }] } as never })
     tools.push(e.tool)
+    if (e.server === 'ccd_view') return text('Showing the artifact pane.')
     if (e.tool === 'list_artifacts') {
       if (knobs.listFails) throw new Error('the artifact service did not answer')
       return text('{"artifacts":[]}')
@@ -3385,7 +3386,8 @@ test('Set up under SayIt makes the panel and the next reading follows in it', as
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(s.store.get('panel')).toMatchObject({ slug: 'made-1' })
-  expect(s.toasts).toEqual(['Open SpeakIt Panel beside your session to read along: https://claude.ai/artifact/made-1'])
+  expect(s.toasts).toEqual(['SpeakIt Panel is open beside your session: it reads along with SayIt'])
+  expect(panel.tools).toContain('show_pane')
   await $.prompt.submit(prompt('composer'))
   await $.turn.complete(reply('Another one.'))
   await clock.settle()

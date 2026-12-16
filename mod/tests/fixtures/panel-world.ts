@@ -12,7 +12,7 @@ type Doc = { version: number; data: Record<string, unknown> }
 
 const HELPER = '/helper/speakit-helper'
 export const SLUG = 'panel-slug'
-export const PAGE = '<!DOCTYPE html><title>SpeakIt Panel</title><meta name="speakit-panel-version" content="3">'
+export const PAGE = '<!DOCTYPE html><title>SpeakIt Panel</title><meta name="speakit-panel-version" content="4">'
 
 const out = (exitCode: number, stdout = '') => ({
   value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
@@ -24,7 +24,7 @@ type Artifact = { title: string; version: number; mine: boolean; updatedAt: stri
 
 export function world(on: TestOn, options: { panel?: boolean; pageVersion?: number } = {}) {
   const db = new Map<string, Doc>()
-  const calls: { tool: string; args: Record<string, unknown> }[] = []
+  const calls: { tool: string; args: Record<string, unknown>; server?: string }[] = []
   const toasts: string[] = []
   const notes: { text: string; key?: string }[] = []
   const cancels: string[] = []
@@ -81,7 +81,8 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
   // `replies` hold writes there; `presence` holds reads of the panel's presence.
   const slow = { commands: undefined as Promise<void> | undefined, replies: undefined as Promise<void> | undefined, presence: undefined as Promise<void> | undefined }
   on('mcp.call', async (_, e) => {
-    calls.push({ tool: e.tool, args: e.args })
+    calls.push({ tool: e.tool, args: e.args, server: e.server })
+    if (e.server === 'ccd_view') return text('Showing the artifact pane.') // the desktop app's own panes
     if (state.failing) throw new Error('claude-artifacts is not connected')
     const a = e.args as { slug?: string; path?: string; collection?: string; query?: string; base_version?: string; title?: string; content?: string; capabilities?: unknown; ops?: { op: string; path: string; data?: Record<string, unknown>; ifVersion?: number }[] }
     const url = (slug: string) => (slug === SLUG ? 'https://claude.ai/artifact/PANEL' : `https://claude.ai/artifact/${slug}`)
