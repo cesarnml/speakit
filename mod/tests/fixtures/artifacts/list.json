@@ -1,0 +1,9 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"artifacts\":[{\"slug\":\"SLUG\",\"title\":\"SpeakIt Panel probe\",\"version\":\"1797396949-7644\",\"rel\":\"mine\",\"updated_at\":\"2026-12-16T04:55:49Z\",\"url\":\"https://claude.ai/artifact/URL\",\"link_fails_for\":\"everyone but the user\",\"kind\":\"web page, not a Doc\"}],\"note\":\"An entry you pinned says pinned: true. Pinned artifacts come first. A match may be in a description or version label that is not shown. The list ends here.\"}"
+    }
+  ],
+  "isError": false
+}

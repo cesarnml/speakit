@@ -1,0 +1,13 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"appliedOver\":\"1797396949-7644\",\"capabilities\":{\"db\":{\"rules\":[{\"path\":\"replies\",\"read\":\"owner\",\"write\":\"owner\"},{\"path\":\"commands\",\"read\":\"owner\",\"write\":\"owner\"},{\"path\":\"panel\",\"read\":\"owner\",\"write\":\"owner\"}]},\"tts\":{}},\"contract\":\"0.2.110\",\"favicon\":\"\",\"folder_audience\":\"owner\",\"history\":[\"1797396969-ffd3\",\"1797396949-7644\",\"1797396947-5a63\"],\"icon\":\"Speaker\",\"minContract\":\"0.0.0\",\"preferredContract\":\"0.2.110\",\"read\":\"owner\",\"seq\":3,\"slug\":\"SLUG\",\"title\":\"SpeakIt Panel probe\",\"updated_at\":\"2026-12-16T04:56:09Z\",\"url\":\"https://claude.ai/artifact/URL\",\"version\":\"1797396969-ffd3\",\"wake\":{\"reason\":\"no_address\",\"state\":\"not_armed\"}}"
+    },
+    {
+      "type": "text",
+      "text": "Once this session's watch on this artifact connects, when the user sends a comment on the artifact to Claude, this session gets a message naming the artifact and the thread. Plain comments, and comments other people send to Claude, do not wake it. Any \"wake\" field in this answer describes cloud sessions only."
+    }
+  ],
+  "isError": false
+}

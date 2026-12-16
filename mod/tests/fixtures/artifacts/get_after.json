@@ -1,0 +1,9 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"contract\":\"0.2.110\",\"favicon\":\"\",\"folder_audience\":\"owner\",\"icon\":\"Speaker\",\"link_fails_for\":\"everyone but the user\",\"read\":\"owner\",\"slug\":\"SLUG\",\"title\":\"SpeakIt Panel probe\",\"url\":\"https://claude.ai/artifact/URL\",\"version\":\"1797396969-ffd3\",\"version_note\":\"From this server, not from anyone who wrote in the artifact. This answer doesn't show the page. Unless your own last save or a read of the page itself gave this same version, read the page before you replace it, and keep changes you didn't make.\"}"
+    }
+  ],
+  "isError": false
+}
