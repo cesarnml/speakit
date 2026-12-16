@@ -68,6 +68,8 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const anyCasePattern = (s: string) =>
   [...s].map(ch => (/[a-z]/.test(ch) ? `[${ch}${ch.toUpperCase()}]` : escape(ch))).join('')
 const isLower = (s: string) => s === s.toLowerCase()
+/** `URL`, `UUID`, `K8S`: all caps, two or more, ending in a letter. Their plural (`URLs`) matches too. */
+const isAllCaps = (s: string) => /^[A-Z][A-Z0-9]*[A-Z]$/.test(s)
 
 function soundOf(entry: unknown): string | undefined {
   if (typeof entry === 'string') return entry.trim() || undefined
@@ -101,7 +103,7 @@ export function compileLexicon(layers: readonly Record<string, unknown>[]): Lexi
   const alternatives = [...terms.keys()]
     .sort((a, b) => b.length - a.length)
     .map(term => {
-      const body = isLower(term) ? anyCasePattern(term) : escape(term)
+      const body = isLower(term) ? anyCasePattern(term) : isAllCaps(term) ? `${escape(term)}s?` : escape(term)
       // Words match whole; symbols (⌘, ⌃) match wherever they are, no spaces needed.
       return WORDISH.test(term) ? `(?<![A-Za-z0-9_])${body}(?![A-Za-z0-9_])` : body
     })
@@ -109,9 +111,13 @@ export function compileLexicon(layers: readonly Record<string, unknown>[]): Lexi
   return { pattern, terms, anyCase, size: terms.size }
 }
 
-/** The sound of one matched term, exact first, then a lowercase entry. */
+/** The sound of one matched term: exact first, then a lowercase entry, then an all-caps one's plural. */
 function lookUp(lex: Lexicon, found: string): string | undefined {
-  return lex.terms.get(found) ?? lex.anyCase.get(found.toLowerCase())
+  const sound = lex.terms.get(found) ?? lex.anyCase.get(found.toLowerCase())
+  if (sound !== undefined || !found.endsWith('s')) return sound
+  const stem = found.slice(0, -1)
+  const single = isAllCaps(stem) ? lex.terms.get(stem) : undefined
+  return single === undefined ? undefined : `${single}s`
 }
 
 /** `parseJSON` → parse JSON, `last_reply` → last reply, `XMLHttpRequest` → XML Http Request. */

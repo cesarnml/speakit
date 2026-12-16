@@ -60,6 +60,14 @@ test('a sound-alike replaces the whole word only; a lowercase entry matches any 
   expect(say('JSON and json.', d)).toBe('jay son and json.') // written with capitals: exact
 })
 
+test('an all-caps entry also fixes its plural with a lowercase s', () => {
+  const d = { URL: 'U R L', API: 'A P I', JSON: 'jay son', nginx: 'engine x' }
+  expect(say('Two URLs and an API.', d)).toBe('Two U R Ls and an A P I.')
+  expect(say('The APIs.', d)).toBe('The A P Is.')
+  expect(say('URLS and nginxs.', d)).toBe('URLS and nginxs.') // only a lowercase s, only all caps
+  expect(say('URLs', d, { URLs: 'earls' })).toBe('earls') // an entry for the plural itself wins
+})
+
 test('the say form works; phonemes alone are skipped (SayIt takes no phonemes yet)', () => {
   expect(say('GitHub and Kokoro.', { GitHub: { say: 'git hub' }, Kokoro: { phonemes: 'kˈOkəɹO' } })).toBe('git hub and Kokoro.')
 })
