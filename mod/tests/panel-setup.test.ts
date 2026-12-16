@@ -48,7 +48,7 @@ test('Set up publishes the page as SpeakIt Panel, declares tts and owner-only db
   const publish = w.calls.find(c => c.tool === 'publish_version')
   expect(publish?.args).toMatchObject({ title: 'SpeakIt Panel', icon: 'speaker' })
   expect(w.store.get('panel')).toEqual({ slug: 'made-1', pageVersion: PANEL_PAGE_VERSION, url: 'https://claude.ai/artifact/made-1' })
-  expect(w.toasts).toEqual(['SpeakIt Panel is open beside your session: press Start listening there'])
+  expect(w.toasts).toEqual(['SpeakIt Panel is in the Artifacts pane beside your session: press Start listening there'])
   expect(w.calls.filter(c => c.server === 'ccd_view')).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }])
   // The next reply goes to the panel.
   w.db.set('panel/presence', { version: 1, data: { armedAt: clock.now(), seenAt: clock.now(), state: 'listening' } })
@@ -108,7 +108,7 @@ test('/speakit panel opens the panel beside the session, creating it when there 
   await $.session.start(start())
   const made = await $.command.run({ command: 'speakit', args: 'panel' } as never)
   await clock.settle()
-  expect(made.text).toContain('open beside your session')
+  expect(made.text).toContain('Artifacts pane beside your session')
   expect(made.text).toContain('Start listening')
   expect(made.text).not.toContain('https://') // a link would open it in the browser
   expect(w.store.get('panel')).toMatchObject({ slug: 'made-1' })

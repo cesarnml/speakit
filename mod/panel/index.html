@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Press Start listening once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="6">
+<meta name="speakit-panel-version" content="7">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -357,15 +357,21 @@ function markAlong(n) {
 
 // Another window took the voice: this one stops at once and lets go of a reply it hadn't started,
 // so the new owner reads it. Listen here takes the voice back.
+let aside = false, ownerSeen = null
 function onPresence(q) {
-  if (!armed || q.metadata.fromCache) return
+  if (q.metadata.fromCache) return
   const doc = q.docs.find(x => x.exists && x.id === 'presence')
   const p = doc ? doc.data() || {} : {}
+  if (aside) { ownerSeen = p; return checkOwner() }
+  if (!armed) return
   if (!p.owner || p.owner === me || !((Number(p.armedAt) || 0) > armedAt)) return
   armed = false
+  aside = true
+  ownerSeen = p
   clearInterval(beatTimer)
   gen++
   tts.stop()
+  if (pending) spoken.delete(pending) // not started here: the new owner reads it, or this window again
   pending = null
   reply = null
   line = -1
@@ -376,10 +382,20 @@ function onPresence(q) {
   el('arm').hidden = false
   show('Listening elsewhere')
 }
+// While aside: once the window with the voice closes or goes quiet, say so, so nobody waits on it.
+function checkOwner() {
+  if (!aside || !ownerSeen) return
+  const gone = ownerSeen.state === 'closed' || (Number(ownerSeen.seenAt) || 0) < Date.now() - 3 * BEAT_MS
+  if (!gone) return
+  hint.textContent = 'The other SpeakIt Panel window closed. Press Listen here to hear replies in this one.'
+  show('Not listening')
+}
+setInterval(checkOwner, BEAT_MS)
 
 async function arm() {
   if (armed || !tts || !db) return
   armed = true
+  aside = false
   armedAt = Date.now()
   el('arm').hidden = true
   hint.textContent = 'Listening. The next reply from Claude Code is read here.'

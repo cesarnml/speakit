@@ -3386,7 +3386,7 @@ test('Set up under SayIt makes the panel and the next reading follows in it', as
   await $.turn.complete(reply(STORY))
   await clock.settle()
   expect(s.store.get('panel')).toMatchObject({ slug: 'made-1' })
-  expect(s.toasts).toEqual(['SpeakIt Panel is open beside your session: it reads along with SayIt'])
+  expect(s.toasts).toEqual(['SpeakIt Panel is in the Artifacts pane beside your session: it reads along with SayIt'])
   expect(panel.tools).toContain('show_pane')
   await $.prompt.submit(prompt('composer'))
   await $.turn.complete(reply('Another one.'))

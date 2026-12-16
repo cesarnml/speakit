@@ -973,8 +973,8 @@ async function artifactsConnected($: ConnectHost): Promise<boolean> {
 }
 
 const PANEL_HOWTO = 'Open SpeakIt Panel beside your session and press Start listening'
-const PANEL_SHOWN = 'SpeakIt Panel is open beside your session: press Start listening there'
-const PANEL_SHOWN_READ_ALONG = 'SpeakIt Panel is open beside your session: it reads along with SayIt'
+const PANEL_SHOWN = 'SpeakIt Panel is in the Artifacts pane beside your session: press Start listening there'
+const PANEL_SHOWN_READ_ALONG = 'SpeakIt Panel is in the Artifacts pane beside your session: it reads along with SayIt'
 const PANEL_FROM_ARTIFACTS = 'Open SpeakIt Panel from the Artifacts pane beside your session'
 const VIEW = 'ccd_view' // the desktop app's own panes
 
