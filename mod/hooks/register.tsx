@@ -2011,12 +2011,18 @@ function IconButton({ el, id, label, alt, svg, glyph, dim, onPress, columns = IC
 }
 
 /** SpeakIt Panel: a window with a side column of lines. */
-/** SayIt: a head in profile, speaking. */
+// SayIt's own menu-bar icon, from its app (Assets.car, MenuBarIcon at 2×): white on clear, so it
+// masks a fill of any colour.
+const SAYIT_ICON_PNG = 'iVBORw0KGgoAAAANSUhEUgAAACYAAAAmCAYAAACoPemuAAAAAXNSR0IArs4c6QAAADhlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAAqACAAQAAAABAAAAJqADAAQAAAABAAAAJgAAAACnOgJhAAAC9klEQVRYCe2XzW9MURiHZ6oWJDSkpZpiupAKscLKRypYUOGv6MZKIrqxwkKoSCQiIcTCRyTYWIlGJEKIDSFFLEi7kAgVRX1UGc/vuvfk3JlO7zkzZxKLeZOn5+P+3ve8854z53ZyuYY1KlDfCuRdwheLRenaYDOsgWXxWPM/YRxewXO4Dy/z+fxv2vqYEoJNcAMmwNWGEB6A1uCZEbQNrkItNobz7mDJEawbXteSUYlvP2OnY5N8iDIxARbw8BEsTUQB2m/E6ODcjbnGarKFJKXxaQiZlJaY7RszVTES6yHAHQhtRQK2ULEvroFTFcOpz9XRU6cCbPDxMYlRrWYct/k4e2p7fPQmMZy6YZ6Ps6d2sY/eTqzg41iF1vl8Kbad2KwqFvNx0avK2ezEvjp7VSfs4xzPdHW1Ext2dapStw6/gySXuqIqxTKi+Fv5AWFLJXGA+T/E6OU+u5kVy66Y/k25neVQ43OtN0AR7HVzjLsgtc1GwKfQ7XyhxoWz3N8iOMtaqpwSao4TOsfwEH2zg6aTCGmfwEqNA9tD4m0hqXEloEJgJ5nT8XkMl6CT+U+0qesix+Qkc/16UAdTtb7HcXeS1H76t2Av3AP957EdpjYcmuAUhLRjBCskK9LfCD+gFUZhB1yHo4nGnLFkgqpp//fAYDIXoO0lhv1KUoX0bi7ACCyC9zAfIitLTLMkN0GzC+5qHMCWE6PLiqMzrPOt7V0IH2EufIbIpkxMT0hO5+FwpKr9zyghrlhh9EvrIihZ/WB5AKthCLKNPW+HEDZIEFUoMvVBV8UZOA/r4Re0Jxrt83SmLQ1hI+yA7snI4v4kiexjQmtcg8vwDiLLSswcxsRhmlZbfwJ0ZpaAtkjn5g0cgTIjwejHCQke5+FTO/kysT2Bw1ZwtWcIddVom4T6EXZM135WxVa5BkKn6vKh/71u6Jut84hhpBW/lbFirVFmdzqQdGbL3BQVK8Y2zCDEHHhREsp8u+J5e7yCueESfWPYqMB/WYG/fsOIpl1sqJgAAAAASUVORK5CYII='
+
+/** SayIt's menu-bar icon, a head speaking, in `color`. */
 function sayItIconSvg(color: string): string {
+  const png = `data:image/png;base64,${SAYIT_ICON_PNG}`
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">` +
-    `<path d="M9 20v-3H7.3a1.6 1.6 0 0 1-1.6-1.6v-2.6l-1.7-.7 1.7-3C6 6.1 8 4 10.8 4 13.9 4 16 6.4 16 9.3c0 1.9-.8 3.3-2 4.3V20"/>` +
-    `<path d="M18.6 8.2a4 4 0 0 1 0 5.6M21 6a7.2 7.2 0 0 1 0 10"/></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 38 38">` +
+    `<defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="38" height="38">` +
+    `<image width="38" height="38" href="${png}" xlink:href="${png}"/></mask></defs>` +
+    `<rect width="38" height="38" fill="${color}" mask="url(#m)"/></svg>`
   )
 }
 
