@@ -148,6 +148,7 @@ Title: **Add cesarnml/speakit seed**
 Use the generic entry above, at the bottom of the closest category. PR title: **Add SpeakIt**.
 
 ## Official directory submission (drafted 2026-12-17)
+**Blocked (seen in the portal 2026-12-17):** "Only Verified organizations can submit a plugin that includes a mod." SpeakIt is a mod, and the account isn't Verified. Verified is requested under Help and appeals; it needs a paid plan and a proven domain (speakit-mod.vercel.app is Vercel's, not ours), and Anthropic decides. Also: set Plugin path to `mod`, or validation counts the repo root's videos (over 5 MiB).
 Portal: claude.ai/directory/manage → Submit new → **Plugin bundle**.
 - Repository `cesarnml/speakit` · Plugin path `mod` · Branch: empty (main). Validate.
 - Data handling:
