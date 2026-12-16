@@ -121,14 +121,14 @@ export async function dbDelete(h: McpHost, slug: string, path: string, version: 
 export async function findArtifacts(
   h: McpHost,
   query: string,
-): Promise<{ slug: string; title: string; mine: boolean; version?: string; updatedAt?: string }[]> {
+): Promise<{ slug: string; title: string; mine: boolean; version?: string; updatedAt?: string; url?: string }[]> {
   const { summary } = parseAnswer(await call(h, 'list_artifacts', { query }))
   const list = Array.isArray(summary.artifacts) ? (summary.artifacts as unknown[]) : []
   return list.flatMap(item => {
     const a = (item ?? {}) as Record<string, unknown>
     const slug = str(a.slug)
     if (slug === undefined || a.soft_deleted === true) return []
-    return [{ slug, title: str(a.title) ?? '', mine: a.rel === 'mine', version: str(a.version), updatedAt: str(a.updated_at) }]
+    return [{ slug, title: str(a.title) ?? '', mine: a.rel === 'mine', version: str(a.version), updatedAt: str(a.updated_at), url: str(a.url) }]
   })
 }
 

@@ -126,4 +126,5 @@ export const HELP = [
   '/speakit                                  lists your own entries',
   'Yours always win over the bundled dictionary.',
   '/speakit bug                              drafts a bug report you check before it is sent',
+  '/speakit panel                            the link to your SpeakIt Panel, set up if you have none',
 ].join('\n')

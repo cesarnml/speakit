@@ -1,0 +1,115 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+import { PANEL_PAGE_VERSION } from '../hooks/panel'
+import { PAGE, SLUG, world } from './fixtures/panel-world'
+
+// Setting up SpeakIt Panel: the ask when there's no voice but the Mac's, Set up, finding a panel
+// made earlier (or on another Mac), forgetting a deleted one, and updating an old page.
+
+const ASK = 'SayIt isn’t installed. Hear replies in a Claude voice in a SpeakIt Panel?'
+const reply = (answer: string) => ({ answer, durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' as const })
+const start = () => ({ cwd: '/', surface: 'desktop' as const, isInteractive: true })
+const OWNER_ONLY = {
+  tts: {},
+  db: {
+    rules: [
+      { path: 'replies', read: 'owner', write: 'owner' },
+      { path: 'commands', read: 'owner', write: 'owner' },
+      { path: 'panel', read: 'owner', write: 'owner' },
+    ],
+  },
+}
+
+test('no SayIt and no panel: the first reply asks once with Set up, Get SayIt, Not now', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on, { panel: false })
+  w.artifacts.clear()
+  await $.session.start(start())
+  await $.turn.complete(reply('First.'))
+  await clock.settle()
+  expect(w.asks).toEqual([{ question: ASK, options: ['Set up', 'Get SayIt', 'Not now', 'Don’t ask again'] }])
+  await $.turn.complete(reply('Second.'))
+  await clock.settle()
+  expect(w.asks).toHaveLength(1)
+  expect(w.store.get('panel')).toBeUndefined() // nothing made without a yes
+})
+
+test('Set up publishes the page as SpeakIt Panel, declares tts and owner-only db, and stores it', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on, { panel: false })
+  w.artifacts.clear()
+  w.answer.text = 'Set up'
+  await $.session.start(start())
+  await $.turn.complete(reply('First.'))
+  await clock.settle()
+  const made = w.artifacts.get('made-1')
+  expect(made).toMatchObject({ title: 'SpeakIt Panel', content: PAGE, capabilities: OWNER_ONLY })
+  const publish = w.calls.find(c => c.tool === 'publish_version')
+  expect(publish?.args).toMatchObject({ title: 'SpeakIt Panel', icon: 'speaker' })
+  expect(w.store.get('panel')).toEqual({ slug: 'made-1', pageVersion: PANEL_PAGE_VERSION, url: 'https://claude.ai/artifact/made-1' })
+  expect(w.toasts).toEqual(['Open SpeakIt Panel beside your session and press Start listening: https://claude.ai/artifact/made-1'])
+  // The next reply goes to the panel.
+  w.db.set('panel/presence', { version: 1, data: { armedAt: clock.now(), seenAt: clock.now(), state: 'listening' } })
+  await $.turn.complete(reply('Second.'))
+  await clock.settle()
+  expect(w.replies()).toEqual([expect.objectContaining({ lines: ['Second.'] })])
+})
+
+test('a deleted panel is forgotten and the ask returns', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.artifacts.get(SLUG)!.deleted = true
+  await $.session.start(start())
+  await clock.settle()
+  expect(w.store.get('panel')).toBeUndefined()
+  await $.turn.complete(reply('First.'))
+  await clock.settle()
+  expect(w.asks.map(a => a.question)).toEqual([ASK])
+  expect(w.toasts).toEqual([])
+})
+
+test('with two SpeakIt Panels the newest one owned is adopted', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on, { panel: false })
+  w.artifacts.clear()
+  w.artifacts.set('older', { title: 'SpeakIt Panel', version: 3, mine: true, updatedAt: '2026-12-01T00:00:00Z' })
+  w.artifacts.set('newer', { title: 'SpeakIt Panel', version: 1, mine: true, updatedAt: '2026-12-10T00:00:00Z' })
+  w.artifacts.set('theirs', { title: 'SpeakIt Panel', version: 1, mine: false, updatedAt: '2026-12-15T00:00:00Z' })
+  w.artifacts.set('other', { title: 'SpeakIt Panel notes', version: 1, mine: true, updatedAt: '2026-12-16T00:00:00Z' })
+  await $.session.start(start())
+  await $.turn.complete(reply('First.'))
+  await clock.settle()
+  expect(w.asks).toEqual([]) // found, so nothing to ask
+  expect(w.store.get('panel')).toMatchObject({ slug: 'newer', url: 'https://claude.ai/artifact/newer' })
+  expect(w.calls.filter(c => c.tool === 'publish_version')).toEqual([expect.objectContaining({ args: expect.objectContaining({ slug: 'newer' }) })]) // brought up to date
+})
+
+test('a newer page version republishes over the stored panel', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on, { pageVersion: 0 })
+  w.artifacts.get(SLUG)!.version = 7
+  await $.session.start(start())
+  await clock.settle()
+  const publish = w.calls.filter(c => c.tool === 'publish_version')
+  expect(publish.map(c => c.args)).toEqual([{ content: PAGE, slug: SLUG, base_version: 'v7' }])
+  expect(w.store.get('panel')).toMatchObject({ slug: SLUG, pageVersion: PANEL_PAGE_VERSION })
+  // Up to date: the next session publishes nothing.
+  await $.session.start(start())
+  await clock.settle()
+  expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(1)
+})
+
+test('/speakit panel answers the link, creating the panel when there is none', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on, { panel: false })
+  w.artifacts.clear()
+  await $.session.start(start())
+  const made = await $.command.run({ command: 'speakit', args: 'panel' } as never)
+  await clock.settle()
+  expect(made.text).toContain('https://claude.ai/artifact/made-1')
+  expect(made.text).toContain('Start listening')
+  expect(w.store.get('panel')).toMatchObject({ slug: 'made-1' })
+  const again = await $.command.run({ command: 'speakit', args: 'panel' } as never)
+  expect(again.text).toContain('https://claude.ai/artifact/made-1')
+  expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(1)
+})

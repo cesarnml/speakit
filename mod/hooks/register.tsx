@@ -26,7 +26,7 @@ import {
   whenBusy,
 } from './panel'
 import type { PanelHost } from './panel'
-import { panelSlug } from './panel-setup'
+import { createPanel, ensurePanelCurrent, findPanel, storedPanel } from './panel-setup'
 import type { Host, Playback } from './sayit'
 import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
 import type { DictionaryHost } from './dictionary'
@@ -517,7 +517,8 @@ async function readAloud(
   if ((!isOn && !force) || !(await read($, hasSayIt))) return ev($, `read: skipped, ${isOn || force ? 'no voice' : 'auto-read off'} ${gist(text)}`)
   if (force && voice === 'panel' && waitingReply() !== undefined) {
     // The reply waits in the panel already: opening the panel plays it.
-    $.ui.toast(PANEL_NOTE)
+    const url = (await storedPanel($).catch(() => undefined))?.url
+    $.ui.toast(url ? `${PANEL_NOTE}: ${url}` : PANEL_NOTE)
     return ev($, 'read: ▶ while the panel reply waits')
   }
   if (!force && !(await isOnScreen($))) return ev($, `read: kept for ▶, not on screen ${gist(text)}`) // another session is in front: ▶ still plays it here
@@ -859,6 +860,8 @@ const MAC_VOICE_KEY = 'askedSayIt' // shared: when SpeakIt last offered SayIt, o
 const ASK_EVERY_MS = 24 * 60 * 60 * 1000 // at most once a day, across sessions
 const ASK_SAYIT = 'SpeakIt is reading with the Mac’s built-in voice, which sounds robotic. SayIt gives it a natural voice, free and fully local. Get SayIt?'
 const GET_IT = 'Get SayIt'
+const ASK_PANEL = 'SayIt isn’t installed. Hear replies in a Claude voice in a SpeakIt Panel?'
+const SET_UP = 'Set up'
 const NOT_NOW = 'Not now'
 const NEVER = 'Don’t ask again'
 const MAC_VOICE_FAILED = 'SpeakIt could not start the Mac’s voice (see ~/.claude/speakit/voice.log)'
@@ -872,7 +875,8 @@ const PANEL_BUSY = "Claude's voice is busy; try again shortly"
 const helperPath = ($: { plugin: { root: string } }) => `${$.plugin.root}/helper/speakit-helper`
 
 type VoiceHost = FsHost & { plugin: { root: string } }
-type PanelFindHost = StoreHost & { mcp: { connect: (server: string) => Promise<{ isConnected: boolean }> } }
+type PanelFindHost = Parameters<typeof findPanel>[0] & ConnectHost
+type ConnectHost = { mcp: { connect: (server: string) => Promise<{ isConnected: boolean }> } }
 
 /**
  * Picks the voice to read with, and points the SayIt commands at it; undefined when there is none.
@@ -883,7 +887,7 @@ async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | unde
     $.fs.exists(SAYIT_CLI).catch(() => true), // unsure: keep to SayIt, as before
     $.fs.exists(helperPath($)).catch(() => false),
   ])
-  const slug = hasSayIt ? undefined : await findPanel($ as unknown as PanelFindHost)
+  const slug = hasSayIt ? undefined : await panelVoice($ as unknown as PanelFindHost)
   usePanel(slug)
   voice = hasSayIt ? 'sayit' : slug !== undefined ? 'panel' : hasHelper ? 'mac' : undefined
   useVoice(voice === 'mac' ? [helperPath($), 'voice'] : voice === 'panel' ? [PANEL] : [SAYIT_CLI])
@@ -891,12 +895,35 @@ async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | unde
   return voice
 }
 
-/** The user's panel, when one is set up and the artifact tools answer. */
-async function findPanel($: PanelFindHost): Promise<string | undefined> {
-  const slug = await panelSlug($)
-  if (slug === undefined) return undefined
-  const connected = await $.mcp.connect(ARTIFACTS).then(r => r.isConnected === true, () => false)
-  return connected ? slug : undefined
+/** The user's panel, when the artifact tools answer and one is set up (or found in their account). */
+async function panelVoice($: PanelFindHost): Promise<string | undefined> {
+  if (!(await artifactsConnected($))) return undefined
+  return (await findPanel($).catch(() => undefined))?.slug
+}
+
+async function artifactsConnected($: ConnectHost): Promise<boolean> {
+  return $.mcp.connect(ARTIFACTS).then(r => r.isConnected === true, () => false)
+}
+
+const PANEL_HOWTO = 'Open SpeakIt Panel beside your session and press Start listening'
+const PANEL_SETUP_FAILED = 'SpeakIt couldn’t set up SpeakIt Panel. Try /speakit panel.'
+
+/** Sets up the panel, and has the next reply read there. Answers the link, said as a toast. */
+async function setUpPanel($: PanelFindHost & ToastHost): Promise<void> {
+  const made = await createPanel($).catch(() => undefined)
+  if (made === undefined) return void $.ui.toast(PANEL_SETUP_FAILED)
+  ev($, 'panel: set up')
+  needsVoice = true
+  $.ui.toast(`${PANEL_HOWTO}: ${made.url}`)
+}
+
+/** `/speakit panel`: the link to the user's panel, made first when they have none. */
+async function panelCommand($: PanelFindHost): Promise<string> {
+  if (!(await artifactsConnected($))) return 'SpeakIt Panel needs the claude-artifacts tools, which aren’t connected in this session.'
+  const found = (await findPanel($).catch(() => undefined)) ?? (await createPanel($).catch(() => undefined))
+  if (found === undefined) return PANEL_SETUP_FAILED
+  if (voice !== 'sayit') needsVoice = true // the next reply reads there
+  return `SpeakIt Panel: ${found.url}\n${PANEL_HOWTO}. Replies are read there while SayIt isn’t installed.`
 }
 
 const SAYIT_DOWN = 'SayIt isn’t running, so SpeakIt is using the Mac’s voice. Open SayIt and the next reply reads with it.'
@@ -1055,15 +1082,20 @@ async function micInUse($: { plugin: { root: string }; process: { run: (argv: st
  * A reading with the Mac's voice offers SayIt in a dialog: once a session, at most once a day,
  * never again once told so. Choosing it opens SayIt's site in the browser.
  */
-async function offerSayIt($: StoreHost & AskHost & RunHost): Promise<void> {
+async function offerSayIt($: StoreHost & AskHost & RunHost & PanelFindHost & ToastHost): Promise<void> {
   if (voice !== 'mac' || sayItDown || session.offeredSayIt) return
   session.offeredSayIt = true
   const last = await $.store.get(MAC_VOICE_KEY)
   if (last === 'never' || (typeof last === 'number' && Date.now() - last < ASK_EVERY_MS)) return
   await $.store.set(MAC_VOICE_KEY, Date.now())
-  const answer = await $.ui.ask(ASK_SAYIT, { header: 'Voice', options: [GET_IT, NOT_NOW, NEVER] }).catch(() => NOT_NOW)
+  // With the artifact tools there, a Claude voice is one answer away: SpeakIt Panel comes first.
+  const canPanel = await artifactsConnected($)
+  const answer = await $.ui
+    .ask(canPanel ? ASK_PANEL : ASK_SAYIT, { header: 'Voice', options: canPanel ? [SET_UP, GET_IT, NOT_NOW, NEVER] : [GET_IT, NOT_NOW, NEVER] })
+    .catch(() => NOT_NOW)
   if (answer === NEVER) await $.store.set(MAC_VOICE_KEY, 'never')
   else if (answer === GET_IT) await $.process.run(['/usr/bin/open', SAYIT_SITE], { timeoutMs: 5_000 }).catch(() => undefined)
+  else if (answer === SET_UP) await setUpPanel($)
 }
 
 /**
@@ -1341,6 +1373,7 @@ export const register: Register = on => {
     await update($, hasSayIt, () => found)
     void trimLog($ as unknown as Parameters<typeof trimLog>[0]).catch(() => undefined)
     ev($, `start: voice ${voice ?? 'none'}, auto-read ${isOn ? 'on' : 'off'}`)
+    if (voice === 'panel') void ensurePanelCurrent($ as unknown as PanelFindHost).catch(() => undefined)
     // A reload starts the module over with no follower: take the player down, then follow again
     // a job the last load was following, if SayIt still has it live.
     const kept = await read($, following)
@@ -1364,6 +1397,7 @@ export const register: Register = on => {
   // read wrong. Both write the person's own dictionary; sharing upstream stays their choice.
   on('command.run', { command: 'speakit' }, async ($, e) => {
     if (e.args.trim().toLowerCase() === 'bug') return { text: await reportBug($), isTextDisplayOnly: true as const }
+    if (e.args.trim().toLowerCase() === 'panel') return { text: await panelCommand($ as unknown as PanelFindHost), isTextDisplayOnly: true as const }
     const asked = parseCommandArgs(e.args)
     if (asked.kind === 'say') return { text: await addEntry($ as unknown as DictionaryHost, asked.term, asked.sound) }
     if (asked.kind === 'forget') return { text: await removeEntry($ as unknown as DictionaryHost, asked.term) }

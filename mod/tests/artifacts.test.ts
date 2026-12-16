@@ -102,7 +102,7 @@ test('a republish names the artifact and the version it replaces', async () => {
 test('find keeps the user’s own artifacts with their slugs', async () => {
   const { h, calls } = server({ list_artifacts: F.list })
   expect(await findArtifacts(h, 'SpeakIt Panel')).toEqual([
-    { slug: 'SLUG', title: 'SpeakIt Panel probe', mine: true, version: '1797396949-7644', updatedAt: '2026-12-16T04:55:49Z' },
+    { slug: 'SLUG', title: 'SpeakIt Panel probe', mine: true, version: '1797396949-7644', updatedAt: '2026-12-16T04:55:49Z', url: 'https://claude.ai/artifact/URL' },
   ])
   expect(calls[0]?.args).toEqual({ query: 'SpeakIt Panel' })
 })

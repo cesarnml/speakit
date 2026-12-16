@@ -1,113 +1,11 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { SAYIT_CLI } from '../hooks/sayit'
+import { world } from './fixtures/panel-world'
 
 // With SayIt not installed and a SpeakIt Panel set up, replies go to the panel's database through
-// the claude-artifacts server. This fake plays that server: an in-memory database, and a panel
-// whose presence the test sets and which "starts speaking" a reply (deletes it) when told to.
+// the claude-artifacts server, played here by tests/fixtures/panel-world.ts.
 
-type TestOn = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>[1]
-type Doc = { version: number; data: Record<string, unknown> }
-
-const HELPER = '/helper/speakit-helper'
-const SLUG = 'panel-slug'
-const PAUSE = '⏸︎'
-
-const out = (exitCode: number, stdout = '') => ({
-  value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
-})
-const text = (...blocks: string[]) => ({ value: { content: blocks.map(t => ({ type: 'text', text: t })), isError: false } as never })
-const tagged = (lines: unknown[]) => `<untrusted-document-abc>\n${lines.map(l => JSON.stringify(l)).join('\n')}\n</untrusted-document-abc>`
-
-function world(on: TestOn, options: { panel?: boolean } = {}) {
-  const db = new Map<string, Doc>()
-  const calls: { tool: string; args: Record<string, unknown> }[] = []
-  const toasts: string[] = []
-  const notes: { text: string; key?: string }[] = []
-  const cancels: string[] = []
-  const store = new Map<string, unknown>()
-  if (options.panel !== false) store.set('panel', { slug: SLUG, pageVersion: 1, url: 'https://claude.ai/artifact/PANEL' })
-  const state = { failing: false, connects: 0 }
-
-  on('fs.exists', (_, e) => ({ value: e.path.endsWith(HELPER) }))
-  on('process.run', (_, e) => {
-    if (e.argv[0]?.endsWith(HELPER) && e.argv[1] === 'busy') return out(0, JSON.stringify({ mic: false, output: false }))
-    if (e.argv[0] === SAYIT_CLI) return out(127)
-    return out(127) // no Mac voice is used while the panel is the voice
-  })
-  on('store.get', (_, e) => (e.isVersioned ? { value: store.get(e.key), version: 0 } : { value: store.get(e.key) }))
-  on('store.set', (_, e) => {
-    store.set(e.key, e.value)
-    return { value: undefined }
-  })
-  on('store.delete', (_, e) => {
-    store.delete(e.key)
-    return { value: e.ifVersion !== undefined ? { isDeleted: true, version: 1 } : undefined }
-  })
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-    return { value: undefined }
-  })
-  on('ui.notify', (_, e) => {
-    notes.push({ text: e.text, key: e.key })
-    return { value: { isSent: true, channel: 'test' } } as never
-  })
-  on('ui.cancelNotify', (_, e) => {
-    cancels.push(e.key)
-    return { value: { isSent: true } }
-  })
-  on('mcp.connect', () => {
-    state.connects++
-    return { value: { isConnected: true, server: 'claude-artifacts' } as never }
-  })
-  on('mcp.call', (_, e) => {
-    calls.push({ tool: e.tool, args: e.args })
-    if (state.failing) throw new Error('claude-artifacts is not connected')
-    const a = e.args as { slug?: string; path?: string; collection?: string; ops?: { op: string; path: string; data?: Record<string, unknown>; ifVersion?: number }[] }
-    if (a.slug !== SLUG) return { value: { content: [{ type: 'text', text: 'not found' }], isError: true } as never }
-    if (e.tool === 'db_get') {
-      const d = db.get(a.path ?? '')
-      return d ? text(JSON.stringify({ exists: true, version: d.version }), tagged([d.data])) : text('{"exists":false}')
-    }
-    if (e.tool === 'db_list') {
-      const docs = [...db].filter(([p]) => p.startsWith(`${a.collection}/`)).map(([p, d]) => ({ id: p.split('/')[1], version: d.version, data: d.data }))
-      return docs.length ? text(JSON.stringify({ count: docs.length, nextCursor: '' }), tagged(docs)) : text('{"docs":[],"nextCursor":""}')
-    }
-    if (e.tool === 'db_write') {
-      for (const op of a.ops ?? []) {
-        const d = db.get(op.path)
-        if (op.op === 'set') {
-          if (d && op.ifVersion === undefined) return { value: { content: [{ type: 'text', text: '{"error":{"code":"version_mismatch"}}' }], isError: true } as never }
-          db.set(op.path, { version: (d?.version ?? 0) + 1, data: op.data ?? {} })
-        } else if (op.op === 'delete') db.delete(op.path)
-      }
-      return text('{"results":[{}]}')
-    }
-    return { value: { content: [{ type: 'text', text: `no ${e.tool}` }], isError: true } as never }
-  })
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('turn.complete', (_, e) => ({ text: e.answer }))
-  on('prompt.submit', (_, e) => ({ text: e.text }))
-
-  const docs = (collection: string) => [...db].filter(([p]) => p.startsWith(`${collection}/`)).map(([, d]) => d.data)
-  return {
-    db,
-    calls,
-    toasts,
-    notes,
-    cancels,
-    state,
-    replies: () => docs('replies'),
-    commands: () => docs('commands'),
-    /** The panel says where it is, as of `at` (ms on the test clock). */
-    presence: (at: number, p: Record<string, unknown> = {}) =>
-      db.set('panel/presence', { version: (db.get('panel/presence')?.version ?? 0) + 1, data: { armedAt: at, seenAt: at, state: 'listening', ...p } }),
-    /** The panel starts speaking whatever reply waits: it deletes the document. */
-    pickUp: () => {
-      for (const p of [...db.keys()]) if (p.startsWith('replies/')) db.delete(p)
-    },
-  }
-}
+const PAUSE = '\u23F8\uFE0E'
 
 const reply = (answer: string) => ({ answer, durationMs: 1000, isAborted: false, turnId: 't1', reason: 'answer' as const })
 const start = () => ({ cwd: '/', surface: 'desktop' as const, isInteractive: true })
@@ -227,7 +125,8 @@ test('nothing is read from the panel while idle', async ($, on) => {
   w.presence(clock.now())
   await $.session.start(start())
   const ui = await $.ui.mount(band())
-  expect(w.calls).toEqual([])
+  // One look as the session starts: is the panel still there (Task 6). Nothing more until a reply.
+  expect(w.calls.map(c => c.tool)).toEqual(['get_artifact'])
   await $.turn.complete(reply('Short.'))
   await clock.settle()
   w.pickUp()
