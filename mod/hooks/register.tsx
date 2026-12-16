@@ -1,7 +1,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetCall, StoreSetCall } from 'claude-code'
 
-import type { BandNote, Bar, VoiceShown, Following, Idle, LastReply, Player, ReplyText } from '../types'
+import type { BandNote, Bar, VoiceShown, Following, Idle, LastReply, Player, ReplyChoice, ReplyText } from '../types'
+import { leftOut } from './fit'
+import type { Piece } from './fit'
+import { REPLIES_KEPT, answersIn, lastAnswer, replyLabel } from './replies'
+import type { Row } from './replies'
 import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { CLOCK_COLUMNS } from './clock'
 import type { ClockProps } from './clock'
@@ -78,6 +82,10 @@ const THIS_LOAD = String(Math.random())
 let watchSeq = 0
 const voiceShown = atom({ plugin: 'speakit', key: 'voiceShown' } as const, { sayIt: 'on', speaker: null } as VoiceShown)
 const bandNotes = atom({ plugin: 'speakit', key: 'bandNotes' } as const, [] as BandNote[])
+// The band's picker: this session's past replies, newest first, and the one picked (null: the newest).
+const replyChoices = atom({ plugin: 'speakit', key: 'replyChoices' } as const, [] as ReplyChoice[])
+const bandRoom = atom({ plugin: 'speakit', key: 'bandRoom' } as const, null as number | null) // the band's width in cells, as last laid out
+const chosenReply = atom({ plugin: 'speakit', key: 'chosenReply' } as const, null as string | null)
 
 /** Says `text` on the band, in place of a toast: it stays until what `until` names clears it. */
 async function say($: StateDollar, text: string, until: BandNote['until'] = 'reply'): Promise<void> {
@@ -1773,26 +1781,50 @@ async function adoptFollowing($: Host & StoreHost & StateDollar & ClockHost, kep
  * text after the last tool round, read from the transcript. Undefined when there is none or the
  * read fails: ▶ then stays dim.
  */
-async function lastAnswerOnRecord($: { session: { messages: (args: { last: number }) => Promise<unknown> } }): Promise<string | undefined> {
-  const got = await $.session.messages({ last: 40 })
-  if (!Array.isArray(got)) return undefined
-  const rows = got as { role: string; text: string; toolUses: unknown[] }[]
-  let end = rows.length - 1
-  // The answer is text with no tool call after it: words before a call are mid-turn (a session
-  // that ended mid-turn offers the last finished answer instead).
-  const isAnswer = (r: (typeof rows)[number]) => r.role === 'assistant' && r.text.trim() !== '' && r.toolUses.length === 0
-  while (end >= 0 && !isAnswer(rows[end]!)) end -= 1
-  if (end < 0) return undefined
-  const parts: string[] = []
-  for (let i = end; i >= 0; i -= 1) {
-    const row = rows[i]!
-    if (row.role !== 'assistant') break
-    if (row.text.trim() !== '') parts.unshift(row.text)
-    if (row.toolUses.length > 0) break // text before a tool call belongs to the round before
-  }
-  const answer = parts.join('\n\n')
-  return answer.trim() === '' ? undefined : answer
+const ROWS_ON_RECORD = 600 // ten replies back, even in a session heavy with tool calls
+
+/**
+ * The transcript's answers, newest first: each turn's text after its last tool round. Empty when
+ * there is none or the read fails. The first is ▶'s reply after a restart; all are the picker's.
+ */
+async function answersOnRecord($: { session: { messages: (args: { last: number }) => Promise<unknown> } }): Promise<string[]> {
+  const got = await $.session.messages({ last: ROWS_ON_RECORD })
+  if (!Array.isArray(got)) return []
+  const rows = got as Row[]
+  const answers = answersIn(rows)
+  // A session that ended mid-turn offers its last finished answer, wherever it is.
+  const last = lastAnswer(rows)
+  return last !== undefined && answers[0] !== last ? [last, ...answers.filter(a => a !== last)] : answers
 }
+
+// ── The band's picker of past replies, kept in the band's state (a reload keeps it): filled from
+// the transcript as the session opens, then added to by each answer. Nothing is read while you pick.
+let replySeq = 0
+
+/** Puts `texts` (newest first) in the picker in place of what it held; the newest is the one picked. */
+async function setReplies($: StateDollar, texts: readonly string[]): Promise<void> {
+  const stamp = Date.now().toString(36)
+  const choices = texts.slice(0, REPLIES_KEPT).map(text => ({ value: `r${stamp}-${++replySeq}`, label: replyLabel(text), text }))
+  await update($, replyChoices, () => choices)
+  await update($, chosenReply, () => null)
+}
+
+/** A new answer: first in the picker, and picked. */
+async function addReply($: StateDollar, text: string): Promise<void> {
+  const texts = (await read($, replyChoices)).map(c => c.text)
+  await setReplies($, texts[0] === text ? texts : [text, ...texts])
+}
+
+/** A reply picked in the band: it is read aloud now, and ▶ plays it again. */
+async function pickReply($: Host & StoreHost & ToastHost & FsHost & ClockHost & StateDollar, value: string): Promise<void> {
+  const text = (await read($, replyChoices)).find(c => c.value === value)?.text
+  if (text === undefined) return
+  ev($, `pick: ${gist(text)}`)
+  await update($, chosenReply, () => value)
+  await update($, lastReply, () => text)
+  await readAloud($, text, true)
+}
+
 
 const PRONOUNCE_TOOL = 'mcp__speakit__pronounce'
 
@@ -1867,10 +1899,12 @@ export const register: Register = on => {
     await update($, idleShown, (cur): Idle => ({ ...cur, rate: rate ?? 1 }))
     if (found) void adoptFollowing($, kept).catch(() => undefined)
     // After an app restart the band has no reply in hand: ▶ gets the transcript's last answer (it
-    // never plays by itself). A reload keeps the one the band had.
-    if ((await read($, lastReply)) === null) {
-      const answer = await lastAnswerOnRecord($).catch(() => undefined)
-      if (answer !== undefined) await update($, lastReply, cur => cur ?? answer)
+    // never plays by itself). A reload keeps the one the band had, and the picker's list, unless the
+    // list is new to this load (the update that brought it): then it is filled from the transcript.
+    if ((await read($, lastReply)) === null || (await read($, replyChoices)).length === 0) {
+      const answers = await answersOnRecord($).catch(() => [] as string[])
+      if (answers[0] !== undefined) await update($, lastReply, cur => cur ?? answers[0]!)
+      await setReplies($, answers) // the band's picker of past replies
     }
     // A reload ended this session's key helper: start it again, unless another session took the key.
     const helperPid = await read($, keysHelper)
@@ -1907,6 +1941,7 @@ export const register: Register = on => {
       const reading = readAloud($, e.answer).catch(() => undefined) // notes the prompt count now
       const result = await next(e)
       await update($, lastReply, () => e.answer)
+      await addReply($, e.answer).catch(() => undefined)
       await reading
       return result
     }
@@ -1965,6 +2000,11 @@ export const register: Register = on => {
       if (id) await $.store.set(ON_SCREEN_KEY, id).catch(() => undefined)
       if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // back on screen: ▤ right at once
       if (e.surface === 'desktop') void holdKeys($).catch(() => undefined) // runs for the helper's life
+      return next(e)
+    }
+    const room = (e.data as { room?: unknown } | null)?.room
+    if (e.element === 'room' && typeof room === 'number' && Number.isFinite(room)) {
+      await update($, bandRoom, () => room)
       return next(e)
     }
     const laid = (e.data as { columns?: unknown } | null)?.columns
@@ -2032,6 +2072,8 @@ function playIconSvg(isPlaying: boolean, color: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${shape}</svg>`
 }
 
+/** What always stays in the band: the wordmark, the four controls, the gaps. */
+const KEPT_COLUMNS = 9 + 4 * 3 + 3
 const WORDMARK_PX: [number, number] = [74, 24] // the bubble and "SpeakIt", one drawing
 // A slot is in cells (about 9 px on desktop), a hover in spaces of the Button's text (about 5 px):
 // each slot holds its drawing plus about an icon's padding (3 to 4 px) each side, and its hover is
@@ -2216,6 +2258,18 @@ function Messages({ el, action, isWaiting, onPlay }: { el: ChipElements & { Svg?
   return Svg ? <KeyHint el={el} action={action} /> : null
 }
 
+/** The band's picker of this session's past replies: a pick reads that reply aloud. */
+function ReplyPicker({ el, choices, value, onPick }: { el: ChipElements; choices: readonly ReplyChoice[]; value: string; onPick: (value: string) => unknown }) {
+  const { Box, Select } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  if (!Select) return null
+  const options = choices.map((c, i) => ({ value: c.value, label: i === 0 ? `Latest: ${c.label}` : c.label }))
+  return (
+    <Box key="reply-picker-slot" flexShrink={1} minWidth={0} marginLeft={1}>
+      <Select key="reply-picker" options={options} value={value} onSelect={(v: string) => void onPick(v)} />
+    </Box>
+  )
+}
+
 function KeyHint({ el, action }: { el: ChipElements & { Svg?: unknown }; action: string }) {
   const { Box, Svg } = el as any // eslint-disable-line @typescript-eslint/no-explicit-any
   const hint = keyHintSvg(action, KEYS)
@@ -2324,6 +2378,8 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const vs = await read($, voiceShown)
     const note = (await read($, bandNotes)).at(-1)
     const drawn = await read($, bar)
+    const choices = await read($, replyChoices)
+    const chosen = await read($, chosenReply)
     const idle = () => undefined
     // The time counts on from the anchor alone, never from `player`, so the two cannot part. Each
     // draw hands it the anchor counted on to now, with a seq of its own (see clock.tsx): a Client
@@ -2341,8 +2397,30 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const barPx = slot === null ? SCRUB_PX : drawnBarPx(slot)
     // SpeakIt Panel's voice skips by paragraph; its bar and time are estimates from the reply's length.
     const byParagraph = voice === 'panel'
+    // Short of room, the least needed pieces go first (fit.ts). Off the terminal only: there the
+    // glyphs are narrow and the bar gives way as before.
+    const pickerShown = !isWaiting && !note && choices.length > 1
+    const pickerLabel = choices[0] ? `Latest: ${choices[0].label}` : ''
+    const widths: Partial<Record<Piece, number>> = {
+      report: ICON_COLUMNS + 1,
+      speed: SPEED_COLUMNS + 1,
+      bar: SCRUB_COLUMNS / 2 + 1, // at its narrowest: wider, it gives way before anything goes
+      time: CLOCK_DRAWN_COLUMNS + 3,
+      ...(link !== null ? { panel: ICON_COLUMNS + 1 } : {}),
+      sayit: ICON_COLUMNS + 1,
+      ...(vs.speaker ? { voice: Math.ceil((ICON_PX + vs.speaker.length * 7.5) / CELL_PX) + 2 } : {}),
+      ...(pickerShown ? { picker: Math.ceil((pickerLabel.length * 7) / CELL_PX) + 5 } : {}),
+    }
+    const out = Svg ? leftOut(await read($, bandRoom), KEPT_COLUMNS, widths) : new Set<Piece>()
+    const has = (piece: Piece) => !out.has(piece)
     return (
       <Box flexDirection="row" alignItems="center" columnGap="xs">
+        {/* As wide as the band, drawn first so every piece lies over it: it says how much room there is. */}
+        {Svg && (
+          <Box key="room-slot" position="absolute" left={0} width="100%" height={1}>
+            <Client key="room" module="./room.tsx" width="100%" height={1} props={{ known: await read($, bandRoom) }} />
+          </Box>
+        )}
         {/* The mark and the name are one switch: either press flips auto-read. Off, the bubble goes
             grey and flat and the name grey; nothing changes width, so the controls never move. */}
         {Svg ? (
@@ -2408,8 +2486,9 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           {/* The terminal's spacer; elsewhere the centred bar's own slot is the gap (even with the time's). */}
           {!Svg && <Text>{'  '}</Text>}
           {/* The first to give way when the band is short of room: it narrows, then goes at half. */}
-          <Box key="bar" width={SCRUB_COLUMNS} minWidth={0} flexShrink={BAR_SHRINK} overflow="hidden" height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
-            {Svg && barPx > 0 && <Svg source={barSvg(shownBar, barPx)} alt="Progress" width={barPx} height={ICON_PX} />}
+          {/* Left out, it keeps one cell: its slot still says when this session is on screen (⌃⌥P). */}
+          <Box key="bar" width={has('bar') ? SCRUB_COLUMNS : 1} minWidth={0} flexShrink={BAR_SHRINK} overflow="hidden" height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
+            {Svg && has('bar') && barPx > 0 && <Svg source={barSvg(shownBar, barPx)} alt="Progress" width={barPx} height={ICON_PX} />}
             {/* As wide as the slot, so the slot inside measures the room the bar has. */}
             <Box key="bar-hit" position="absolute" left={0} width="100%" height={1}>
               <Client
@@ -2426,18 +2505,20 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
               />
             </Box>
           </Box>
-          <Text>{'  '}</Text>
+          {has('time') && <Text>{'  '}</Text>}
           {/* Counts on by itself between anchors: no redraw of the band each second. */}
-          <Client
-            key="clock"
-            module="./clock.tsx"
-            width={Svg ? CLOCK_DRAWN_COLUMNS : CLOCK_COLUMNS}
-            height={1}
-            props={clockProps}
-          />
+          {has('time') && (
+            <Client
+              key="clock"
+              module="./clock.tsx"
+              width={Svg ? CLOCK_DRAWN_COLUMNS : CLOCK_COLUMNS}
+              height={1}
+              props={clockProps}
+            />
+          )}
           {/* The terminal's time is monospace and fills its slot; elsewhere the slot's end is the gap. */}
           {!Svg && <Text>{'  '}</Text>}
-          {Svg ? (
+          {!has('speed') ? null : Svg ? (
             <IconButton
               el={el}
               id="speed"
@@ -2458,7 +2539,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
         </Box>
         {/* SayIt: teal while it is on. A click starts it when it isn't running (even if the head
             hadn't caught up yet), or, not installed, opens sayit.sh. */}
-        {Svg && (
+        {Svg && has('sayit') && (
           <IconButton
             el={el}
             id="sayit"
@@ -2469,21 +2550,21 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           />
         )}
         {/* SpeakIt Panel: opens it, or sets one up. Not drawn without the artifact tools (the terminal). */}
-        {link !== null &&
+        {link !== null && has('panel') &&
           (link === '' ? (
             <IconButton el={el} id="open-panel" label="Set up SpeakIt Panel" svg={panelIconSvg(INK)} glyph="▤" onPress={() => openPanel($ as unknown as Parameters<typeof openPanel>[0])} />
           ) : (
             <IconButton el={el} id="open-panel" label={isPaneOpen ? 'Close SpeakIt Panel' : 'Open SpeakIt Panel'} svg={panelIconSvg(isPaneOpen ? TEAL : INK)} glyph="▤" onPress={() => openPanel($ as unknown as Parameters<typeof openPanel>[0])} />
           ))}
         {/* The voice that reads the next reply, or the one reading now. */}
-        {vs.speaker && (
+        {vs.speaker && has('voice') && (
           <Box key="voice-name" flexDirection="row" alignItems="center" marginRight={1}>
             {Svg ? <Svg source={speakerIconSvg(INK)} alt={`Voice: ${vs.speaker}`} width={ICON_PX} height={ICON_PX} /> : <Text dimColor>♪</Text>}
             <Text dimColor>{` ${vs.speaker}`}</Text>
           </Box>
         )}
         {/* Report a problem: puts the /speakit bug request in the prompt box, for the person to send. */}
-        <IconButton
+        {has('report') && <IconButton
           el={el}
           id="report"
           label="Report a SpeakIt problem"
@@ -2491,8 +2572,12 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           glyph="⚑"
           dim
           onPress={async () => say($, await reportBug($))}
-        />
-        {/* Right of the flag, so what shows here moves nothing to its left. */}
+        />}
+        {/* Right of the flag, so what shows here moves nothing to its left. A message takes the
+            picker's place while it shows. */}
+        {pickerShown && has('picker') && (
+          <ReplyPicker el={el} choices={choices} value={chosen ?? choices[0]!.value} onPick={value => pickReply($, value)} />
+        )}
         <Messages el={el} action={isPlaying ? 'Pause' : 'Play'} isWaiting={isWaiting} onPlay={canReplay ? () => readAloud($, last, true) : idle} />
         {/* What a toast would say, kept in the band's free space until it no longer applies. */}
         {note && (

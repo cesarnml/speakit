@@ -73,8 +73,11 @@ export type Waiting = boolean
 /** What the idle player shows: the last reply's length, and the speed the next one plays at. */
 export type Idle = { duration: number; rate: number }
 
+/** One of the band picker's past replies: its id, its first words and its text. */
+export type ReplyChoice = { value: string; label: string; text: string }
+
 declare module 'claude-code' {
   interface PluginState {
-    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null; waiting: Waiting; barColumns: number | null; panelLink: PanelLink; bandNotes: BandNote[]; paneOpen: boolean; voiceShown: VoiceShown; sayItWatcher: string; paneWatcher: string }
+    'speakit': { autoRead: AutoRead; hasSayIt: HasSayIt; player: Player; lastReply: LastReply; following: Following; bar: Bar; idle: Idle; keysHelper: number | null; waiting: Waiting; barColumns: number | null; panelLink: PanelLink; bandNotes: BandNote[]; paneOpen: boolean; voiceShown: VoiceShown; sayItWatcher: string; paneWatcher: string; replyChoices: ReplyChoice[]; chosenReply: string | null; bandRoom: number | null }
   }
 }

@@ -617,7 +617,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await chip()).toMatchObject({ label: '〰 SpeakIt', dimColor: false })
     // The band row: the mark (desktop), the name, and the player; no spacers, one even gap.
     const row = (await ui.find({ type: 'Box' }))?.children as { type: string; key?: string }[]
-    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['auto-read-icon', 'player', 'sayit-icon', 'voice-name', 'report-icon', 'play-pause-tip'] : ['auto-read', 'player', 'voice-name', 'report'])
+    expect(row.map(c => (c as { props?: { key?: string } }).props?.key)).toEqual(surface === 'desktop' ? ['room-slot', 'auto-read-icon', 'player', 'sayit-icon', 'voice-name', 'report-icon', 'play-pause-tip'] : ['auto-read', 'player', 'voice-name', 'report'])
     await ui.unmount()
   })
 }
@@ -3768,5 +3768,65 @@ test('SayIt coming up after “didn’t start” clears that message', async ($,
   await clock.settle()
   expect(await sayItHead(ui)).toContain('#13A08F')
   expect(await ui.find({ key: 'band-note' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the picker lists this session’s replies right of the flag, and a pick reads that one', async ($, on) => {
+  const { clock, s, ui } = await playing($, on)
+  expect(await ui.find({ key: 'reply-picker' })).toBeUndefined() // one reply: nothing to pick
+  const NEWER = 'A newer reply. It has two sentences.'
+  await $.turn.complete(reply(NEWER))
+  await clock.settle()
+  const picker = (await props(ui, 'reply-picker')) as { options: { value: string; label: string }[]; value: string }
+  expect(picker.options.map(o => o.label)).toEqual(['Latest: A newer reply. It has two…', 'The first sentence. The second is…'])
+  expect(picker.value).toBe(picker.options[0]!.value)
+  const row = (await ui.find({ type: 'Box' }))?.children as { props?: { key?: string } }[]
+  const keys = row.map(c => c.props?.key)
+  expect(keys.indexOf('reply-picker-slot')).toBeGreaterThan(keys.findIndex(k => k?.startsWith('report')))
+  expect(keys.indexOf('play-pause-tip')).toBeGreaterThan(keys.indexOf('reply-picker-slot')) // the hint moves nothing
+
+  await ui.select({ key: 'reply-picker', value: picker.options[1]!.value })
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe(STORY)
+  expect(((await props(ui, 'reply-picker')) as { value: string }).value).toBe(picker.options[1]!.value)
+  await ui.unmount()
+})
+
+test('a band message takes the picker’s place while it shows', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.mic = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await $.turn.complete(reply('Another reply.'))
+  await clock.settle()
+  expect(await ui.find({ key: 'reply-waiting' })).toBeDefined()
+  expect(await ui.find({ key: 'reply-picker' })).toBeUndefined()
+  await press(ui, 'reply-waiting-play')
+  await clock.settle()
+  expect(await ui.find({ key: 'reply-picker' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('short of room, the band leaves out the flag, then the voice, then the rest in order; the controls stay', async ($, on) => {
+  const { clock, ui } = await playing($, on)
+  const keys = async () => (((await ui.find({ type: 'Box' }))?.children ?? []) as { props?: { key?: string } }[]).map(c => c.props?.key)
+  expect(await keys()).toContain('report-icon')
+  await acts(ui).post({ room: 66 }, { in: 'room' })
+  await clock.settle()
+  expect(await keys()).not.toContain('report-icon')
+  expect(await keys()).toContain('voice-name')
+  await acts(ui).post({ room: 30 }, { in: 'room' })
+  await clock.settle()
+  const left = await keys()
+  for (const gone of ['report-icon', 'voice-name', 'sayit-icon']) expect(left).not.toContain(gone)
+  expect(await ui.find({ key: 'speed' })).toBeUndefined()
+  expect(await ui.find({ key: 'clock' })).toBeUndefined()
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PAUSE })
+  await acts(ui).post({ room: 120 }, { in: 'room' })
+  await clock.settle()
+  expect(await keys()).toContain('report-icon')
+  expect(await ui.find({ key: 'clock' })).toBeDefined()
   await ui.unmount()
 })

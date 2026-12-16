@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Click it once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="12">
+<meta name="speakit-panel-version" content="13">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -44,6 +44,9 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--teal);outline-offse
 #reply p.now{box-shadow:inset 3px 0 0 var(--teal)}
 #reply span.est{--mark:light-dark(#d6efe9,#1d3a35);background:var(--mark);box-shadow:0 0 0 2px var(--mark);border-radius:3px}
 #reply .hint{color:var(--dim)}
+/* While Claude's voice reads here, a paragraph is a place to go: a click reads from it. */
+body.jumpable #reply p{cursor:pointer}
+body.jumpable #reply p:not(.now):hover{color:var(--ink);box-shadow:inset 3px 0 0 var(--line)}
 footer{max-width:760px;margin:0 auto;padding:0 16px 28px;color:var(--dim);font-size:14px}
 a{color:var(--teal)}
 </style>
@@ -76,7 +79,9 @@ const spoken = new Set(), handled = new Set()
 function show(text) {
   el('state').textContent = text
   document.body.classList.toggle('reading', state === 'reading')
+  document.body.classList.toggle('jumpable', canJump())
 }
+const canJump = () => armed && !!reply && (state === 'reading' || state === 'paused')
 const label = () => error === 'rate_limited' ? "Claude's voice is busy; try again shortly"
   : error === 'silent' ? 'The voice did not start; keep this panel open'
   : state === 'reading' ? 'Reading' : state === 'paused' ? 'Paused' : 'Listening'
@@ -453,9 +458,27 @@ el('arm').onclick = arm
 // text, the empty space, the button. Not while another window has the voice (Listen here moves it),
 // and not on a link.
 addEventListener('click', e => {
-  if (armed || aside || (e.target instanceof Element && e.target.closest('a, button'))) return
-  arm()
+  if (e.target instanceof Element && e.target.closest('a, button')) return
+  if (armed) return jump(e)
+  if (!aside) arm()
 })
+// A click on a paragraph of the reply Claude's voice is reading here: reading goes on from it.
+// Paused, it stays paused and Resume starts there. A click that ends a text selection is left alone.
+// The page owns this voice, so nothing new is watched: the mod sees the paragraph at its next look.
+function jump(e) {
+  if (!canJump() || !getSelection().isCollapsed) return
+  const p = e.target instanceof Element ? e.target.closest('#reply p') : null
+  const i = p ? Number(p.dataset.i) : NaN
+  if (!Number.isInteger(i) || i < 0 || i >= reply.lines.length) return
+  if (state === 'reading') return act('goto', i)
+  gen++
+  tts.stop()
+  cut = true // Resume reads from the paragraph chosen
+  line = i
+  posMs = 0
+  mark()
+  beat()
+}
 addEventListener('pagehide', () => beat(true))
 // Closing the panel sends no event, so a closed panel tries its waiting reply again now and then.
 setInterval(() => { if (asleep) pick() }, RETRY_MS)
