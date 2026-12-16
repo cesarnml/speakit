@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { world } from './fixtures/panel-world'
+import { SLUG, world } from './fixtures/panel-world'
 
 // With SayIt not installed and a SpeakIt Panel set up, replies go to the panel's database through
 // the claude-artifacts server, played here by tests/fixtures/panel-world.ts.
@@ -249,6 +249,30 @@ test('a click on the bar goes to the paragraph at that point', async ($, on) => 
   await ui.unmount()
 })
 
+test('in a later session, ▤ shows the panel: it is published here once, so the Artifacts pane has it', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on) // a panel made in an earlier session, its page current: nothing published here yet
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await clock.settle()
+  expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(0) // not at session start
+  await ui.press({ key: 'open-panel' })
+  await clock.settle()
+  expect(w.view.open).toBe(true)
+  expect(w.said).not.toContain('Open SpeakIt Panel from Artifacts')
+  const published = () => w.calls.filter(c => c.tool === 'publish_version')
+  expect(published()).toHaveLength(1)
+  expect(published()[0]?.args).toMatchObject({ slug: SLUG, base_version: 'v1' })
+  expect(w.calls.filter(c => c.tool === 'declare_capabilities')).toHaveLength(1) // its voice and storage kept
+  await ui.press({ key: 'open-panel' }) // closes
+  await clock.settle()
+  await ui.press({ key: 'open-panel' }) // opens again, with no second publish
+  await clock.settle()
+  expect(w.view.open).toBe(true)
+  expect(published()).toHaveLength(1)
+  await ui.unmount()
+})
+
 test('the band opens the panel, and sets one up when there is none', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on, { panel: false })
@@ -432,7 +456,9 @@ test('▶ on a waiting reply opens the panel beside the session and says what to
   await clock.settle()
   await ui.press({ key: 'play-pause' })
   await clock.settle()
-  expect(w.calls.filter(c => c.tool === 'show_pane')).toEqual([{ server: 'ccd_view', tool: 'show_pane', args: { pane: 'artifact' } }])
+  // Refused at first (nothing published in this session yet), then shown once the panel is published here.
+  expect(w.calls.filter(c => c.tool === 'show_pane')).toHaveLength(2)
+  expect(w.view.open).toBe(true)
   expect(w.said.at(-1)).toBe('Press Start listening in the panel')
   expect(w.replies()).toHaveLength(1) // not sent twice
   await ui.unmount()

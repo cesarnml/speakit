@@ -65,14 +65,20 @@ export async function createPanel($: SetupHost): Promise<{ slug: string; url: st
   return { slug: made.slug, url: made.url }
 }
 
-/** A stored panel whose page is older than this mod's is republished, and declared again. */
-export async function ensurePanelCurrent($: SetupHost): Promise<void> {
+/**
+ * A stored panel whose page is older than this mod's is republished, and declared again. With
+ * `always`, it is republished even when current: the desktop app's Artifacts pane lists only what
+ * the session published, so a panel made in an earlier session can't be shown until then. True once
+ * published.
+ */
+export async function ensurePanelCurrent($: SetupHost, always = false): Promise<boolean> {
   const kept = await storedPanel($)
-  if (kept === undefined || kept.pageVersion >= PANEL_PAGE_VERSION) return
+  if (kept === undefined || (!always && kept.pageVersion >= PANEL_PAGE_VERSION)) return false
   const now = await getArtifact($, kept.slug)
-  if (now === undefined) return
+  if (now === undefined) return false
   const content = await $.fs.read(`${$.plugin.root}/panel/index.html`)
   const done = await publishPage($, { content, slug: kept.slug, baseVersion: now.version })
   await declarePanel($, kept.slug, done.version)
   await $.store.set(PANEL_KEY, { slug: kept.slug, pageVersion: PANEL_PAGE_VERSION, url: done.url || kept.url } satisfies StoredPanel)
+  return true
 }

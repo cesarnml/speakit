@@ -37,6 +37,8 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
   let made = 0
   const state = { failing: false, connects: 0 }
   const view = { open: false }
+  // The desktop app's Artifacts pane lists only what this session published: until then, it can't be shown.
+  const publishedHere = new Set<string>()
 
   on('fs.exists', (_, e) => ({ value: e.path.endsWith(HELPER) }))
   on('fs.read', (_, e) => {
@@ -92,7 +94,10 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
     calls.push({ tool: e.tool, args: e.args, server: e.server })
     if (e.server === 'ccd_view') {
       // The desktop app's own panes: whether the Artifacts pane is open beside the session.
-      if (e.tool === 'show_pane') view.open = true
+      if (e.tool === 'show_pane') {
+        if (publishedHere.size === 0) return { value: { content: [{ type: 'text', text: "This session hasn't published an artifact yet, so there is nothing to show in the artifacts pane." }], isError: true } as never }
+        view.open = true
+      }
       if (e.tool === 'close_pane') view.open = false
       if (e.tool === 'get_layout') return text(JSON.stringify({ views: [{ placement: 'primary' }], open_panes: view.open ? ['artifact'] : [] }))
       return text(view.open ? 'Showing the artifact pane.' : 'Closed the artifact pane.')
@@ -109,6 +114,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
       if (a.slug === undefined) {
         const slug = `made-${++made}`
         artifacts.set(slug, { title: a.title ?? '', version: 1, mine: true, updatedAt: '2026-12-16T00:00:00Z', content: a.content })
+        publishedHere.add(slug)
         return text(summary(slug, artifacts.get(slug)!))
       }
       const x = artifacts.get(a.slug)
@@ -116,6 +122,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
       if (a.base_version !== `v${x.version}`) return { value: { content: [{ type: 'text', text: '{"error":{"code":"conflict"}}' }], isError: true } as never }
       x.version++
       x.content = a.content
+      publishedHere.add(a.slug)
       return text(summary(a.slug, x))
     }
     const x = artifacts.get(a.slug ?? '')

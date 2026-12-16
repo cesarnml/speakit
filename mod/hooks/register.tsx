@@ -1011,11 +1011,25 @@ const VIEW = 'ccd_view' // the desktop app's own panes
  * its voice would also run. False where the desktop app's panes aren't reachable.
  */
 async function showPanel($: PanelFindHost): Promise<boolean> {
-  const r = await $.mcp.call(VIEW, 'show_pane', { pane: 'artifact' }).catch(() => undefined)
-  const shown = r !== undefined && (r as { isError?: boolean }).isError !== true
+  const show = async () => {
+    const r = await $.mcp.call(VIEW, 'show_pane', { pane: 'artifact' }).catch(() => undefined)
+    return r !== undefined && (r as { isError?: boolean }).isError !== true
+  }
+  let shown = await show()
+  // The pane lists only what this session published: a panel made in an earlier session is
+  // published here once (the same page), then shown.
+  if (!shown && !publishedHere && hasPanel()) {
+    publishedHere = true
+    if (await ensurePanelCurrent($, true).catch(() => false)) {
+      ev($, 'panel: published in this session, for the pane')
+      shown = await show()
+    }
+  }
   if (shown) await update($ as unknown as StateDollar, paneOpen, () => true)
   return shown
 }
+// Whether this load has published the panel for the Artifacts pane, so it's done once.
+let publishedHere = false
 
 /** Looks whether the Artifacts pane is open beside the session; undefined if the app can't say. */
 async function lookAtPane($: PanelFindHost): Promise<boolean | undefined> {
