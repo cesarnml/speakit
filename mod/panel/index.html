@@ -13,14 +13,22 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
-header{background:var(--teal);color:#fff;padding:20px 20px 18px}
+header{background:var(--card);color:var(--ink);border-bottom:3px solid var(--teal);padding:16px 20px 14px}
 header div{max-width:760px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
-h1{font-size:32px;line-height:1.05;margin:0;font-weight:800}
-#status{font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px}
-#status i{width:10px;height:10px;border-radius:50%;background:#fff;opacity:.5}
+h1{display:flex;align-items:center;gap:8px;margin:0;font:300 32px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;letter-spacing:-.01em}
+h1 .mark{width:46px;height:46px;flex:none}
+h1 .it{font-weight:800;color:var(--teal)}
+h1 .panel{align-self:flex-end;margin:0 0 3px 6px;font:700 13px/1 "Schibsted Grotesk",system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.mark .move{display:none}
+body.reading .mark .still{display:none}
+body.reading .mark .move{display:inline;animation:wave 1.2s linear infinite}
+@keyframes wave{from{transform:translateX(0)}to{transform:translateX(-17px)}}
+#status{font-weight:600;font-size:15px;display:flex;align-items:center;gap:8px;color:var(--dim)}
+body.reading #status{color:var(--ink)}
+#status i{width:10px;height:10px;border-radius:50%;background:var(--teal);opacity:.45}
 body.reading #status i{opacity:1;animation:p 1.2s ease-in-out infinite}
 @keyframes p{50%{transform:scale(1.6)}}
-@media(prefers-reduced-motion:reduce){body.reading #status i{animation:none}}
+@media(prefers-reduced-motion:reduce){body.reading #status i,body.reading .mark .move{animation:none}}
 main{max-width:760px;margin:0 auto;padding:20px 16px 32px}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
 button{font:inherit;font-size:16px;min-height:44px;border-radius:10px;padding:0 18px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
@@ -38,7 +46,7 @@ a{color:var(--teal)}
 </style>
 </head>
 <body>
-<header><div><h1>SpeakIt Panel</h1><span id="status" role="status"><i></i><span id="state">Not listening yet</span></span></div></header>
+<header><div><h1 aria-label="SpeakIt Panel"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="in"><rect x="12" y="18" width="40" height="20"/></clipPath></defs><path d="M12 9h40a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H29l-11 9v-9h-6a8 8 0 0 1-8-8V17a8 8 0 0 1 8-8z" fill="#13a08f"/><path class="still" d="M15 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><g clip-path="url(#in)"><path class="move" d="M-2 28q4.25-8 8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0t8.5 0" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g></svg><span aria-hidden="true">Speak<span class="it">It</span></span><span class="panel" aria-hidden="true">Panel</span></h1><span id="status" role="status"><i></i><span id="state">Not listening yet</span></span></div></header>
 <main>
   <div class="bar"><button id="arm" type="button">Start listening</button></div>
   <section id="reply" aria-live="off"><p class="hint" id="hint">Keep this panel open beside your Claude Code session and press Start listening. Claude's replies are read here. The voice needs one click each time the panel opens.</p></section>
