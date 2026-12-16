@@ -126,6 +126,7 @@ const session = {
   promptCount: 0,
   startingRead: undefined as number | undefined, // the start (of `starts`) not yet playing
   offeredSayIt: false, // SayIt was offered, or its offer skipped, in this session
+  offeredPanel: false, // the read-along panel was offered (SayIt users), or its offer skipped
   pauseOnPlay: undefined as number | undefined, // the key pressed while that start was on its way
   pauseGen: undefined as number | undefined, // the reading (generation) to pause once it plays
   watching: undefined as string | undefined,
@@ -578,6 +579,7 @@ async function readAloud(
   // Read as speech, once, here: re-speaks slice what SayIt says it spoke, already rewritten.
   text = await spokenForm($, text)
   void offerSayIt($ as unknown as Parameters<typeof offerSayIt>[0]).catch(() => undefined)
+  void offerReadAlong($ as unknown as Parameters<typeof offerReadAlong>[0]).catch(() => undefined)
   if (session.promptCount !== localAtStart) return // overtaken before SayIt heard of it
   const start = ++session.starts // only a start that will speak overtakes one waiting its turn
   session.startingRead = start
@@ -960,13 +962,33 @@ const PANEL_HOWTO = 'Open SpeakIt Panel beside your session and press Start list
 const PANEL_SETUP_FAILED = 'SpeakIt couldn’t set up SpeakIt Panel. Try /speakit panel.'
 
 /** Sets up the panel, and has the next reply read there. Answers the link, said as a toast. */
-async function setUpPanel($: PanelFindHost & ToastHost): Promise<void> {
+async function setUpPanel($: PanelFindHost & ToastHost, howto = PANEL_HOWTO): Promise<void> {
   const made = await createPanel($).catch(() => undefined)
   if (made === undefined) return void $.ui.toast(PANEL_SETUP_FAILED)
   ev($, 'panel: set up')
   await update($ as unknown as StateDollar, panelLink, () => made.url)
   needsVoice = true
-  $.ui.toast(`${PANEL_HOWTO}: ${made.url}`)
+  $.ui.toast(`${howto}: ${made.url}`)
+}
+
+const READ_ALONG_KEY = 'askedPanel' // shared: when SpeakIt last offered SayIt users the panel, or 'never'
+const ASK_READ_ALONG = 'Read replies along in a SpeakIt Panel? SayIt keeps reading them aloud.'
+const READ_ALONG_HOWTO = 'Open SpeakIt Panel beside your session to read along'
+
+/**
+ * With SayIt, a reading offers the panel to read along in: once a session, at most once a day,
+ * never again once told so. Only where the artifact tools are (the desktop app).
+ */
+async function offerReadAlong($: StoreHost & AskHost & PanelFindHost & ToastHost): Promise<void> {
+  if (voice !== 'sayit' || hasPanel() || session.offeredPanel) return
+  session.offeredPanel = true
+  if (!(await artifactsConnected($))) return
+  const last = await $.store.get(READ_ALONG_KEY)
+  if (last === 'never' || (typeof last === 'number' && Date.now() - last < ASK_EVERY_MS)) return
+  await $.store.set(READ_ALONG_KEY, Date.now())
+  const answer = await $.ui.ask(ASK_READ_ALONG, { header: 'SpeakIt Panel', options: [SET_UP, NOT_NOW, NEVER] }).catch(() => NOT_NOW)
+  if (answer === NEVER) await $.store.set(READ_ALONG_KEY, 'never')
+  else if (answer === SET_UP) await setUpPanel($, READ_ALONG_HOWTO)
 }
 
 /** `/speakit panel`: the link to the user's panel, made first when they have none. */
@@ -1443,6 +1465,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     session.offeredSayIt = false // the store's day limit keeps a new session from asking again too soon
+    session.offeredPanel = false
     whenBusy(() => $.ui.toast(PANEL_BUSY))
     void registerDictionaryTools($).catch(() => undefined)
     const [isOn, found] = await Promise.all([isAutoReadOn($), findVoice($).then(v => v !== undefined)])

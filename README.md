@@ -60,7 +60,7 @@ Generic text-to-speech trips over everything you type all day. SpeakIt cleans th
 | --- | --- |
 | Every reply plays the moment it finishes. Send a new prompt and it stops. | Replies wait behind ▶. Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>P</kbd> when you want the latest one. |
 
-Click the `〰 SpeakIt` chip to switch. The player has back and ahead 10 seconds, play and pause, stop, a clickable progress bar, the time, and speed. With SpeakIt Panel it's leaner: play and pause, stop, previous and next paragraph, and speed (1×, 1.25×, 1.5×). After a restart, ▶ and <kbd>⌃⌥P</kbd> play the session's last reply.
+Click the `〰 SpeakIt` chip to switch. The player has back and ahead 10 seconds, play and pause, stop, a clickable progress bar, the time, and speed. With Claude's voice the skip buttons move by paragraph, the bar jumps to the paragraph you click, and speed goes 1×, 1.25×, 1.5×. The ▤ button opens your SpeakIt Panel (or sets one up). After a restart, ▶ and <kbd>⌃⌥P</kbd> play the session's last reply.
 
 ## It sounds good
 
@@ -71,8 +71,10 @@ Click the `〰 SpeakIt` chip to switch. The player has back and ahead 10 seconds
 The voice is half the experience.
 
 - **Best: [SayIt](https://sayit.sh/).** Natural voices that run locally on your Mac. Free, open source, no cloud. Install it and SpeakIt uses it on its own. Keep its recommended model, **Phonon 31M English** (SayIt › Voices › Model): it reads cleanly from the first word.
-- **No SayIt? SpeakIt Panel, in a Claude voice.** In the Claude desktop app, SpeakIt offers to set up a SpeakIt Panel: a small page in your own account, private to you, that reads replies in Claude's voice and highlights each paragraph as it goes. Click **Set up** (or type `/speakit panel` any time for its link), open it beside your session and press **Start listening**. Each reply passes briefly through the panel's private storage and is deleted once it's read. If the panel is closed when a reply lands, the band says *Reply waiting* and the reply plays as soon as you open the panel.
-- **Neither? Mac voices.** Replies are read with the best voice installed, with the same player. A fresh Mac only has robotic ones, so download a Premium voice: System Settings › Accessibility › Read & Speak, click ⓘ on the System voice row, then Voice, and get Zoe (Premium) or Ava (Premium). SpeakIt picks it up on its own.
+- **SpeakIt Panel, beside your session.** In the Claude desktop app, SpeakIt offers to set up a SpeakIt Panel once: a small page in your own account, private to you, easier to read than the chat. Click **Set up**, or the ▤ button on the player, or type `/speakit panel`. Keep it open beside your session.
+  - **With SayIt**, the panel reads along: it shows each reply and highlights the sentence SayIt is saying.
+  - **Without SayIt**, the panel is the voice: press **Start listening** and replies are read in Claude's voice, the paragraph highlighted. Each reply passes briefly through the panel's private storage and is deleted once it's read. If the panel is closed when a reply lands, the band says *Reply waiting* and the reply plays as soon as you open the panel.
+- **No SayIt and no panel? Mac voices.** This is also the voice in the terminal, which has no panel. Replies are read with the best voice installed, with the same player. A fresh Mac only has robotic ones, so download a Premium voice: System Settings › Accessibility › Read & Speak, click ⓘ on the System voice row, then Voice, and get Zoe (Premium) or Ava (Premium). SpeakIt picks it up on its own.
 
 ## Teach it, and pass it on
 

@@ -3271,6 +3271,8 @@ function withPanel(on: TestOn, s: ReturnType<typeof fake>) {
     const text = (t: string) => ({ value: { content: [{ type: 'text', text: t }] } as never })
     tools.push(e.tool)
     if (e.tool === 'get_artifact') return text(JSON.stringify({ slug: a.slug, title: 'SpeakIt Panel', version: 'v1', url: 'https://claude.ai/artifact/PANEL' }))
+    if (e.tool === 'publish_version') return text(JSON.stringify({ slug: 'made-1', title: 'SpeakIt Panel', version: 'v1', url: 'https://claude.ai/artifact/made-1' }))
+    if (e.tool === 'declare_capabilities') return text(JSON.stringify({ slug: a.slug, version: 'v2' }))
     if (e.tool === 'db_write') {
       for (const op of a.ops ?? []) if (op.op === 'set') docs.push({ path: op.path, data: op.data ?? {} })
       return text('{"results":[{}]}')
@@ -3343,4 +3345,40 @@ test('under SayIt too, an older panel page is brought up to date as the session 
   await $.session.start(start())
   await clock.settle()
   expect(panel.tools).toContain('publish_version')
+})
+
+const READ_ALONG = 'Read replies along in a SpeakIt Panel? SayIt keeps reading them aloud.'
+
+test('with SayIt and no panel, the first reply asks once to read along', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  withPanel(on, s)
+  s.store.delete('panel')
+  await $.session.start(start())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  await $.turn.complete(reply('Another one.'))
+  await clock.settle()
+  expect(s.asks).toEqual([READ_ALONG])
+  expect(s.speaks()).toHaveLength(2) // SayIt reads both all the same
+})
+
+test('Set up under SayIt makes the panel and the next reading follows in it', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  const panel = withPanel(on, s)
+  s.store.delete('panel')
+  s.mode.answer = 'Set up'
+  on('fs.read', (_, e) => (e.path.endsWith('/panel/index.html') ? { value: '<!DOCTYPE html>' as never } : (() => { throw new Error('ENOENT') })()))
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.store.get('panel')).toMatchObject({ slug: 'made-1' })
+  expect(s.toasts).toEqual(['Open SpeakIt Panel beside your session to read along: https://claude.ai/artifact/made-1'])
+  await $.prompt.submit(prompt('composer'))
+  await $.turn.complete(reply('Another one.'))
+  await clock.settle()
+  expect(panel.reading().at(-1)).toMatchObject({ state: 'playing', text: 'Another one.' })
+  await ui.unmount()
 })
