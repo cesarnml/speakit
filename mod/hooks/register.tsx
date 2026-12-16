@@ -571,6 +571,11 @@ async function startReading(
       return
     }
     if (err instanceof PanelNotArmed) {
+      // Overtaken while it was written (a prompt, a newer reply): taken back, nothing waits.
+      if (session.promptCount !== localAtStart || session.starts !== start) {
+        await forgetReply($ as unknown as PanelHost, err.job.id).catch(() => undefined)
+        return
+      }
       // Written, but no panel listens now: it waits there, and plays once the panel is opened.
       await holdForPanel($ as unknown as PanelDollar, err.job, rate ?? 1)
       return
@@ -1016,11 +1021,22 @@ async function watchPanel($: PanelDollar, job: { id: string; title?: string }, r
   const gen = ++watchGen
   const until = (await $.clock.now()) + WATCH_FOR_MS
   const isMine = () => gen === watchGen && waitingReply() === job.id
+  // Taken back meanwhile (a prompt or ■ racing the hold) while no newer reply waits: the band goes.
+  const letGo = async () => {
+    if (gen === watchGen && waitingReply() === undefined) await clearWaiting($)
+  }
   while (isMine()) {
     await wait($, WATCH_EVERY_MS)
-    if (!isMine() || (await $.clock.now()) > until) return
+    if (!isMine()) return letGo()
+    if ((await $.clock.now()) > until) {
+      // Given up: the panel would throw an answer this old away. Taken back, so ▶ sends it again.
+      ev($, 'read: SpeakIt Panel not opened in 10 minutes, the waiting reply let go')
+      await forgetReply($ as unknown as PanelHost, job.id).catch(() => undefined)
+      await clearWaiting($)
+      return
+    }
     const taken = await pickedUp($ as unknown as PanelHost, job.id).catch(() => false)
-    if (!isMine()) return
+    if (!isMine()) return letGo()
     if (taken) {
       await clearWaiting($)
       panelPlaying(job.id, await $.clock.now(), true)
@@ -1042,7 +1058,9 @@ async function checkPickup($: PanelDollar, job: { id: string; title?: string }, 
   if (currentReply() !== job.id) return
   if (taken) return panelConfirmed(job.id)
   const isMine = session.watching === job.id
-  if (await panelBusy($ as unknown as PanelHost, job.id)) {
+  const isBusy = await panelBusy($ as unknown as PanelHost, job.id)
+  if (currentReply() !== job.id) return // a prompt or ■ meanwhile took it back
+  if (isBusy) {
     $.ui.toast(PANEL_BUSY)
     await forgetReply($ as unknown as PanelHost, job.id).catch(() => undefined)
     if (isMine && session.watching === job.id) await endPlayer($)

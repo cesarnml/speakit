@@ -105,7 +105,7 @@ export function estimate(
 }
 
 /** The panel page's version (mod/panel/index.html's speakit-panel-version meta). Raise both together. */
-export const PANEL_PAGE_VERSION = 1
+export const PANEL_PAGE_VERSION = 2
 
 // ── The networked part: the voice SpeakIt drives, through the panel's database ──────────────
 // SayIt and the Mac voice answer speak, jobs, status, stop and control as processes; the panel
@@ -294,8 +294,13 @@ export async function panelStop(h: PanelHost): Promise<boolean> {
   reading = undefined
   if (!r || r.state === 'completed') return true
   try {
-    if (r.state === 'waiting') await forgetReply(h, r.id)
-    else await command(h, 'stop')
+    // Not yet known to be speaking: take the reply back, so a panel opened later won't read it.
+    // A waiting one taken back was never spoken. Any other may be starting now, or the panel took
+    // it since the last look: stop the voice too.
+    if (r.state === 'waiting' || !r.confirmed) {
+      if ((await forgetReply(h, r.id)) && r.state === 'waiting') return true
+    }
+    await command(h, 'stop')
     return true
   } catch {
     return false
@@ -350,10 +355,15 @@ export async function panelBusy(h: McpHost, id: string): Promise<boolean> {
   return p?.error === BUSY && p.reply === id
 }
 
-/** Takes a waiting reply back, so a panel opened later doesn't read an old answer. */
-export async function forgetReply(h: McpHost, id: string): Promise<void> {
+/**
+ * Takes a reply back, so a panel opened later doesn't read an old answer. True when it was still
+ * there (the panel never started it); false when the panel had taken it already.
+ */
+export async function forgetReply(h: McpHost, id: string): Promise<boolean> {
   const s = need()
   const got = await dbGet(h, s, `replies/${id}`)
-  if (got.exists && got.version !== undefined) await dbDelete(h, s, `replies/${id}`, got.version)
   if (reading?.id === id && reading.state === 'waiting') reading = undefined
+  if (!got.exists || got.version === undefined) return false
+  await dbDelete(h, s, `replies/${id}`, got.version)
+  return true
 }

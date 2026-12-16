@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SpeakIt Panel</title>
 <meta name="claude:search" content="A reading panel that speaks Claude Code replies aloud in a Claude voice, kept open beside a coding session. Press Start listening once, and each reply appears here with the paragraph being read highlighted. Like a text-to-speech companion or read-aloud sidebar.">
-<meta name="speakit-panel-version" content="1">
+<meta name="speakit-panel-version" content="2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -205,7 +205,13 @@ function act(op, value) {
   if (!tts) return
   if (op === 'pause' && state === 'reading') { tts.pause(); setState('paused') }
   else if (op === 'resume' && state === 'paused') { tts.resume(); setState('reading') }
-  else if (op === 'stop') { gen++; tts.stop(); line = -1; mark(); setState('listening') }
+  else if (op === 'stop') {
+    gen++
+    tts.stop()
+    // Stopped before its speech started: let it go (kept in `spoken`), or later replies never come.
+    if (pending) { db.doc('replies/' + pending).delete().catch(() => {}); pending = null }
+    line = -1; mark(); setState('listening')
+  }
   else if (op === 'rate' && typeof value === 'number') { rate = Math.min(1.5, Math.max(0.7, value)); tts.setRate(rate); beat() }
   else if (op === 'skip' && reply && (state === 'reading' || state === 'paused')) {
     const to = Math.min(reply.lines.length - 1, Math.max(0, line + (value < 0 ? -1 : 1)))

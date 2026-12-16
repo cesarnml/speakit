@@ -116,7 +116,7 @@ test('the watch gives up after 10 minutes without reading again', async ($, on) 
   await clock.advance(10 * 60_000)
   await clock.settle()
   expect(w.calls.length).toBe(after)
-  expect(after - midway).toBeLessThanOrEqual(61)
+  expect(after - midway).toBeLessThanOrEqual(63) // and, giving up, one read and one delete
 })
 
 test('nothing is read from the panel while idle', async ($, on) => {
@@ -184,7 +184,9 @@ test('stop, pause and speed reach the panel as commands', async ($, on) => {
     ['rate', 1.25],
     ['stop', undefined],
   ])
-  expect(w.replies()).toHaveLength(1) // no re-speak: the panel changes speed itself
+  // No re-speak: the panel changes speed itself. One reply written, ever.
+  const writes = w.calls.flatMap(c => (c.tool === 'db_write' ? ((c.args as { ops?: { op: string; path: string }[] }).ops ?? []) : []))
+  expect(writes.filter(op => op.op === 'set' && op.path.startsWith('replies/'))).toHaveLength(1)
   await ui.unmount()
 })
 
@@ -269,5 +271,96 @@ test('pause and speed show at once on the band, and stay while the command is on
     ['resume', undefined],
     ['rate', 1.25],
   ])
+  await ui.unmount()
+})
+
+// ── Around the hand-off: a reply stopped or overtaken as it goes to the panel ──────────────────
+
+test('■ in the first seconds takes the reply back and stops the voice', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  await ui.press({ key: 'stop' }) // before the panel has started speaking it
+  await clock.settle()
+  expect(w.replies()).toEqual([]) // a panel opened later won't read it
+  expect(w.commands().map(c => c.op)).toEqual(['stop']) // and one starting it now stops
+  await ui.unmount()
+})
+
+test('a prompt just after the panel took a waiting reply stops its voice', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  await $.session.start(start()) // not listening: the reply waits
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(w.notes).toHaveLength(1)
+  w.pickUp() // opened: the panel speaks it, before the watch's next look
+  await $.prompt.submit(prompt())
+  await clock.settle()
+  expect(w.commands().map(c => c.op)).toEqual(['stop'])
+})
+
+test('a prompt while the reply is being written leaves nothing waiting', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  await $.session.start(start()) // not listening
+  const ui = await $.ui.mount(band())
+  let release = () => {}
+  w.slow.replies = new Promise<void>(r => (release = r))
+  void $.turn.complete(reply(STORY))
+  await clock.advance(200)
+  await $.prompt.submit(prompt())
+  release()
+  await clock.settle()
+  expect(w.replies()).toEqual([])
+  expect(w.notes).toEqual([])
+  expect(await ui.find({ key: 'reply-waiting' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a prompt during the pickup check leaves nothing waiting', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  w.presence(clock.now() - 200_000) // closed a moment ago: it never takes the reply
+  let release = () => {}
+  w.slow.presence = new Promise<void>(r => (release = r))
+  await clock.advance(6_000) // the check finds it there and asks the panel whether its voice is busy
+  await $.prompt.submit(prompt())
+  release()
+  await clock.settle()
+  await clock.advance(5_000) // the watch's next look finds it taken back
+  await clock.settle()
+  expect(await ui.find({ key: 'reply-waiting' })).toBeUndefined()
+  expect(w.notes.length).toBe(w.cancels.filter(k => k === 'reply-waiting').length)
+  expect(w.replies()).toEqual([])
+  await ui.unmount()
+})
+
+test('when the watch gives up, the band stops saying a reply waits, and ▶ sends it again', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(await ui.find({ key: 'reply-waiting' })).toBeDefined()
+  await clock.advance(11 * 60_000)
+  await clock.settle()
+  expect(await ui.find({ key: 'reply-waiting' })).toBeUndefined()
+  expect(w.cancels).toContain('reply-waiting')
+  expect(w.replies()).toEqual([]) // the panel would throw an answer this old away anyway
+  w.presence(clock.now())
+  await ui.press({ key: 'play-pause' })
+  await clock.settle()
+  expect(w.replies()).toHaveLength(1)
   await ui.unmount()
 })

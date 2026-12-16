@@ -1,5 +1,6 @@
 import type { test } from 'claude-code/testing'
 
+import { PANEL_PAGE_VERSION } from '../../hooks/panel'
 import { SAYIT_CLI } from '../../hooks/sayit'
 
 // A world with no SayIt, where the claude-artifacts server is played in memory: the user's
@@ -11,7 +12,7 @@ type Doc = { version: number; data: Record<string, unknown> }
 
 const HELPER = '/helper/speakit-helper'
 export const SLUG = 'panel-slug'
-export const PAGE = '<!DOCTYPE html><title>SpeakIt Panel</title><meta name="speakit-panel-version" content="1">'
+export const PAGE = '<!DOCTYPE html><title>SpeakIt Panel</title><meta name="speakit-panel-version" content="2">'
 
 const out = (exitCode: number, stdout = '') => ({
   value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false },
@@ -28,7 +29,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
   const notes: { text: string; key?: string }[] = []
   const cancels: string[] = []
   const store = new Map<string, unknown>()
-  if (options.panel !== false) store.set('panel', { slug: SLUG, pageVersion: options.pageVersion ?? 1, url: 'https://claude.ai/artifact/PANEL' })
+  if (options.panel !== false) store.set('panel', { slug: SLUG, pageVersion: options.pageVersion ?? PANEL_PAGE_VERSION, url: 'https://claude.ai/artifact/PANEL' })
   // The user's artifacts, by slug. The stored panel exists unless a test says otherwise.
   const artifacts = new Map<string, Artifact>([[SLUG, { title: 'SpeakIt Panel', version: 1, mine: true, updatedAt: '2026-12-01T00:00:00Z' }]])
   const asks: { question: string; options: string[] }[] = []
@@ -76,8 +77,9 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
     state.connects++
     return { value: { isConnected: true, server: 'claude-artifacts' } as never }
   })
-  // While `slow.commands` is set, a command's write waits for it: the way to the panel takes a while.
-  const slow = { commands: undefined as Promise<void> | undefined }
+  // While one is set, that call waits for it: the way to the panel takes a while. `commands` and
+  // `replies` hold writes there; `presence` holds reads of the panel's presence.
+  const slow = { commands: undefined as Promise<void> | undefined, replies: undefined as Promise<void> | undefined, presence: undefined as Promise<void> | undefined }
   on('mcp.call', async (_, e) => {
     calls.push({ tool: e.tool, args: e.args })
     if (state.failing) throw new Error('claude-artifacts is not connected')
@@ -110,6 +112,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
       return text(summary(a.slug ?? '', x))
     }
     if (e.tool === 'db_get') {
+      if (slow.presence && a.path === 'panel/presence') await slow.presence
       const d = db.get(a.path ?? '')
       return d ? text(JSON.stringify({ exists: true, version: d.version }), tagged([d.data])) : text('{"exists":false}')
     }
@@ -119,6 +122,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
     }
     if (e.tool === 'db_write') {
       if (slow.commands && (a.ops ?? []).some(op => op.path.startsWith('commands/'))) await slow.commands
+      if (slow.replies && (a.ops ?? []).some(op => op.path.startsWith('replies/') && op.op === 'set')) await slow.replies
       for (const op of a.ops ?? []) {
         const d = db.get(op.path)
         if (op.op === 'set') {
