@@ -202,3 +202,27 @@ test('a busy voice reported by the panel shows one toast', async ($, on) => {
   await clock.settle()
   expect(w.toasts).toEqual(["Claude's voice is busy; try again shortly"])
 })
+
+test('with the panel the band has no bar or time, and the skip buttons move by paragraph', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(await isPlaying(ui)).toBe(true)
+  expect(await ui.find({ key: 'bar' })).toBeUndefined()
+  expect(await ui.find({ key: 'clock' })).toBeUndefined()
+  expect(JSON.stringify(await ui.find({ key: 'back' }))).toContain('Previous paragraph')
+  expect(JSON.stringify(await ui.find({ key: 'ahead' }))).toContain('Next paragraph')
+  await ui.press({ key: 'ahead' })
+  await clock.settle()
+  await ui.press({ key: 'back' })
+  await clock.settle()
+  expect(w.commands().map(c => [c.op, c.value])).toEqual([
+    ['skip', 1],
+    ['skip', -1],
+  ])
+  await ui.unmount()
+})

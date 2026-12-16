@@ -1213,6 +1213,12 @@ async function seekTo($: Host & StoreHost & ClockHost & StateDollar, t: number):
   await control($, 'seek', target)
 }
 
+/** With SpeakIt Panel: back to the start of this paragraph or the one before, or on to the next. */
+async function skipParagraph($: Host & StoreHost & ClockHost & StateDollar, delta: -1 | 1): Promise<void> {
+  if (!(await read($, player))) return
+  if (await panelControl($ as unknown as PanelHost, 'skip', delta)) ev($, `panel: skip ${delta > 0 ? 'ahead' : 'back'}`)
+}
+
 /** Skips `delta` seconds of the reply, back or ahead, as a podcast player's ±10 buttons do. */
 async function skipBy($: Host & StoreHost & ClockHost & StateDollar, delta: number): Promise<void> {
   const cur = await read($, player)
@@ -1516,6 +1522,15 @@ function skipIconSvg(direction: 'back' | 'ahead', color: string): string {
   )
 }
 
+/** Skip to the previous or next paragraph: a bar and a double chevron, as a track skip. */
+function paragraphIconSvg(direction: 'back' | 'ahead', color: string): string {
+  const shape =
+    direction === 'back'
+      ? `<rect x="5" y="6" width="2.4" height="12" rx="1" fill="${color}"/><path d="M18.5 6.6v10.8a.7.7 0 0 1-1.1.6L10 12.6a.7.7 0 0 1 0-1.2l7.4-5.4a.7.7 0 0 1 1.1.6z" fill="${color}"/>`
+      : `<rect x="16.6" y="6" width="2.4" height="12" rx="1" fill="${color}"/><path d="M5.5 6.6v10.8a.7.7 0 0 0 1.1.6l7.4-5.4a.7.7 0 0 0 0-1.2L6.6 6a.7.7 0 0 0-1.1.6z" fill="${color}"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${shape}</svg>`
+}
+
 function playIconSvg(isPlaying: boolean, color: string): string {
   const shape = isPlaying
     ? `<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="${color}"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="${color}"/>`
@@ -1794,6 +1809,8 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const icon = (enabled: boolean) => (enabled ? INK : FADED)
     const slot = await read($, barColumns)
     const barPx = slot === null ? SCRUB_PX : drawnBarPx(slot)
+    // SpeakIt Panel's voice gives no time to follow: the lean player, skipping by paragraph.
+    const lean = voice === 'panel'
     return (
       <Box flexDirection="row" alignItems="center" columnGap="xs">
         {/* The mark and the name are one switch: either press flips auto-read. Off, the bubble goes
@@ -1824,11 +1841,11 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           <IconButton
             el={el}
             id="back"
-            label="Back 10 seconds"
-            svg={skipIconSvg('back', icon(!rest))}
-            glyph="↺10"
+            label={lean ? 'Previous paragraph' : 'Back 10 seconds'}
+            svg={lean ? paragraphIconSvg('back', icon(!rest)) : skipIconSvg('back', icon(!rest))}
+            glyph={lean ? '⏮' : '↺10'}
             dim={rest}
-            onPress={rest ? idle : () => skipBy($, -SKIP_S)}
+            onPress={rest ? idle : lean ? () => skipParagraph($, -1) : () => skipBy($, -SKIP_S)}
           />
           <IconButton
             el={el}
@@ -1852,16 +1869,17 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
           <IconButton
             el={el}
             id="ahead"
-            label="Ahead 10 seconds"
-            svg={skipIconSvg('ahead', icon(!rest))}
-            glyph="10↻"
+            label={lean ? 'Next paragraph' : 'Ahead 10 seconds'}
+            svg={lean ? paragraphIconSvg('ahead', icon(!rest)) : skipIconSvg('ahead', icon(!rest))}
+            glyph={lean ? '⏭' : '10↻'}
             dim={rest}
-            onPress={rest ? idle : () => skipBy($, SKIP_S)}
+            onPress={rest ? idle : lean ? () => skipParagraph($, 1) : () => skipBy($, SKIP_S)}
           />
+          {lean && <Text>{' '}</Text>}
           {/* The terminal's spacer; elsewhere the centred bar's own slot is the gap (even with the time's). */}
-          {!Svg && <Text>{'  '}</Text>}
+          {!lean && !Svg && <Text>{'  '}</Text>}
           {/* The first to give way when the band is short of room: it narrows, then goes at half. */}
-          <Box key="bar" width={SCRUB_COLUMNS} minWidth={0} flexShrink={BAR_SHRINK} overflow="hidden" height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
+          {!lean && <Box key="bar" width={SCRUB_COLUMNS} minWidth={0} flexShrink={BAR_SHRINK} overflow="hidden" height={1} alignItems="center" justifyContent={Svg ? 'center' : undefined}>
             {Svg && barPx > 0 && <Svg source={barSvg(shownBar, barPx)} alt="Progress" width={barPx} height={ICON_PX} />}
             {/* As wide as the slot, so the slot inside measures the room the bar has. */}
             <Box key="bar-hit" position="absolute" left={0} width="100%" height={1}>
@@ -1878,18 +1896,18 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
                 }}
               />
             </Box>
-          </Box>
-          <Text>{'  '}</Text>
+          </Box>}
+          {!lean && <Text>{'  '}</Text>}
           {/* Counts on by itself between anchors: no redraw of the band each second. */}
-          <Client
+          {!lean && <Client
             key="clock"
             module="./clock.tsx"
             width={Svg ? CLOCK_DRAWN_COLUMNS : CLOCK_COLUMNS}
             height={1}
             props={clockProps}
-          />
+          />}
           {/* The terminal's time is monospace and fills its slot; elsewhere the slot's end is the gap. */}
-          {!Svg && <Text>{'  '}</Text>}
+          {!lean && !Svg && <Text>{'  '}</Text>}
           {Svg ? (
             <IconButton
               el={el}
