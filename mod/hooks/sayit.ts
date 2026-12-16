@@ -1,3 +1,6 @@
+import { PANEL, panelControl, panelJobs, panelSpeak, panelStatus, panelStop } from './panel'
+import type { PanelHost } from './panel'
+
 // A thin client for SayIt's `sayit` CLI. SayIt (https://github.com/callebtc/sayit) owns the voice,
 // the playback queue and history; SpeakIt hands it text and drives its player.
 
@@ -5,8 +8,9 @@
 export const SAYIT_CLI = '/Applications/Say It.app/Contents/Helpers/SayItCLI.app/Contents/MacOS/sayit'
 
 /**
- * Where the commands go: SayIt's CLI, or, when SayIt is not installed, the mod's helper speaking
- * with the Mac's own voices (`[helper, 'voice']`), which answers the same commands.
+ * Where the commands go: SayIt's CLI, or, when SayIt is not installed, SpeakIt Panel (`[PANEL]`)
+ * or the mod's helper speaking with the Mac's own voices (`[helper, 'voice']`), which answer the
+ * same commands.
  */
 let cli: readonly string[] = [SAYIT_CLI]
 export function useVoice(prefix: readonly string[]): void {
@@ -21,11 +25,16 @@ export class SayItNotRunning extends Error {}
 
 type RunResult = { exitCode: number; stdout: string; stderr: string }
 
-// The slice of `$` this module needs, so it can be tested with a fake.
+// The slice of `$` this module needs, so it can be tested with a fake. The panel voice also
+// needs the artifacts server and the clock.
 export type Host = {
   process: {
     run: (argv: readonly string[], init?: { stdin?: string; timeoutMs?: number }) => Promise<RunResult>
   }
+} & Partial<PanelHost>
+
+function isPanel(): boolean {
+  return cli[0] === PANEL
 }
 
 /** A speech job; `title` is SayIt's name for it (its first sentence), as `status` also reports it. */
@@ -45,6 +54,7 @@ export function isLive(job: Job | undefined): boolean {
  * Resolves the job SayIt accepted, or undefined when SayIt refused or is not there.
  */
 export async function speak(host: Host, text: string, rate?: number): Promise<Job | undefined> {
+  if (isPanel()) return panelSpeak(host as PanelHost, text, rate)
   const argv = [...cli, 'speak', '--detach', '--json', '--allow-long-text']
   if (rate !== undefined) argv.push('--rate', String(rate))
   const ran = await host.process.run(argv, {
@@ -61,6 +71,7 @@ export async function speak(host: Host, text: string, rate?: number): Promise<Jo
 /** SayIt's recent jobs, newest first; undefined when SayIt could not be asked or answered oddly. */
 export async function listJobs(host: Host): Promise<Job[] | undefined> {
   try {
+    if (isPanel()) return await panelJobs(host as PanelHost)
     const ran = await host.process.run([...cli, 'jobs', '--json'], { timeoutMs: 5_000 })
     if (ran.exitCode !== 0) return undefined
     const jobs: unknown = JSON.parse(ran.stdout)
@@ -77,6 +88,7 @@ export async function recentJobs(host: Host): Promise<Job[]> {
 
 /** Clears the active speech. SayIt then moves on to its queue, if any. */
 export async function stop(host: Host): Promise<boolean> {
+  if (isPanel()) return panelStop(host as PanelHost)
   const ran = await host.process.run([...cli, 'stop'], { timeoutMs: 5_000 })
   return ran.exitCode === 0
 }
@@ -114,6 +126,7 @@ export type Playback = {
 /** SayIt's playback now; undefined when it cannot be read. */
 export async function status(host: Host): Promise<Playback | undefined> {
   try {
+    if (isPanel()) return await panelStatus(host as PanelHost)
     const ran = await host.process.run([...cli, 'status', '--json'], { timeoutMs: 5_000 })
     if (ran.exitCode !== 0) return undefined
     return parsePlayback(ran.stdout)
@@ -153,6 +166,8 @@ function isChunk(v: unknown): v is Chunk {
 
 /** Pauses, resumes or seeks the active speech; false when SayIt said no. */
 export async function control(host: Host, command: 'pause' | 'resume' | 'seek', seconds?: number): Promise<boolean> {
+  // The panel's voice has no seek: its player skips by paragraph instead (panelControl).
+  if (isPanel()) return command === 'seek' ? false : panelControl(host as PanelHost, command)
   const argv = [...cli, command]
   if (command === 'seek') argv.push(Math.max(0, seconds ?? 0).toFixed(2))
   try {

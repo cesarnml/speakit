@@ -8,10 +8,10 @@ export const RATES = [1, 1.5, 2]
 export const SEGMENTS = 10
 export const BACK_GRACE_S = 1.5 // "previous" within this long of a sentence's start goes to the one before
 
-/** The speed after `rate` in the cycle; 1× from any rate off the cycle. */
-export function nextRate(rate: number): number {
-  const i = RATES.findIndex(r => Math.abs(r - rate) < 0.01)
-  return RATES[(i + 1) % RATES.length] ?? 1
+/** The speed after `rate` in the cycle of `rates`; 1× from any rate off the cycle. */
+export function nextRate(rate: number, rates: readonly number[] = RATES): number {
+  const i = rates.findIndex(r => Math.abs(r - rate) < 0.01)
+  return i === -1 ? 1 : (rates[(i + 1) % rates.length] ?? 1)
 }
 
 export function formatRate(rate: number): string {

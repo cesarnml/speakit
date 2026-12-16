@@ -2,7 +2,11 @@
 // the user's own SpeakIt Panel artifact, open beside the session; the mod hands it text through the
 // artifact's database. This file holds the voice's pure parts: lines, liveness and timing.
 
-import type { Chunk } from './sayit'
+import { ARTIFACTS, ArtifactsError, dbCreate, dbDelete, dbGet } from './artifacts'
+import type { McpHost } from './artifacts'
+import type { Chunk, Job, Playback } from './sayit'
+
+export { ARTIFACTS, ArtifactsError }
 
 /** The `useVoice` prefix that marks the panel voice. */
 export const PANEL = 'panel'
@@ -102,3 +106,251 @@ export function estimate(
 
 /** The panel page's version (mod/panel/index.html's speakit-panel-version meta). Raise both together. */
 export const PANEL_PAGE_VERSION = 1
+
+// ── The networked part: the voice SpeakIt drives, through the panel's database ──────────────
+// SayIt and the Mac voice answer speak, jobs, status, stop and control as processes; the panel
+// answers them here. Nothing is read while idle. While a reply plays, its place is this module's
+// own estimate; the panel's presence is read once near the estimated end and once after a command.
+
+/** About how long the panel takes to start speaking a reply it was handed. */
+const FIRST_SOUND_MS = 1_500
+/** After a command, the panel is looked at once, this long after. */
+const CHECK_AFTER_COMMAND_MS = 3_000
+/** Once the estimate has run out, how often the panel is looked at until it says it is done. */
+const CHECK_EVERY_MS = 5_000
+const BUSY = 'rate_limited'
+
+export type PanelHost = McpHost & { clock: { now: () => Promise<number> } }
+
+let slug: string | undefined
+/** The panel's slug, set by findVoice; undefined when there is none. */
+export function usePanel(s: string | undefined): void {
+  slug = s
+}
+
+type Reading = {
+  id: string
+  lines: string[]
+  rate: number
+  state: 'waiting' | 'playing' | 'paused' | 'completed'
+  audioMs: number // 1× audio heard before `since`
+  since: number // when it last started counting
+  checkAt?: number // the next look at the panel
+  confirmed: boolean // the panel was seen to take it: only then can a look say it is over
+  toldBusy: boolean
+}
+let reading: Reading | undefined
+let seq = 0
+let onBusy: (() => void) | undefined
+
+/** Called once per reply when the panel says Claude's voice is busy. */
+export function whenBusy(fn: () => void): void {
+  onBusy = fn
+}
+
+/** The reply was written, but no panel is listening: it waits there for one. */
+export class PanelNotArmed extends Error {
+  job: Job
+  constructor(job: Job) {
+    super('SpeakIt Panel is not listening')
+    this.job = job
+  }
+}
+
+function need(): string {
+  if (slug === undefined) throw new ArtifactsError('no SpeakIt Panel', 'no_panel')
+  return slug
+}
+
+const clampRate = (r: number | undefined) => Math.min(1.5, Math.max(0.7, r ?? 1))
+
+async function presence(h: McpHost): Promise<Presence | undefined> {
+  const got = await dbGet(h, need(), 'panel/presence')
+  return got.exists ? (got.data as unknown as Presence) : undefined
+}
+
+function heard(r: Reading, now: number): number {
+  return r.audioMs + (r.state === 'playing' ? Math.max(0, now - r.since) * r.rate : 0)
+}
+
+/** Writes the reply for the panel. Throws PanelNotArmed when no panel is listening now. */
+export async function panelSpeak(h: PanelHost, text: string, rate?: number): Promise<Job> {
+  const s = need()
+  const now = await h.clock.now()
+  const id = `r${now}-${++seq}`
+  const lines = toLines(text)
+  const r = clampRate(rate)
+  await dbCreate(h, s, `replies/${id}`, { id, at: now, lines, rate: r })
+  reading = { id, lines, rate: r, state: 'waiting', audioMs: 0, since: now, toldBusy: false, confirmed: false }
+  const job: Job = { id, state: 'queued', title: lines[0] ?? '' }
+  if (!isLive(await presence(h).catch(() => undefined), now)) throw new PanelNotArmed(job)
+  panelPlaying(id, now + FIRST_SOUND_MS)
+  return job
+}
+
+/** The waiting reply started playing (the panel took it): the estimate counts from `at`. */
+export function panelPlaying(id: string, at: number, confirmed = false): void {
+  if (reading?.id !== id) return
+  reading.state = 'playing'
+  reading.audioMs = 0
+  reading.since = at
+  reading.checkAt = undefined
+  reading.confirmed = confirmed
+}
+
+/** The panel was seen to take reply `id`: from now on a look at it can say the reply is over. */
+export function panelConfirmed(id: string): void {
+  if (reading?.id === id) reading.confirmed = true
+}
+
+/** The reply was handed over but not taken: it waits again. */
+export function panelWaiting(id: string): void {
+  if (reading?.id === id) reading.state = 'waiting'
+}
+
+/** The reply that waits for a panel, if one does. */
+export function waitingReply(): string | undefined {
+  return reading?.state === 'waiting' ? reading.id : undefined
+}
+
+/** The newest reply handed to the panel, in any state. */
+export function currentReply(): string | undefined {
+  return reading?.id
+}
+
+/** Looks at the panel when one look is due: the estimate ran out, or a command went out. */
+async function refresh(h: McpHost, now: number): Promise<void> {
+  const r = reading
+  if (!r || !r.confirmed || (r.state !== 'playing' && r.state !== 'paused')) return
+  const est = estimate(r.lines, 1, heard(r, now))
+  const due = r.checkAt !== undefined ? now >= r.checkAt : r.state === 'playing' && est.elapsed >= est.duration - 1
+  if (!due) return
+  r.checkAt = undefined
+  const p = await presence(h).catch(() => undefined)
+  if (reading !== r) return
+  if (p?.error === BUSY && p.reply === r.id && !r.toldBusy) {
+    r.toldBusy = true
+    onBusy?.()
+  }
+  const isOn = p !== undefined && p.reply === r.id && (p.state === 'reading' || p.state === 'paused') && isLive(p, now)
+  if (!isOn) {
+    r.state = 'completed'
+    return
+  }
+  // Where the panel really is: its paragraph, and whether it is paused.
+  const at = est.chunks[p.paragraph ?? -1]
+  if (at && p.paragraph !== est.line) {
+    r.audioMs = at.audioStart * 1000
+    r.since = now
+  }
+  if (p.state === 'paused' && r.state === 'playing') {
+    r.audioMs = heard(r, now)
+    r.state = 'paused'
+  } else if (p.state === 'reading' && r.state === 'paused') {
+    r.since = now
+    r.state = 'playing'
+  }
+  // Still going past the estimate: look again a little later, not on every tick.
+  const after = estimate(r.lines, 1, heard(r, now))
+  if (r.state === 'playing' && after.elapsed >= after.duration - 1) r.checkAt = now + CHECK_EVERY_MS
+}
+
+export async function panelJobs(h: PanelHost): Promise<Job[]> {
+  await refresh(h, await h.clock.now())
+  const r = reading
+  if (!r) return []
+  const state = r.state === 'waiting' ? 'queued' : r.state
+  return [{ id: r.id, state, title: r.lines[0] ?? '' }]
+}
+
+export async function panelStatus(h: PanelHost): Promise<Playback | undefined> {
+  const now = await h.clock.now()
+  await refresh(h, now)
+  const r = reading
+  if (!r || r.state === 'completed' || r.state === 'waiting') return { state: 'idle', title: '', elapsed: 0, duration: 0, generated: 0, rate: 1, text: '', chunks: [] }
+  const est = estimate(r.lines, 1, heard(r, now))
+  return {
+    state: r.state,
+    title: r.lines[0] ?? '',
+    elapsed: est.elapsed,
+    duration: est.duration,
+    generated: est.duration,
+    rate: r.rate,
+    text: r.lines.join('\n\n'),
+    chunks: est.chunks,
+  }
+}
+
+async function command(h: PanelHost, op: string, value?: number): Promise<void> {
+  const s = need()
+  const now = await h.clock.now()
+  const id = `c${now}-${++seq}`
+  await dbCreate(h, s, `commands/${id}`, value === undefined ? { id, at: now, op } : { id, at: now, op, value })
+}
+
+/** Stops the reply: a playing one through a command, a waiting one by taking it back. */
+export async function panelStop(h: PanelHost): Promise<boolean> {
+  const r = reading
+  reading = undefined
+  if (!r || r.state === 'completed') return true
+  try {
+    if (r.state === 'waiting') await forgetReply(h, r.id)
+    else await command(h, 'stop')
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Pause, resume, speed or skip a paragraph (`value` ±1); false when it could not be sent. */
+export async function panelControl(h: PanelHost, op: 'pause' | 'resume' | 'rate' | 'skip', value?: number): Promise<boolean> {
+  const r = reading
+  if (!r || r.state === 'waiting' || r.state === 'completed') return false
+  const now = await h.clock.now()
+  const v = op === 'rate' ? clampRate(value) : value
+  try {
+    await command(h, op, v)
+  } catch {
+    return false
+  }
+  if (reading !== r) return true
+  const est = estimate(r.lines, 1, heard(r, now))
+  if (op === 'pause' && r.state === 'playing') {
+    r.audioMs = heard(r, now)
+    r.state = 'paused'
+  } else if (op === 'resume' && r.state === 'paused') {
+    r.since = now
+    r.state = 'playing'
+  } else if (op === 'rate' && v !== undefined) {
+    r.audioMs = heard(r, now)
+    r.since = now
+    r.rate = v
+  } else if (op === 'skip' && v !== undefined) {
+    const to = est.chunks[Math.min(est.chunks.length - 1, Math.max(0, est.line + (v < 0 ? -1 : 1)))]
+    if (to) {
+      r.audioMs = to.audioStart * 1000
+      r.since = now
+    }
+  }
+  r.checkAt = now + CHECK_AFTER_COMMAND_MS
+  return true
+}
+
+/** True when the panel has started speaking reply `id` (it deletes the document then). */
+export async function pickedUp(h: McpHost, id: string): Promise<boolean> {
+  return !(await dbGet(h, need(), `replies/${id}`)).exists
+}
+
+/** The panel's presence says it reports Claude's voice as busy for reply `id`. */
+export async function panelBusy(h: McpHost, id: string): Promise<boolean> {
+  const p = await presence(h).catch(() => undefined)
+  return p?.error === BUSY && p.reply === id
+}
+
+/** Takes a waiting reply back, so a panel opened later doesn't read an old answer. */
+export async function forgetReply(h: McpHost, id: string): Promise<void> {
+  const s = need()
+  const got = await dbGet(h, s, `replies/${id}`)
+  if (got.exists && got.version !== undefined) await dbDelete(h, s, `replies/${id}`, got.version)
+  if (reading?.id === id && reading.state === 'waiting') reading = undefined
+}

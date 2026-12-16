@@ -13,6 +13,7 @@ import {
   sentenceStarts,
   timeAtChar,
 } from '../hooks/player'
+import { PANEL_RATES } from '../hooks/panel'
 import { parsePlayback } from '../hooks/sayit'
 import type { Playback } from '../hooks/sayit'
 
@@ -77,7 +78,7 @@ test('previous and next sentence', () => {
 })
 
 test('speeds, times and the bar', () => {
-  expect([1, 1.5, 2].map(nextRate)).toEqual([1.5, 2, 1])
+  expect([1, 1.5, 2].map(r => nextRate(r))).toEqual([1.5, 2, 1])
   expect(nextRate(1.1)).toBe(1)
   expect([1, 1.5, 2].map(formatRate)).toEqual(['1×', '1.5×', '2×'])
   expect([0, 9.9, 61, 3600].map(formatTime)).toEqual(['0:00', '0:09', '1:01', '60:00'])
@@ -87,4 +88,11 @@ test('speeds, times and the bar', () => {
   expect(litSegments(20, 10)).toBe(10)
   expect(segmentTime(0, 10)).toBe(0)
   expect(segmentTime(9, 10)).toBe(9)
+})
+
+test('nextRate cycles the rates it is given', () => {
+  expect(nextRate(1, PANEL_RATES)).toBe(1.25)
+  expect(nextRate(1.25, PANEL_RATES)).toBe(1.5)
+  expect(nextRate(1.5, PANEL_RATES)).toBe(1)
+  expect(nextRate(2, PANEL_RATES)).toBe(1) // off the cycle (a SayIt speed): back to 1×
 })

@@ -7,6 +7,26 @@ import { CLOCK_COLUMNS } from './clock'
 import type { ClockProps } from './clock'
 import { CELL_PX, SCRUB_COLUMNS, SCRUB_PX, drawnBarPx } from './scrub'
 import { SAYIT_CLI, SayItNotRunning, control, isLive, listJobs, speak, status, stopIfLive, useVoice } from './sayit'
+import {
+  ARTIFACTS,
+  ArtifactsError,
+  PANEL,
+  PANEL_RATES,
+  PanelNotArmed,
+  currentReply,
+  forgetReply,
+  panelBusy,
+  panelConfirmed,
+  panelControl,
+  panelPlaying,
+  panelWaiting,
+  pickedUp,
+  usePanel,
+  waitingReply,
+  whenBusy,
+} from './panel'
+import type { PanelHost } from './panel'
+import { panelSlug } from './panel-setup'
 import type { Host, Playback } from './sayit'
 import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
 import type { DictionaryHost } from './dictionary'
@@ -495,6 +515,11 @@ async function readAloud(
   const [isOn, seqAtStart, rate] = await Promise.all([isAutoReadOn($), promptSeq($), chosenRate($)])
   await update($, autoRead, () => isOn)
   if ((!isOn && !force) || !(await read($, hasSayIt))) return ev($, `read: skipped, ${isOn || force ? 'no voice' : 'auto-read off'} ${gist(text)}`)
+  if (force && voice === 'panel' && waitingReply() !== undefined) {
+    // The reply waits in the panel already: opening the panel plays it.
+    $.ui.toast(PANEL_NOTE)
+    return ev($, 'read: ▶ while the panel reply waits')
+  }
   if (!force && !(await isOnScreen($))) return ev($, `read: kept for ▶, not on screen ${gist(text)}`) // another session is in front: ▶ still plays it here
   if (!force && (await micInUse($ as unknown as Parameters<typeof micInUse>[0]))) {
     // Someone is dictating or on a call: talking now would be recorded. ▶ and ⌃⌥P still play it.
@@ -544,6 +569,18 @@ async function startReading(
       await followIfOrphaned($)
       return
     }
+    if (err instanceof PanelNotArmed) {
+      // Written, but no panel listens now: it waits there, and plays once the panel is opened.
+      await holdForPanel($ as unknown as PanelDollar, err.job, rate ?? 1)
+      return
+    }
+    if (err instanceof ArtifactsError) {
+      ev($, `voice: SpeakIt Panel unreachable (${err.code ?? err.message})`)
+      needsVoice = true // the next reply looks for a voice again
+      $.ui.toast(PANEL_FAILED)
+      await followIfOrphaned($)
+      return
+    }
     const found = await findVoice($ as unknown as FsHost & { plugin: { root: string } })
     if (found === undefined) {
       await update($, hasSayIt, () => false)
@@ -571,7 +608,13 @@ async function startReading(
     await stopIfLive($, [job.id])
     return
   }
-  session.generation++ // a new reply overtakes any follower or re-speak of the last one
+  await beginFollowing($, job, rate ?? 1, session.pauseOnPlay === start)
+  if (voice === 'panel') void checkPickup($ as unknown as PanelDollar, job, rate ?? 1).catch(() => undefined)
+}
+
+/** A new reading begins: it overtakes any follower or re-speak of the last one, and is followed. */
+async function beginFollowing($: Host & StoreHost & StateDollar & ClockHost, job: { id: string; title?: string }, rate: number, pauseAtStart = false): Promise<void> {
+  session.generation++
   session.offset = 0
   session.charOffset = 0
   session.reply = undefined
@@ -581,13 +624,13 @@ async function startReading(
   session.respeaking = undefined
   session.seekAfter = undefined
   // The key was pressed while this start was on its way: it pauses the reading as it begins.
-  session.pauseGen = session.pauseOnPlay === start ? session.generation : undefined
+  session.pauseGen = pauseAtStart ? session.generation : undefined
   session.pauseOnPlay = undefined
-  await update($, idleShown, (cur): Idle => ({ ...cur, rate: rate ?? 1 }))
+  await update($, idleShown, (cur): Idle => ({ ...cur, rate }))
   // Kept now, while the turn's hook still waits: a reload at turn end retires this `$` (and so the
   // follower) once that hook returns, and the next load picks the job up from here.
-  await update($, following, (): Following => ({ id: job.id, title: job.title, rate: rate ?? 1, offset: 0, charOffset: 0 }))
-  void followPlayback($, job, rate ?? 1).catch(() => undefined)
+  await update($, following, (): Following => ({ id: job.id, title: job.title, rate, offset: 0, charOffset: 0 }))
+  void followPlayback($, job, rate).catch(() => undefined)
 }
 
 const OVERTAKEN = Symbol('overtaken')
@@ -748,6 +791,14 @@ async function applyRate($: Host & StoreHost & ClockHost & StateDollar, rate: nu
   await $.store.set(RATE_KEY, rate)
   await update($, idleShown, (cur): Idle => ({ ...cur, rate })) // what the idle player then shows
   const cur = await read($, player)
+  if (voice === 'panel') {
+    // The panel's voice changes speed as it plays: no re-speak, a command.
+    session.pendingRate = undefined
+    session.rateOnResume = undefined
+    if (cur && (await panelControl($ as unknown as PanelHost, 'rate', rate))) session.audioRate = rate
+    if (cur) await update($, player, (p): Player => p && { ...p, rate: session.audioRate })
+    return
+  }
   if (!cur || !session.reply || Math.abs(rate - session.audioRate) < 0.01) {
     // Nothing known to re-speak yet, or back at the speed it plays at: the next reply gets it,
     // and a speed chosen earlier in this pause is let go.
@@ -771,7 +822,7 @@ async function applyRate($: Host & StoreHost & ClockHost & StateDollar, rate: nu
 async function chooseRate($: Host & StoreHost & ClockHost & StateDollar): Promise<void> {
   const cur = await read($, player)
   if (!cur) return
-  const rate = nextRate(session.pendingRate ?? cur.rate)
+  const rate = nextRate(session.pendingRate ?? cur.rate, voice === 'panel' ? PANEL_RATES : undefined)
   session.pendingRate = rate
   await update($, player, (p): Player => p && { ...p, rate })
   const click = ++session.rateClicks
@@ -784,7 +835,7 @@ async function chooseRate($: Host & StoreHost & ClockHost & StateDollar): Promis
 
 /** Idle, a speed click sets the speed the next reply (or ▶) starts at. */
 async function chooseIdleRate($: StoreHost & StateDollar): Promise<void> {
-  const rate = nextRate((await chosenRate($)) ?? 1)
+  const rate = nextRate((await chosenRate($)) ?? 1, voice === 'panel' ? PANEL_RATES : undefined)
   await $.store.set(RATE_KEY, rate)
   await update($, idleShown, (cur): Idle => ({ ...cur, rate }))
 }
@@ -811,20 +862,41 @@ const GET_IT = 'Get SayIt'
 const NOT_NOW = 'Not now'
 const NEVER = 'Don’t ask again'
 const MAC_VOICE_FAILED = 'SpeakIt could not start the Mac’s voice (see ~/.claude/speakit/voice.log)'
-let voice: 'sayit' | 'mac' | undefined
+let voice: 'sayit' | 'panel' | 'mac' | undefined
 let macVoiceFailed = false
+let needsVoice = false // the panel failed: the next reply looks for a voice again
+const PANEL_FAILED = 'SpeakIt couldn’t reach SpeakIt Panel, so this reply wasn’t read. The next one tries again.'
+const PANEL_BUSY = "Claude's voice is busy; try again shortly"
+
 
 const helperPath = ($: { plugin: { root: string } }) => `${$.plugin.root}/helper/speakit-helper`
 
-/** Picks the voice to read with, and points the SayIt commands at it; undefined when there is none. */
-async function findVoice($: FsHost & { plugin: { root: string } }): Promise<'sayit' | 'mac' | undefined> {
+type VoiceHost = FsHost & { plugin: { root: string } }
+type PanelFindHost = StoreHost & { mcp: { connect: (server: string) => Promise<{ isConnected: boolean }> } }
+
+/**
+ * Picks the voice to read with, and points the SayIt commands at it; undefined when there is none.
+ * SayIt first; then the user's SpeakIt Panel, where the artifact tools are connected; then the Mac.
+ */
+async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | undefined> {
   const [hasSayIt, hasHelper] = await Promise.all([
     $.fs.exists(SAYIT_CLI).catch(() => true), // unsure: keep to SayIt, as before
     $.fs.exists(helperPath($)).catch(() => false),
   ])
-  voice = hasSayIt ? 'sayit' : hasHelper ? 'mac' : undefined
-  useVoice(voice === 'mac' ? [helperPath($), 'voice'] : [SAYIT_CLI])
+  const slug = hasSayIt ? undefined : await findPanel($ as unknown as PanelFindHost)
+  usePanel(slug)
+  voice = hasSayIt ? 'sayit' : slug !== undefined ? 'panel' : hasHelper ? 'mac' : undefined
+  useVoice(voice === 'mac' ? [helperPath($), 'voice'] : voice === 'panel' ? [PANEL] : [SAYIT_CLI])
+  needsVoice = false
   return voice
+}
+
+/** The user's panel, when one is set up and the artifact tools answer. */
+async function findPanel($: PanelFindHost): Promise<string | undefined> {
+  const slug = await panelSlug($)
+  if (slug === undefined) return undefined
+  const connected = await $.mcp.connect(ARTIFACTS).then(r => r.isConnected === true, () => false)
+  return connected ? slug : undefined
 }
 
 const SAYIT_DOWN = 'SayIt isn’t running, so SpeakIt is using the Mac’s voice. Open SayIt and the next reply reads with it.'
@@ -845,6 +917,7 @@ function tellSayItDownOnce($: ToastHost): void {
  */
 async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: string } }, text: string, rate: number | undefined) {
   const helper = helperPath($)
+  if (needsVoice) await findVoice($)
   if (sayItDown) useVoice([SAYIT_CLI])
   try {
     const job = await speak($, text, rate)
@@ -881,9 +954,74 @@ type NotifyHost = {
 }
 
 /** A reply held for the mic: the band says so, and a native notification reaches a person elsewhere. */
-async function holdForMic($: StateDollar & NotifyHost): Promise<void> {
+async function holdForMic($: StateDollar & NotifyHost, note = WAITING_NOTE): Promise<void> {
   await update($, waiting, () => true)
-  notifying = $.ui.notify(WAITING_NOTE, { title: 'SpeakIt', key: WAITING_KEY }).catch(() => undefined)
+  notifying = $.ui.notify(note, { title: 'SpeakIt', key: WAITING_KEY }).catch(() => undefined)
+}
+
+// ── SpeakIt Panel: a reply waits for the panel ────────────────────────────────────────────────
+// The panel deletes a reply's document as it starts speaking it, so a document still there means
+// nobody heard it: a closed panel keeps running but its voice stays silent until it is opened.
+
+const PANEL_NOTE = 'Open SpeakIt Panel to hear it'
+const PICKUP_CHECK_MS = 6_000
+const WATCH_EVERY_MS = 5_000
+const WATCH_FOR_MS = 10 * 60_000
+let watchGen = 0
+
+type PanelDollar = Host & StoreHost & StateDollar & ClockHost & NotifyHost & ToastHost
+
+/** The reply waits for the panel: the band and a notification say so, and the panel is watched. */
+async function holdForPanel($: PanelDollar, job: { id: string; title?: string }, rate: number): Promise<void> {
+  ev($, 'read: kept for SpeakIt Panel, not listening')
+  await rememberJob($, job.id) // so a prompt or ■ takes it back
+  await holdForMic($, PANEL_NOTE)
+  void watchPanel($, job, rate).catch(() => undefined)
+}
+
+/**
+ * While a reply waits, looks every 5 s, for at most 10 minutes, whether the panel took it. Once it
+ * did, the band plays it. A new prompt, ■ or a newer reply ends the watch without another look.
+ */
+async function watchPanel($: PanelDollar, job: { id: string; title?: string }, rate: number): Promise<void> {
+  const gen = ++watchGen
+  const until = (await $.clock.now()) + WATCH_FOR_MS
+  const isMine = () => gen === watchGen && waitingReply() === job.id
+  while (isMine()) {
+    await wait($, WATCH_EVERY_MS)
+    if (!isMine() || (await $.clock.now()) > until) return
+    const taken = await pickedUp($ as unknown as PanelHost, job.id).catch(() => false)
+    if (!isMine()) return
+    if (taken) {
+      await clearWaiting($)
+      panelPlaying(job.id, await $.clock.now(), true)
+      ev($, 'read: SpeakIt Panel took the waiting reply')
+      await beginFollowing($, job, rate)
+      return
+    }
+  }
+}
+
+/**
+ * About 6 s after a reply went to a panel that looked live, reads it back. Still there: the panel
+ * did not take it (closed a moment ago), so it waits; with Claude's voice busy, it is let go.
+ */
+async function checkPickup($: PanelDollar, job: { id: string; title?: string }, rate: number): Promise<void> {
+  await wait($, PICKUP_CHECK_MS)
+  if (currentReply() !== job.id) return
+  const taken = await pickedUp($ as unknown as PanelHost, job.id).catch(() => true) // unsure: leave the player be
+  if (currentReply() !== job.id) return
+  if (taken) return panelConfirmed(job.id)
+  const isMine = session.watching === job.id
+  if (await panelBusy($ as unknown as PanelHost, job.id)) {
+    $.ui.toast(PANEL_BUSY)
+    await forgetReply($ as unknown as PanelHost, job.id).catch(() => undefined)
+    if (isMine && session.watching === job.id) await endPlayer($)
+    return
+  }
+  panelWaiting(job.id)
+  if (isMine && session.watching === job.id) await endPlayer($)
+  await holdForPanel($, job, rate)
 }
 
 /** The held reply is played or overtaken by a new prompt: the band's label and the notification go. */
@@ -1196,6 +1334,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     session.offeredSayIt = false // the store's day limit keeps a new session from asking again too soon
+    whenBusy(() => $.ui.toast(PANEL_BUSY))
     void registerDictionaryTools($).catch(() => undefined)
     const [isOn, found] = await Promise.all([isAutoReadOn($), findVoice($).then(v => v !== undefined)])
     await update($, autoRead, () => isOn)
