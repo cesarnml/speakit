@@ -35,7 +35,7 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
   const asks: { question: string; options: string[] }[] = []
   const answer = { text: 'Not now' }
   let made = 0
-  const state = { failing: false, connects: 0 }
+  const state = { failing: false, connects: 0, publishFails: 0 } // publishFails: that many publishes are refused first
   const view = { open: false }
   // The desktop app's Artifacts pane lists only what this session published: until then, it can't be shown.
   const publishedHere = new Set<string>()
@@ -111,6 +111,10 @@ export function world(on: TestOn, options: { panel?: boolean; pageVersion?: numb
       return text(JSON.stringify({ artifacts: found.map(([slug, x]) => ({ slug, title: x.title, version: `v${x.version}`, rel: x.mine ? 'mine' : 'shared', updated_at: x.updatedAt, url: url(slug) })) }))
     }
     if (e.tool === 'publish_version') {
+      if (state.publishFails > 0) {
+        state.publishFails--
+        throw new Error('The working directory no longer leads where it did when this call was permission-checked')
+      }
       if (a.slug === undefined) {
         const slug = `made-${++made}`
         artifacts.set(slug, { title: a.title ?? '', version: 1, mine: true, updatedAt: '2026-12-16T00:00:00Z', content: a.content })

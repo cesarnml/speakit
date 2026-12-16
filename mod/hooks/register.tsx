@@ -1069,6 +1069,19 @@ async function openPanel($: PanelFindHost & ToastHost): Promise<void> {
   if (!hasPanel() && (await read($ as unknown as StateDollar, panelLink)) === '') return setUpPanel($, voice === 'sayit' ? READ_ALONG_HOWTO : PANEL_HOWTO)
   // A toggle: open beside the session, or closed when it is open already. The ▤ answers the press
   // at once from what it last saw (the pane watcher keeps that fresh); the app call follows.
+  // Before the first send the app draws no side pane (the empty New session screen), though it
+  // answers show_pane with ok: the press is kept, and the panel opens as the prompt goes out.
+  if (openOnSend) {
+    openOnSend = false
+    ev($, 'panel: press, open-on-send let go')
+    return unsay($ as unknown as StateDollar, 'reply')
+  }
+  if (await isDraft($ as unknown as Parameters<typeof isDraft>[0])) {
+    openOnSend = true
+    ev($, 'panel: press before the first send, opens on send')
+    await update($ as unknown as StateDollar, paneOpen, () => false)
+    return say($ as unknown as StateDollar, PANEL_ON_SEND)
+  }
   const t0 = Date.now()
   const wasOpen = await read($ as unknown as StateDollar, paneOpen)
   await update($ as unknown as StateDollar, paneOpen, () => !wasOpen)
@@ -1086,6 +1099,57 @@ async function openPanel($: PanelFindHost & ToastHost): Promise<void> {
   }
 }
 const PANEL_SETUP_FAILED = 'Panel setup failed: try /speakit panel'
+const PANEL_ON_SEND = 'SpeakIt Panel opens when you send your first message'
+
+// ▤ pressed on the empty New session screen: open the panel once the first prompt is sent.
+let openOnSend = false
+
+/** True on the empty New session screen: nothing sent here yet and no transcript (not a resume). */
+async function isDraft($: { session: { messages: (args: { last: number }) => Promise<unknown> } }): Promise<boolean> {
+  if (session.promptCount > 0) return false
+  const got = await $.session.messages({ last: 1 }).catch(() => undefined)
+  return Array.isArray(got) && got.length === 0
+}
+
+/** The first prompt went out with ▤ pressed before it: the session's view is there now, so show. */
+async function openAfterSend($: PanelFindHost & ClockHost): Promise<void> {
+  const t0 = Date.now()
+  for (const delay of [600, 2_000]) {
+    await wait($ as unknown as ClockHost, delay) // the app swaps the empty screen for the session's view
+    if (await showPanel($).catch(() => false)) {
+      ev($, `panel: opened on send ${Date.now() - t0}ms`)
+      return unsay($ as unknown as StateDollar, 'reply')
+    }
+  }
+  ev($, `panel: open on send failed ${Date.now() - t0}ms`)
+  await say($ as unknown as StateDollar, PANEL_FROM_ARTIFACTS)
+}
+
+// The startup publish, retried: a fresh session's first calls can be refused while the app is
+// still checking its folder ("The working directory no longer leads where it did…").
+let publishing: Promise<boolean> | undefined
+function publishForPane($: PanelFindHost & ClockHost, why: string): Promise<boolean> {
+  if (publishedHere) return Promise.resolve(true)
+  publishing ??= (async () => {
+    const t0 = Date.now()
+    for (const [i, delay] of [0, 3_000, 10_000].entries()) {
+      if (delay > 0) await wait($ as unknown as ClockHost, delay)
+      if (publishedHere) return true // a press published it meanwhile
+      try {
+        const done = await ensurePanelCurrent($, true)
+        if (done) publishedHere = true
+        ev($, `panel: ${why} publish ${done ? 'ok' : 'skipped'} ${Date.now() - t0}ms (try ${i + 1})`)
+        return done
+      } catch (err) {
+        ev($, `panel: ${why} publish failed try ${i + 1} after ${Date.now() - t0}ms: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    return false
+  })().finally(() => {
+    publishing = undefined
+  })
+  return publishing
+}
 
 /** Sets up the panel, and has the next reply read there. Answers the link, said as a toast. */
 async function setUpPanel($: PanelFindHost & ToastHost, howto = PANEL_HOWTO): Promise<void> {
@@ -1191,7 +1255,9 @@ async function watchSayIt($: Host & StateDollar & ClockHost): Promise<void> {
 
 /**
  * Looks at the Artifacts pane every 5 s, so closing the panel tab shows on the ▤ within seconds, not
- * at the next reply. One `get_layout` is a local call. Ends when a newer load takes over.
+ * at the next reply. Only the session on screen looks: with every open session asking, the app's
+ * `get_layout` took 1-2 s and ▤'s own show_pane queued behind them. A session looks again as it
+ * comes back on screen. Ends when a newer load takes over.
  */
 async function watchPane($: PanelFindHost & ClockHost): Promise<void> {
   const me = `${THIS_LOAD}:${++watchSeq}`
@@ -1199,7 +1265,7 @@ async function watchPane($: PanelFindHost & ClockHost): Promise<void> {
   for (;;) {
     await wait($ as unknown as Host & ClockHost, 5_000)
     if ((await read($ as unknown as StateDollar, paneWatcher)) !== me) return
-    if (hasPanel()) await lookAtPane($).catch(() => undefined)
+    if (hasPanel() && (await isOnScreen($ as unknown as StoreHost))) await lookAtPane($).catch(() => undefined)
   }
 }
 
@@ -1712,16 +1778,9 @@ export const register: Register = on => {
     if (sayItInstalled) void watchSayIt($ as unknown as Parameters<typeof watchSayIt>[0]).catch(() => undefined)
     // With any voice (SayIt's reads along). Published into this session, so the Artifacts pane lists
     // it and ▤ opens at once instead of failing, publishing, then retrying.
-    if (hasPanel())
-    {
-      const t0 = Date.now()
-      void ensurePanelCurrent($ as unknown as PanelFindHost, true)
-        .then(done => {
-          if (done) publishedHere = true
-          ev($, `panel: startup publish ${done ? 'ok' : 'skipped'} ${Date.now() - t0}ms`)
-        })
-        .catch(err => ev($, `panel: startup publish failed after ${Date.now() - t0}ms: ${err instanceof Error ? err.message : String(err)}`))
-    }
+    openOnSend = false
+    publishedHere = false // a new session (a /clear, a resume): its Artifacts pane lists nothing yet
+    if (hasPanel()) void publishForPane($ as unknown as PanelFindHost & ClockHost, 'startup').catch(() => undefined)
     if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // ▤ starts the right colour
     if (hasPanel()) void watchPane($ as unknown as Parameters<typeof watchPane>[0]).catch(() => undefined) // and stays right
     // A reload starts the module over with no follower: take the player down, then follow again
@@ -1801,6 +1860,11 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     if (!e.isMeta && PERSON_ORIGINS.has(e.origin.kind)) {
       session.promptCount += 1
+      if (hasPanel() && !publishedHere) void publishForPane($ as unknown as PanelFindHost & ClockHost, 'prompt').catch(() => undefined)
+      if (openOnSend) {
+        openOnSend = false
+        void openAfterSend($ as unknown as PanelFindHost & ClockHost).catch(() => undefined)
+      }
       void (async () => {
         await $.store.set(PROMPTS_KEY, (await promptSeq($)) + 1)
         ev($, 'prompt: stop reading')
@@ -1819,6 +1883,7 @@ export const register: Register = on => {
     if (e.element === 'scrub' && (e.data as { shown?: unknown } | null)?.shown === true) {
       const id = await $.session.id().catch(() => undefined)
       if (id) await $.store.set(ON_SCREEN_KEY, id).catch(() => undefined)
+      if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // back on screen: ▤ right at once
       if (e.surface === 'desktop') void holdKeys($).catch(() => undefined) // runs for the helper's life
       return next(e)
     }

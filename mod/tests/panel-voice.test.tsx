@@ -533,3 +533,60 @@ test('a lasting message shows again from under a newer one-off once that is dism
   expect(await note()).toContain('Press Start listening')
   await ui.unmount()
 })
+
+test('▤ pressed before the first send waits, and the panel opens as the prompt goes out', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  on('session.messages', () => ({ value: [] }) as never) // the empty New session screen
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await clock.settle()
+  await ui.press({ key: 'open-panel' })
+  await clock.settle()
+  expect(w.calls.filter(c => c.tool === 'show_pane')).toHaveLength(0) // the app would answer ok and show nothing
+  expect(w.said).toContain('SpeakIt Panel opens when you send your first message')
+  expect(JSON.stringify(await ui.find({ key: 'open-panel' }))).toContain('Open SpeakIt Panel') // not teal
+  await $.prompt.submit(prompt())
+  await clock.settle()
+  expect(w.view.open).toBe(false) // a moment for the app to swap in the session's view
+  await clock.advance(600)
+  await clock.settle()
+  expect(w.view.open).toBe(true)
+  expect(JSON.stringify(await ui.find({ key: 'open-panel' }))).toContain('Close SpeakIt Panel')
+  await ui.unmount()
+})
+
+test('▤ pressed twice before the first send lets the open go', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  on('session.messages', () => ({ value: [] }) as never)
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await clock.settle()
+  await ui.press({ key: 'open-panel' })
+  await ui.press({ key: 'open-panel' })
+  await $.prompt.submit(prompt())
+  await clock.advance(3_000)
+  await clock.settle()
+  expect(w.calls.filter(c => c.tool === 'show_pane')).toHaveLength(0)
+  expect(w.view.open).toBe(false)
+  await ui.unmount()
+})
+
+test('a startup publish the app refuses is tried again, so ▤ opens at once later', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.state.publishFails = 1
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await clock.settle()
+  expect(w.calls.filter(c => c.tool === 'declare_capabilities')).toHaveLength(0) // refused once
+  await clock.advance(3_000)
+  await clock.settle()
+  expect(w.calls.filter(c => c.tool === 'declare_capabilities')).toHaveLength(1) // the retry got through
+  await ui.press({ key: 'open-panel' })
+  await clock.settle()
+  expect(w.view.open).toBe(true)
+  expect(w.calls.filter(c => c.tool === 'show_pane')).toHaveLength(1) // shown on the first try
+  await ui.unmount()
+})
