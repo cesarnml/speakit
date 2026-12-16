@@ -46,10 +46,13 @@ a{color:var(--teal)}
 <footer>Replies pass briefly through this panel's private storage and are deleted once read. For a voice that runs on your Mac, with the full player, install <a href="https://github.com/callebtc/sayit">SayIt</a>.</footer>
 <script>
 {
-const CPS = 15, BEAT_MS = 60000, FRESH_MS = 10 * 60000
+const CPS = 15, BEAT_MS = 60000, FRESH_MS = 10 * 60000, RETRY_MS = 5000
 const el = id => document.getElementById(id)
 let tts = null, db = null, armed = false, armedAt = 0
 let reply = null, line = -1, posMs = 0, rate = 1, gen = 0, state = 'listening', error = undefined
+// pending: the reply whose document stays until its speech really starts; lastQ: the latest replies snapshot.
+// asleep: the panel was closed. It keeps running, but its voice refuses (`stopped`) until it is opened again.
+let pending = null, lastQ = null, asleep = false
 const spoken = new Set(), handled = new Set()
 
 function show(text) {
@@ -57,6 +60,7 @@ function show(text) {
   document.body.classList.toggle('reading', state === 'reading')
 }
 const label = () => error === 'rate_limited' ? "Claude's voice is busy; try again shortly"
+  : error === 'silent' ? 'The voice did not start; keep this panel open'
   : state === 'reading' ? 'Reading' : state === 'paused' ? 'Paused' : 'Listening'
 
 // ── Presence: one document the mod reads to know someone is listening. One write at a time.
@@ -65,7 +69,7 @@ async function beat(closed) {
   if (!db || !armed) return
   if (writing && !closed) { dirty = true; return }
   writing = true
-  const p = { armedAt, seenAt: Date.now(), state: closed ? 'closed' : state }
+  const p = { armedAt, seenAt: Date.now(), state: closed || asleep ? 'closed' : state }
   if (reply) { p.reply = reply.id; p.paragraph = Math.max(0, line); p.paragraphs = reply.lines.length }
   if (error) p.error = error
   try { await db.doc('panel/presence').set(p) } catch {}
@@ -116,39 +120,64 @@ async function read(from) {
   posMs = 0
   mark()
   error = undefined
-  setState('reading')
+  // While asleep, each retry stays quiet: no presence write until the voice really starts.
+  if (asleep) { state = 'reading'; show(label()) } else setState('reading')
   try {
     await tts.speak(reply.lines.slice(from).map((text, i) => ({ text, id: String(from + i), rate })))
-    if (mine === gen) setState('listening')
+    if (mine === gen) unspoken('silent') || setState('listening')
   } catch (e) {
     if (mine !== gen) return
-    if (e?.code === 'rate_limited') { error = 'rate_limited'; state = 'listening'; show(label()); beat(); return }
-    setState('listening')
+    unspoken(e?.code === 'rate_limited' ? 'rate_limited' : String(e?.code || 'failed')) || setState('listening')
   }
 }
 
-function take(d) {
+// Speech that never started leaves its reply in the database, for the mod's pickup check and a retry.
+function unspoken(code) {
+  if (!pending) return false
+  spoken.delete(pending)
+  pending = null
+  state = 'listening'
+  const wasAsleep = asleep
+  if (code === 'stopped') asleep = true
+  else error = code
+  show(asleep ? 'Closed; a reply is waiting' : label())
+  if (!wasAsleep) beat()
+  return true
+}
+function started() {
+  if (asleep) { asleep = false; beat() }
+  if (!pending) return
+  db.doc('replies/' + pending).delete().catch(() => {})
+  pending = null
+}
+
+function take(id, d) {
   const lines = Array.isArray(d.lines) ? d.lines.filter(l => typeof l === 'string' && l.trim()) : []
-  if (!lines.length) return
-  reply = { id: String(d.id), lines }
+  if (!lines.length) return db.doc('replies/' + id).delete().catch(() => {})
+  reply = { id, lines }
+  pending = id
   if (typeof d.rate === 'number' && d.rate >= 0.7 && d.rate <= 1.5) rate = d.rate
   render()
   read(0)
 }
 
-// Replies: speak the newest one not yet spoken; delete it as it starts, and any older one.
+// Replies: speak the newest one not yet spoken, deleting it once speech starts, and any older one.
 function onReplies(q) {
-  if (!armed || q.metadata.fromCache) return
-  const docs = q.docs.filter(s => s.exists).map(s => ({ ref: s, d: s.data() || {} }))
+  if (q.metadata.fromCache) return
+  lastQ = q
+  pick()
+}
+function pick() {
+  if (!armed || !lastQ || pending) return
+  const docs = lastQ.docs.filter(s => s.exists).map(s => ({ ref: s, d: s.data() || {} }))
   docs.sort((a, b) => (Number(b.d.at) || 0) - (Number(a.d.at) || 0))
   const [newest, ...older] = docs
   for (const o of older) db.doc('replies/' + o.ref.id).delete().catch(() => {})
   if (!newest || spoken.has(newest.ref.id)) return
   spoken.add(newest.ref.id)
-  db.doc('replies/' + newest.ref.id).delete().catch(() => {})
   // One left from long ago (a session that closed while it waited) is not read.
-  if ((Number(newest.d.at) || 0) < Date.now() - FRESH_MS) return
-  take(newest.d)
+  if ((Number(newest.d.at) || 0) < Date.now() - FRESH_MS) return db.doc('replies/' + newest.ref.id).delete().catch(() => {})
+  take(newest.ref.id, newest.d)
 }
 
 // Commands from the player in Claude Code, oldest first; each acted on once, then deleted.
@@ -190,6 +219,8 @@ async function arm() {
 
 el('arm').onclick = arm
 addEventListener('pagehide', () => beat(true))
+// Closing the panel sends no event, so a closed panel tries its waiting reply again now and then.
+setInterval(() => { if (asleep) pick() }, RETRY_MS)
 
 ;(async () => {
   [tts, db] = await Promise.all([claude.use('tts'), claude.use('db')])
@@ -199,9 +230,10 @@ addEventListener('pagehide', () => beat(true))
     show('No voice here')
     return
   }
-  tts.onLine(({ id }) => { const n = Number(id); if (Number.isFinite(n)) { line = n; posMs = 0; mark(); beat() } })
+  tts.onLine(({ id }) => { started(); const n = Number(id); if (Number.isFinite(n)) { line = n; posMs = 0; mark(); beat() } })
   tts.onPosition(({ ms }) => { posMs = ms; mark() })
   tts.onState(({ state: s }) => {
+    if (s === 'speaking') started()
     if (s === 'speaking' && state === 'paused') setState('reading')
     if (s === 'paused' && state === 'reading') setState('paused')
   })
