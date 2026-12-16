@@ -582,7 +582,7 @@ async function startReading(
       await followIfOrphaned($)
       return
     }
-    const found = await findVoice($ as unknown as FsHost & { plugin: { root: string } })
+    const found = await findVoice($ as unknown as VoiceHost)
     if (found === undefined) {
       await update($, hasSayIt, () => false)
       $.ui.toast(GET_SAYIT)
@@ -874,7 +874,7 @@ const PANEL_BUSY = "Claude's voice is busy; try again shortly"
 
 const helperPath = ($: { plugin: { root: string } }) => `${$.plugin.root}/helper/speakit-helper`
 
-type VoiceHost = FsHost & { plugin: { root: string } }
+type VoiceHost = FsHost & { plugin: { root: string }; env: { get: (name: string) => Promise<string | undefined> } }
 type PanelFindHost = Parameters<typeof findPanel>[0] & ConnectHost
 type ConnectHost = { mcp: { connect: (server: string) => Promise<{ isConnected: boolean }> } }
 
@@ -883,10 +883,12 @@ type ConnectHost = { mcp: { connect: (server: string) => Promise<{ isConnected: 
  * SayIt first; then the user's SpeakIt Panel, where the artifact tools are connected; then the Mac.
  */
 async function findVoice($: VoiceHost): Promise<'sayit' | 'panel' | 'mac' | undefined> {
-  const [hasSayIt, hasHelper] = await Promise.all([
+  const [installed, hasHelper, hidden] = await Promise.all([
     $.fs.exists(SAYIT_CLI).catch(() => true), // unsure: keep to SayIt, as before
     $.fs.exists(helperPath($)).catch(() => false),
+    $.env.get('SPEAKIT_NO_SAYIT').then(v => v === '1', () => false), // for trying the other voices
   ])
+  const hasSayIt = installed && !hidden
   const slug = hasSayIt ? undefined : await panelVoice($ as unknown as PanelFindHost)
   usePanel(slug)
   voice = hasSayIt ? 'sayit' : slug !== undefined ? 'panel' : hasHelper ? 'mac' : undefined
@@ -944,7 +946,7 @@ function tellSayItDownOnce($: ToastHost): void {
  */
 async function speakOrFallBack($: Host & ToastHost & FsHost & { plugin: { root: string } }, text: string, rate: number | undefined) {
   const helper = helperPath($)
-  if (needsVoice) await findVoice($)
+  if (needsVoice) await findVoice($ as unknown as VoiceHost)
   if (sayItDown) useVoice([SAYIT_CLI])
   try {
     const job = await speak($, text, rate)

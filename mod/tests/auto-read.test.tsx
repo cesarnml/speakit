@@ -3236,3 +3236,14 @@ test('the session shown last reads its replies, and takes over from the one befo
   expect(s.speaks().at(-1)?.stdin).toBe('Read me.')
   await ui.unmount()
 })
+
+test('SPEAKIT_NO_SAYIT=1 (for trying the other voices) reads as if SayIt were not installed', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on) // SayIt installed
+  on('env.get', (_, e) => ({ value: e.name === 'SPEAKIT_NO_SAYIT' ? '1' : undefined }))
+  await $.session.start(start())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  expect(s.speaks().at(-1)?.argv.slice(1, 3)).toEqual(['voice', 'speak'])
+  expect(s.ran.some(r => r.argv[0] === SAYIT_CLI)).toBe(false)
+})
