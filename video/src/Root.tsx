@@ -1,6 +1,7 @@
 import { Composition, Folder } from "remotion";
 import { Demo, DEMO_LEN, SCENES } from "./Demo";
 import { Poster } from "./Poster";
+import { PANEL_LEN, PANEL_SCENES, PanelPoster, PanelVideo, Scenes as PanelScenes } from "./panel/PanelVideo";
 import { Controls } from "./scenes/Controls";
 import { End } from "./scenes/End";
 import { Hunt } from "./scenes/Hunt";
@@ -14,6 +15,14 @@ export const RemotionRoot: React.FC = () => (
   <>
     <Composition id="Demo" component={Demo} durationInFrames={DEMO_LEN} {...size} />
     <Composition id="Poster" component={Poster} durationInFrames={1} {...size} />
+    <Composition id="Panel" component={PanelVideo} durationInFrames={PANEL_LEN} {...size} />
+    <Composition id="PanelPoster" component={PanelPoster} durationInFrames={1} {...size} />
+    <Folder name="PanelScenes">
+      <Composition id="PanelIntro" component={PanelScenes.Intro} durationInFrames={PANEL_SCENES.intro} {...size} />
+      <Composition id="PanelDesk" component={PanelScenes.Desk} durationInFrames={PANEL_SCENES.desk} {...size} />
+      <Composition id="PanelModes" component={PanelScenes.Modes} durationInFrames={PANEL_SCENES.modes} {...size} />
+      <Composition id="PanelOutro" component={PanelScenes.Outro} durationInFrames={PANEL_SCENES.outro} {...size} />
+    </Folder>
     <Folder name="Scenes">
       <Composition id="Title" component={Title} durationInFrames={SCENES.title} {...size} />
       <Composition id="Hunt" component={Hunt} durationInFrames={SCENES.hunt} {...size} />
