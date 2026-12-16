@@ -243,6 +243,7 @@ Cover: `site/og.jpg`
 > If it mispronounces something in your stack, tell me, or send a PR to the dictionary. That's how it gets better.
 
 ## Show HN (rewritten for 1.0, 2026-12-17)
+**Posted 2026-12-17 (~11 AM PT)**, along with the X post (from @MediaClawApp, with the Panel tour video). Reddit still to post by hand.
 Rules checked 2026-12-17 (news.ycombinator.com/showhn.html): title starts "Show HN", it must be your own work and you must be around to discuss it, people should be able to try it without a signup, no asking friends to upvote. A plain "1.0 is out" counts as too small, so post it as the project, not the release. Post on a weekday morning US time and stay for two hours.
 
 Title: **Show HN: SpeakIt – Claude Code reads its replies aloud, and says kubectl right**
