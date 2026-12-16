@@ -69,9 +69,11 @@ const panelLink = atom({ plugin: 'speakit', key: 'panelLink' } as const, null as
 // app tells SpeakIt nothing when the pane is closed by its own ×, so it is looked at again at each
 // click on ▤, each reply and each session start.
 const paneOpen = atom({ plugin: 'speakit', key: 'paneOpen' } as const, false as boolean)
-// Which load of the module watches SayIt: a reload starts a new watcher, and the old one stops.
-const sayItWatcher = atom({ plugin: 'speakit', key: 'sayItWatcher' } as const, 0 as number)
-const THIS_LOAD = Math.random()
+// Which watcher looks at SayIt: each session start (a reload's, or a second start in one load)
+// starts a new one, and the older one stops at its next look.
+const sayItWatcher = atom({ plugin: 'speakit', key: 'sayItWatcher' } as const, '' as string)
+const THIS_LOAD = String(Math.random())
+let watchSeq = 0
 const voiceShown = atom({ plugin: 'speakit', key: 'voiceShown' } as const, { sayIt: 'on', speaker: null } as VoiceShown)
 const bandNotes = atom({ plugin: 'speakit', key: 'bandNotes' } as const, [] as BandNote[])
 
@@ -1129,6 +1131,7 @@ async function lookAtSayIt($: Host & StateDollar): Promise<boolean> {
   if (r?.exitCode === 0) sayItSeen = 'on'
   else if (r?.exitCode === VOICE_DID_NOT_START) sayItSeen = 'off'
   await showVoice($)
+  if (sayItSeen === 'on') await unsay($, 'sayit') // "Starting…" or "didn't start" no longer applies
   return sayItSeen === 'on'
 }
 
@@ -1137,11 +1140,12 @@ async function lookAtSayIt($: Host & StateDollar): Promise<boolean> {
  * next reply. One `sayit status` is about 30 ms. Ends when a newer load of the module takes over.
  */
 async function watchSayIt($: Host & StateDollar & ClockHost): Promise<void> {
-  await update($, sayItWatcher, () => THIS_LOAD)
+  const me = `${THIS_LOAD}:${++watchSeq}`
+  await update($, sayItWatcher, () => me)
   for (;;) {
     await wait($, 10_000)
-    if ((await read($, sayItWatcher)) !== THIS_LOAD) return
-    await lookAtSayIt($)
+    if ((await read($, sayItWatcher)) !== me) return
+    await lookAtSayIt($).catch(() => undefined) // one failed look doesn't end the watch
   }
 }
 
@@ -1167,7 +1171,7 @@ async function waitForSayIt($: Host & StateDollar & ClockHost): Promise<void> {
   }
   ev($, 'sayit: did not start')
   await unsay($, 'sayit')
-  await say($, SAYIT_NO_START)
+  await say($, SAYIT_NO_START, 'sayit') // until SayIt answers, or its ×
 }
 
 /**

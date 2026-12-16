@@ -55,12 +55,13 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
   const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number; generated?: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
-  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, sayitDown: false, slowStart: false, answer: 'Not now', mic: false }
+  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, sayitDown: false, slowStart: false, watches: 0, answer: 'Not now', mic: false }
 
   on('process.run', async (_, e) => {
     // `ran` is what SpeakIt sent, less the band's 10-second look at whether SayIt runs.
     const isWatch = e.argv[1] === 'service' && e.argv[2] === 'status'
-    if (!isWatch) ran.push({ argv: e.argv, stdin: e.init?.stdin })
+    if (isWatch) mode.watches++
+    else ran.push({ argv: e.argv, stdin: e.init?.stdin })
     // SayIt's CLI, or the helper's Mac voice answering the same commands (`helper voice <sub>`).
     if (e.argv[0]?.endsWith(HELPER) === true && e.argv[1] === 'busy') {
       return mode.hasKeys ? out(0, JSON.stringify({ mic: mode.mic, output: false, micApps: mode.mic ? ['com.apple.dictation'] : [], outputApps: [] })) : out(127, '', 'not found')
@@ -3664,5 +3665,38 @@ test('SayIt not answering 15 s after a click says so', async ($, on) => {
   await clock.advance(16_000)
   await clock.settle()
   expect(JSON.stringify(await ui.find({ key: 'band-note' }))).toContain('SayIt didn’t start')
+  await ui.unmount()
+})
+
+test('a session started again in the same load keeps one SayIt check every 10 s, not two', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  await clock.settle()
+  await $.session.start(start()) // resumed, or /clear
+  await clock.settle()
+  s.mode.watches = 0
+  await clock.advance(10_000)
+  await clock.settle()
+  expect(s.mode.watches).toBe(1)
+})
+
+test('SayIt coming up after “didn’t start” clears that message', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  s.mode.sayitDown = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  s.mode.slowStart = true
+  await press(ui, 'sayit')
+  await clock.advance(16_000)
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ key: 'band-note' }))).toContain('SayIt didn’t start')
+  s.mode.sayitDown = false // it came up late
+  await clock.advance(10_000)
+  await clock.settle()
+  expect(await sayItHead(ui)).toContain('#13A08F')
+  expect(await ui.find({ key: 'band-note' })).toBeUndefined()
   await ui.unmount()
 })
