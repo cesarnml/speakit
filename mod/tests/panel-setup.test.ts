@@ -95,10 +95,13 @@ test('a newer page version republishes over the stored panel', async ($, on) => 
   const publish = w.calls.filter(c => c.tool === 'publish_version')
   expect(publish.map(c => c.args)).toEqual([{ content: PAGE, slug: SLUG, base_version: 'v7' }])
   expect(w.store.get('panel')).toMatchObject({ slug: SLUG, pageVersion: PANEL_PAGE_VERSION })
-  // Up to date: the next session publishes nothing.
+  // Up to date: the next session publishes the same page again, only so its Artifacts pane lists it.
   await $.session.start(start())
   await clock.settle()
-  expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(1)
+  expect(w.calls.filter(c => c.tool === 'publish_version').map(c => c.args)).toEqual([
+    { content: PAGE, slug: SLUG, base_version: 'v7' },
+    { content: PAGE, slug: SLUG, base_version: 'v9' }, // v8 was declaring its voice and storage
+  ])
 })
 
 test('/speakit panel opens the panel beside the session, creating it when there is none', async ($, on) => {

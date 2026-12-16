@@ -72,6 +72,7 @@ const paneOpen = atom({ plugin: 'speakit', key: 'paneOpen' } as const, false as 
 // Which watcher looks at SayIt: each session start (a reload's, or a second start in one load)
 // starts a new one, and the older one stops at its next look.
 const sayItWatcher = atom({ plugin: 'speakit', key: 'sayItWatcher' } as const, '' as string)
+const paneWatcher = atom({ plugin: 'speakit', key: 'paneWatcher' } as const, '' as string)
 const THIS_LOAD = String(Math.random())
 let watchSeq = 0
 const voiceShown = atom({ plugin: 'speakit', key: 'voiceShown' } as const, { sayIt: 'on', speaker: null } as VoiceShown)
@@ -1013,21 +1014,30 @@ const VIEW = 'ccd_view' // the desktop app's own panes
 async function showPanel($: PanelFindHost): Promise<boolean> {
   let unpublished = false
   const show = async () => {
+    const t0 = Date.now()
     const r = (await $.mcp.call(VIEW, 'show_pane', { pane: 'artifact' }).catch(() => undefined)) as
       | { isError?: boolean; content?: { text?: string }[] }
       | undefined
-    if (r === undefined) return false
-    if (r.isError !== true) return true
+    if (r === undefined) {
+      ev($, `panel: show_pane no answer ${Date.now() - t0}ms`)
+      return false
+    }
+    if (r.isError !== true) {
+      ev($, `panel: show_pane ok ${Date.now() - t0}ms`)
+      return true
+    }
     unpublished = /hasn.t published/i.test((r.content ?? []).map(c => c.text ?? '').join(''))
+    ev($, `panel: show_pane refused ${Date.now() - t0}ms${unpublished ? ' (not published in this session)' : ''}`)
     return false
   }
   let shown = await show()
   // The pane lists only what this session published: a panel made in an earlier session is
   // published here once (the same page), then shown. Only for that refusal, and done once it works.
   if (!shown && unpublished && !publishedHere && hasPanel()) {
+    const tp = Date.now()
     if (await ensurePanelCurrent($, true).catch(() => false)) {
       publishedHere = true
-      ev($, 'panel: published in this session, for the pane')
+      ev($, `panel: published in this session, for the pane ${Date.now() - tp}ms`)
       shown = await show()
     }
   }
@@ -1039,7 +1049,9 @@ let publishedHere = false
 
 /** Looks whether the Artifacts pane is open beside the session; undefined if the app can't say. */
 async function lookAtPane($: PanelFindHost): Promise<boolean | undefined> {
+  const t0 = Date.now()
   const r = await $.mcp.call(VIEW, 'get_layout', {}).catch(() => undefined)
+  if (Date.now() - t0 > 400) ev($, `panel: get_layout slow ${Date.now() - t0}ms`)
   if (r === undefined || (r as { isError?: boolean }).isError === true) return undefined
   const text = ((r as { content?: { type: string; text?: string }[] }).content ?? []).map(c => c.text ?? '').join('')
   try {
@@ -1055,15 +1067,23 @@ async function lookAtPane($: PanelFindHost): Promise<boolean | undefined> {
 /** The band's ▤: the panel beside the session, set up first when there is none. */
 async function openPanel($: PanelFindHost & ToastHost): Promise<void> {
   if (!hasPanel() && (await read($ as unknown as StateDollar, panelLink)) === '') return setUpPanel($, voice === 'sayit' ? READ_ALONG_HOWTO : PANEL_HOWTO)
-  // A toggle: open beside the session, or closed when it is open already.
-  if (await lookAtPane($ as unknown as PanelFindHost)) {
-    ev($, 'panel: pane closed')
+  // A toggle: open beside the session, or closed when it is open already. The ▤ answers the press
+  // at once from what it last saw (the pane watcher keeps that fresh); the app call follows.
+  const t0 = Date.now()
+  const wasOpen = await read($ as unknown as StateDollar, paneOpen)
+  await update($ as unknown as StateDollar, paneOpen, () => !wasOpen)
+  ev($, `panel: press, ▤ was ${wasOpen ? 'open' : 'closed'}`)
+  if (wasOpen) {
     await $.mcp.call(VIEW, 'close_pane', { pane: 'artifact' }).catch(() => undefined)
-    await update($ as unknown as StateDollar, paneOpen, () => false)
+    ev($, `panel: pane closed ${Date.now() - t0}ms`)
     return
   }
-  ev($, 'panel: shown')
-  if (!(await showPanel($ as unknown as PanelFindHost))) await say($ as unknown as StateDollar, PANEL_FROM_ARTIFACTS)
+  const shown = await showPanel($ as unknown as PanelFindHost)
+  ev($, `panel: ${shown ? 'shown' : 'not shown'} ${Date.now() - t0}ms after press`)
+  if (!shown) {
+    await update($ as unknown as StateDollar, paneOpen, () => false)
+    await say($ as unknown as StateDollar, PANEL_FROM_ARTIFACTS)
+  }
 }
 const PANEL_SETUP_FAILED = 'Panel setup failed: try /speakit panel'
 
@@ -1166,6 +1186,20 @@ async function watchSayIt($: Host & StateDollar & ClockHost): Promise<void> {
     await wait($, 10_000)
     if ((await read($, sayItWatcher)) !== me) return
     await lookAtSayIt($).catch(() => undefined) // one failed look doesn't end the watch
+  }
+}
+
+/**
+ * Looks at the Artifacts pane every 5 s, so closing the panel tab shows on the ▤ within seconds, not
+ * at the next reply. One `get_layout` is a local call. Ends when a newer load takes over.
+ */
+async function watchPane($: PanelFindHost & ClockHost): Promise<void> {
+  const me = `${THIS_LOAD}:${++watchSeq}`
+  await update($ as unknown as StateDollar, paneWatcher, () => me)
+  for (;;) {
+    await wait($ as unknown as Host & ClockHost, 5_000)
+    if ((await read($ as unknown as StateDollar, paneWatcher)) !== me) return
+    if (hasPanel()) await lookAtPane($).catch(() => undefined)
   }
 }
 
@@ -1676,8 +1710,20 @@ export const register: Register = on => {
     ev($, `start: voice ${voice ?? 'none'}, auto-read ${isOn ? 'on' : 'off'}`)
     void lookAtSayIt($ as unknown as Host & StateDollar).catch(() => undefined) // the band's SayIt head and voice
     if (sayItInstalled) void watchSayIt($ as unknown as Parameters<typeof watchSayIt>[0]).catch(() => undefined)
-    if (hasPanel()) void ensurePanelCurrent($ as unknown as PanelFindHost).catch(() => undefined) // with any voice: SayIt's reads along
+    // With any voice (SayIt's reads along). Published into this session, so the Artifacts pane lists
+    // it and ▤ opens at once instead of failing, publishing, then retrying.
+    if (hasPanel())
+    {
+      const t0 = Date.now()
+      void ensurePanelCurrent($ as unknown as PanelFindHost, true)
+        .then(done => {
+          if (done) publishedHere = true
+          ev($, `panel: startup publish ${done ? 'ok' : 'skipped'} ${Date.now() - t0}ms`)
+        })
+        .catch(err => ev($, `panel: startup publish failed after ${Date.now() - t0}ms: ${err instanceof Error ? err.message : String(err)}`))
+    }
     if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // ▤ starts the right colour
+    if (hasPanel()) void watchPane($ as unknown as Parameters<typeof watchPane>[0]).catch(() => undefined) // and stays right
     // A reload starts the module over with no follower: take the player down, then follow again
     // a job the last load was following, if SayIt still has it live.
     const kept = await read($, following)

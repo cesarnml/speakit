@@ -18,6 +18,8 @@ const band = () =>
   }) as never
 const prompt = () => ({ text: 'next', origin: { kind: 'composer' }, wait: false }) as never
 const isPlaying = async (ui: { find: (q: { key: string }) => Promise<unknown> }) => JSON.stringify(await ui.find({ key: 'play-pause' })).includes(PAUSE)
+// The calls that reach the panel: the app's own panes (the pane watcher's local looks) aside.
+const panelCalls = <C extends { server?: string }>(w: { calls: C[] }) => w.calls.filter(c => c.server !== 'ccd_view')
 const STORY = 'The build passed. Every test is green.\n\nNext, the docs. They need one more pass before the release goes out.'
 
 test('with no SayIt and a live panel, a finished reply is written as lines and the player plays', async ($, on) => {
@@ -93,10 +95,10 @@ test('a new prompt while waiting deletes the waiting reply and stops watching', 
   await clock.settle()
   expect(w.replies()).toEqual([])
   expect(await ui.find({ key: 'reply-waiting' })).toBeUndefined()
-  const before = w.calls.length
+  const before = panelCalls(w).length // the pane watcher's local looks at the app's panes aside
   await clock.advance(60_000)
   await clock.settle()
-  expect(w.calls.length).toBe(before)
+  expect(panelCalls(w).length).toBe(before)
   await ui.unmount()
 })
 
@@ -108,14 +110,14 @@ test('the watch gives up after 10 minutes without reading again', async ($, on) 
   await clock.settle()
   await clock.advance(5 * 60_000)
   await clock.settle()
-  const midway = w.calls.length
+  const midway = panelCalls(w).length
   expect(midway).toBeGreaterThan(10) // read about every 5 s
   await clock.advance(6 * 60_000)
   await clock.settle()
-  const after = w.calls.length
+  const after = panelCalls(w).length
   await clock.advance(10 * 60_000)
   await clock.settle()
-  expect(w.calls.length).toBe(after)
+  expect(panelCalls(w).length).toBe(after)
   expect(after - midway).toBeLessThanOrEqual(63) // and, giving up, one read and one delete
 })
 
@@ -125,8 +127,10 @@ test('nothing is read from the panel while idle', async ($, on) => {
   w.presence(clock.now())
   await $.session.start(start())
   const ui = await $.ui.mount(band())
-  // One look as the session starts: is the panel still there (Task 6). Nothing more until a reply.
-  expect(w.calls.filter(c => c.server !== 'ccd_view').map(c => c.tool)).toEqual(['get_artifact']) // the app's own panes aren't the panel
+  await clock.settle()
+  // As the session starts: is the panel still there (Task 6), and its page published into this
+  // session so the Artifacts pane can show it. Nothing more until a reply.
+  expect(panelCalls(w).map(c => c.tool)).toEqual(['get_artifact', 'get_artifact', 'publish_version', 'declare_capabilities'])
   await $.turn.complete(reply('Short.'))
   await clock.settle()
   w.pickUp()
@@ -135,10 +139,10 @@ test('nothing is read from the panel while idle', async ($, on) => {
   await clock.advance(10_000) // the estimate runs out; one look says it is over
   await clock.settle()
   expect(await isPlaying(ui)).toBe(false)
-  const idle = w.calls.length
+  const idle = panelCalls(w).length
   await clock.advance(5 * 60_000)
   await clock.settle()
-  expect(w.calls.length).toBe(idle)
+  expect(panelCalls(w).length).toBe(idle)
   await ui.unmount()
 })
 
@@ -249,21 +253,22 @@ test('a click on the bar goes to the paragraph at that point', async ($, on) => 
   await ui.unmount()
 })
 
-test('in a later session, ▤ shows the panel: it is published here once, so the Artifacts pane has it', async ($, on) => {
+test('in a later session, the panel is published here as the session starts, so ▤ shows it at once', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on) // a panel made in an earlier session, its page current: nothing published here yet
   await $.session.start(start())
   const ui = await $.ui.mount(band())
   await clock.settle()
-  expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(0) // not at session start
+  const published = () => w.calls.filter(c => c.tool === 'publish_version')
+  expect(published()).toHaveLength(1) // at session start, the same page
+  expect(published()[0]?.args).toMatchObject({ slug: SLUG, base_version: 'v1' })
+  expect(w.calls.filter(c => c.tool === 'declare_capabilities')).toHaveLength(1) // its voice and storage kept
   await ui.press({ key: 'open-panel' })
   await clock.settle()
   expect(w.view.open).toBe(true)
   expect(w.said).not.toContain('Open SpeakIt Panel from Artifacts')
-  const published = () => w.calls.filter(c => c.tool === 'publish_version')
+  expect(w.calls.filter(c => c.tool === 'show_pane')).toHaveLength(1) // shown on the first try
   expect(published()).toHaveLength(1)
-  expect(published()[0]?.args).toMatchObject({ slug: SLUG, base_version: 'v1' })
-  expect(w.calls.filter(c => c.tool === 'declare_capabilities')).toHaveLength(1) // its voice and storage kept
   await ui.press({ key: 'open-panel' }) // closes
   await clock.settle()
   await ui.press({ key: 'open-panel' }) // opens again, with no second publish
@@ -456,8 +461,8 @@ test('▶ on a waiting reply opens the panel beside the session and says what to
   await clock.settle()
   await ui.press({ key: 'play-pause' })
   await clock.settle()
-  // Refused at first (nothing published in this session yet), then shown once the panel is published here.
-  expect(w.calls.filter(c => c.tool === 'show_pane')).toHaveLength(2)
+  // Shown on the first try: the panel was published into this session as it started.
+  expect(w.calls.filter(c => c.tool === 'show_pane')).toHaveLength(1)
   expect(w.view.open).toBe(true)
   expect(w.said.at(-1)).toBe('Press Start listening in the panel')
   expect(w.replies()).toHaveLength(1) // not sent twice
