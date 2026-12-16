@@ -24,8 +24,8 @@ Don't claim: Windows/Linux support, "the first", accessibility certification, or
 ## Before posting anything (blockers)
 
 - [x] **A 30–45 s demo video with sound.** Done 2026-12-12: `brand/social/speakit-demo.mp4` (43 s, 1080p), an animation built with Remotion from `video/` (`npx remotion render Demo`), with real SayIt clips from the site. You decided it's close enough to the real app, so there's no screen capture. It's an audio product, so a silent GIF undersells it. Show a reply finishing → it speaks → kubectl/nginx said right → scrub/pause in the player → ⌃⌥P. Put it on the site, the README top, and attach it natively to LinkedIn/X (native video beats links).
-- [ ] **GitHub repo polish:** add topics (`claude-code`, `claude-code-plugin`, `claude-code-mod`, `text-to-speech`, `macos`, `tts`, `developer-tools`), set the homepage URL to the site, and put a screenshot of the player at the top of the README. Aggregator sites index by these topics. *(Claude can do this with `gh` once you OK it.)*
-- [ ] **Add a description to `.claude-plugin/marketplace.json`'s plugin entry** (directories show it).
+- [x] **GitHub repo polish** (done: topics and homepage 2026-12-10; the README shows the player and panel screenshots): add topics (`claude-code`, `claude-code-plugin`, `claude-code-mod`, `text-to-speech`, `macos`, `tts`, `developer-tools`), set the homepage URL to the site, and put a screenshot of the player at the top of the README. Aggregator sites index by these topics. *(Claude can do this with `gh` once you OK it.)*
+- [x] **Add a description to `.claude-plugin/marketplace.json`'s plugin entry** (done) (directories show it).
 - [ ] Run the pre-submission checklist for the official directory (below) and fix anything it flags.
 
 ## Venues, in order of payoff
@@ -78,10 +78,11 @@ Wording follows the site as of 2026-12-12: "Stop reading Claude. Listen.", reads
 | Date | Venue | Status | Link |
 |---|---|---|---|
 | 2026-12-12 | Demo video | done (animated, Remotion) | brand/social/speakit-demo.mp4 |
+| 2026-12-17 | SpeakIt 1.0.0 | **released** | https://github.com/cesarnml/speakit/releases/tag/v1.0.0 |
 | 2026-12-10 | Repo topics + homepage | done | topics: claude-code, claude-code-plugin, claude-code-mod, text-to-speech, tts, macos, developer-tools, accessibility |
 | | Official directory | todo | |
 | 2026-12-12 | wh000wh000/awesome-claude-mods | **issue opened** | https://github.com/wh000wh000/awesome-claude-mods/issues/36 |
-| 2026-12-12 | karanb192/awesome-claude-code-mods (catalogue seed) | **PR opened** (fork cesarnml/awesome-claude-code-mods, branch add-speakit); merges itself once checks pass, then a bot publishes it to mods.aidojo.si | https://github.com/karanb192/awesome-claude-code-mods/pull/655 |
+| 2026-12-12 | karanb192/awesome-claude-code-mods (catalogue seed) | **merged 2026-12-12**; was PR opened (fork cesarnml/awesome-claude-code-mods, branch add-speakit); merges itself once checks pass, then a bot publishes it to mods.aidojo.si | https://github.com/karanb192/awesome-claude-code-mods/pull/655 |
 | 2026-12-12 | karanb192/awesome-claude-code-mods (Featured) | **nominated** (issue form) | https://github.com/karanb192/awesome-claude-code-mods/issues/656 |
 | | hesreallyhim/awesome-claude-code | user submits via web form, 2026-12-23 or later | |
 | | webfuse-com/awesome-claude | later (needs stars) | |
