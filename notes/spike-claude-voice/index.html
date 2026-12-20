@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SpeakIt Voice</title>
+<meta name="claude:search" content="A small desktop companion that reads Claude Code replies aloud in a Claude voice. It watches a local file for text to speak and shows what it is saying, with a voice picker and a log. Like a menu bar text-to-speech helper.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "menu-bar"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#14181a,#ece9e4);--panel:light-dark(#fff,#211f1c);--line:light-dark(#d3cfc8,#36322d);--teal:#13a08f;--dim:light-dark(#5d5a55,#a29d95)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip;app-region:drag}
+main{max-width:720px;margin:0 auto;padding:44px 20px 24px}
+h1{font-size:36px;line-height:1.05;margin:0 0 6px}
+p{margin:0 0 14px;color:var(--dim)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;margin:16px 0;app-region:no-drag}
+.wave{display:flex;gap:5px;align-items:center;height:64px}
+.wave i{display:block;width:8px;border-radius:4px;background:var(--teal);height:12px;transition:height .2s}
+.on .wave i{animation:b 1s ease-in-out infinite}
+.wave i:nth-child(2n){animation-delay:.15s}.wave i:nth-child(3n){animation-delay:.3s}
+@keyframes b{50%{height:56px}}
+@media(prefers-reduced-motion:reduce){.on .wave i{animation:none;height:40px}}
+#now{font-size:20px;font-weight:700;margin:10px 0 4px}
+#said{color:var(--dim);max-height:5.5em;overflow:hidden}
+button,select{font:inherit;font-size:16px;min-height:44px;border-radius:10px;padding:0 18px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.go{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+pre{font:13px/1.5 ui-monospace,monospace;max-height:220px;overflow:auto;margin:0;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main>
+<h1>SpeakIt Voice</h1>
+<p>Reads Claude Code replies in a Claude voice. Throwaway spike: it watches <code>~/.claude/speakit/claude-voice/inbox.jsonl</code>.</p>
+<div class="card" id="stage">
+  <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="now">Not armed yet</div>
+  <div id="said">Press Arm once. The page needs one click before it may speak.</div>
+</div>
+<div class="card row">
+  <button class="go" id="arm">Arm</button>
+  <select id="voice" aria-label="Voice"><option value="">My voice</option><option>buttery</option><option>airy</option><option>glassy</option><option>rounded</option></select>
+  <button id="stop">Stop</button>
+  <button id="test">Test voice</button>
+</div>
+<div class="card"><pre id="log"></pre></div>
+</main>
+<script>
+{
+const DIR = '~/.claude/speakit/claude-voice'
+const $ = id => document.getElementById(id)
+let tts = null, desk = null, db = null, room = null, home = '', armed = false, cur = null, lastPos = 0, lastSaid = null
+const where = () => (tts ? 'voice' : '') + (desk?.fs ? '+files' : '')
+
+function log(msg) {
+  const line = new Date().toISOString().slice(11, 23) + ' ' + msg
+  $('log').textContent = line + '\n' + $('log').textContent.slice(0, 6000)
+  desk?.fs?.appendFile(DIR + '/log.txt', line + '\n').catch(() => {})
+  db?.doc('spike/log').get().then(s => db.doc('spike/log').set({ lines: [line + ' [' + where() + ']', ...((s.exists && s.data().lines) || [])].slice(0, 60) })).catch(() => {})
+}
+function show(state, text) {
+  $('stage').classList.toggle('on', state === 'speaking')
+  $('now').textContent = state
+  if (text !== undefined) $('said').textContent = text
+}
+function lines(text) {
+  const out = []
+  for (const para of text.split(/\n{2,}/).map(s => s.trim()).filter(Boolean)) {
+    if (para.length <= 1800) { out.push(para); continue }
+    let buf = ''
+    for (const s of para.match(/[^.!?]+[.!?]*\s*/g) || [para]) {
+      if ((buf + s).length > 1800 && buf) { out.push(buf.trim()); buf = '' }
+      buf += s
+    }
+    if (buf.trim()) out.push(buf.trim())
+  }
+  return out
+}
+
+// Speaks one request {id, text, at, via}; `at` is when the sender wrote it, for the delay.
+async function speak(cmd) {
+  if (!tts || !armed || !cmd?.text || cmd.id === lastSaid) return
+  lastSaid = cmd.id
+  const ls = lines(cmd.text), mine = cur = cmd.id
+  const voice = cmd.voice || $('voice').value || undefined
+  const t0 = performance.now()
+  show('loading', cmd.text)
+  log(`speak ${mine} via ${cmd.via}: ${ls.length} line(s), ${cmd.text.length} chars, ${cmd.at ? Date.now() - cmd.at + ' ms after it was sent' : ''}`)
+  let first = true
+  const off = tts.onState(({ state }) => { if (state === 'speaking' && first && cur === mine) { first = false; log(`first sound ${Math.round(performance.now() - t0)} ms after the page got it; ${cmd.at ? Date.now() - cmd.at + ' ms after it was sent' : ''}`) } })
+  try {
+    await tts.speak(ls.map((text, i) => ({ text, id: String(i), ...(voice && { voice }) })))
+    if (cur === mine) log(`done ${mine} after ${Math.round(performance.now() - t0)} ms`)
+  } catch (e) { log(`speak ${mine} rejected: ${e?.code || e?.message || e}`) }
+  if (typeof off === 'function') off()
+}
+
+function handle(raw, via) {
+  let cmd
+  try { cmd = JSON.parse(raw) } catch { return log('bad line: ' + raw.slice(0, 80)) }
+  cmd.via = via
+  if (tts) { if (cmd.op === 'speak') speak(cmd); else if (cmd.op === 'stop') tts.stop(); return }
+  // No voice here: pass it to a copy of this page that has one.
+  if (room) { room.emit('say', cmd); log(`relayed ${cmd.op} ${cmd.id || ''} to the room`) }
+  else log('no voice and no room: dropped')
+}
+
+async function watch() {
+  home = await desk.os.homedir()
+  await desk.fs.mkdir(DIR, { recursive: true })
+  if (!(await desk.fs.exists(DIR + '/inbox.jsonl'))) await desk.fs.writeFile(DIR + '/inbox.jsonl', '')
+  const p = desk.childProcess.spawn('/usr/bin/tail', ['-F', '-n', '0', home + '/.claude/speakit/claude-voice/inbox.jsonl'])
+  let buf = ''
+  p.stdout.on('data', chunk => {
+    buf += chunk
+    let i
+    while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) handle(l, 'file+room') }
+  })
+  p.on('error', e => log('watcher error: ' + e.message))
+  log('watching inbox')
+}
+
+async function arm() {
+  if (armed) return
+  armed = true
+  try {
+    if (desk?.fs) {
+      await desk.permissions.request(['full-access', 'menu-bar'])
+      await watch()
+      desk.tray.set({ title: '〰', toolTip: 'SpeakIt Voice', menu: [{ label: 'Show window', click: () => desk.window.show() }] }).catch(e => log('tray: ' + e.message))
+    }
+    show(tts ? 'Listening' : 'Relaying', tts ? 'Replies sent to the database or the room are read here.' : 'No voice in this window: passing text to the Claude panel.')
+    log('armed')
+    if (tts) await speak({ id: 'arm' + Date.now(), text: 'SpeakIt voice is ready.', via: 'arm' })
+  } catch (e) { log('arm failed: ' + (e.code || e.message)) }
+}
+
+$('arm').onclick = arm
+$('stop').onclick = () => tts?.stop()
+$('test').onclick = () => { armed = true; speak({ id: 'test' + Date.now(), text: 'This is the Claude voice, speaking from SpeakIt.', via: 'button' }) }
+
+;(async () => {
+  [tts, desk, db, room] = await Promise.all(['tts', 'desktop', 'db', 'room'].map(n => claude.use(n)))
+  log(`tts ${!!tts}, files ${!!desk?.fs}, db ${!!db}, room ${!!room}`)
+  if (tts) tts.onState(({ state, reason }) => show(state === 'idle' ? 'Idle' : state))
+  room?.on('say', cmd => { if (tts) { cmd.via = 'room'; cmd.op === 'stop' ? tts.stop() : speak(cmd) } })
+  if (db && tts) {
+    let first = true
+    db.collection('say').orderBy('at', 'desc').limit(1).onSnapshot(q => {
+      const d = q.docs[0]?.data()
+      if (first) { first = false; return } // what was there before this page opened: not new
+      if (d) speak({ ...d, via: 'db' })
+    }, e => log('db listen failed: ' + (e?.code || e)))
+  }
+  show(tts ? 'Press Arm' : 'Press Arm', tts ? 'One click lets this page speak.' : 'One click starts the file watcher.')
+  if (!desk?.fs && !tts) show('No voice, no files', 'Open this beside a chat in Claude, or as its installed app.')
+})()
+}
+</script>
+</body>
+</html>
