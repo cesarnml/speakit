@@ -20,6 +20,20 @@ test('each turn’s answer is the text after its last tool round, newest first',
   expect(answersIn([you('a'), says('A.'), you(''), says('B.')])).toEqual(['B.', 'A.'])
 })
 
+test('a turn with only the no-words placeholder is no answer: Latest stays the reply before it', () => {
+  const rows = [
+    you('first'), says('One.'),
+    you('<task-notification>done</task-notification>'), says('No response requested.'),
+    you('<task-notification>done</task-notification>'), says('  No response requested.\n'),
+  ]
+  expect(answersIn(rows)).toEqual(['One.'])
+  expect(lastAnswer(rows)).toBe('One.')
+  // A tool round that ends in the placeholder answers with the words before it, if any.
+  expect(lastAnswer([you('go'), says('Checking.', 1), result(), says('Found it.'), says('No response requested.')])).toBe('Found it.')
+  // Real short replies, and the words inside a longer one, are untouched.
+  expect(answersIn([you('a'), says('No.'), you('b'), says('No response requested. Here is why.')])).toEqual(['No response requested. Here is why.', 'No.'])
+})
+
 test('a reply’s label is its first words as plain text', () => {
   expect(replyLabel('**Short** answer.')).toBe('Short answer.')
   expect(replyLabel('- [README](README.md) has `the` steps and much more besides this')).toBe('README has the steps and much…')

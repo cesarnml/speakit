@@ -10,8 +10,17 @@ export const REPLIES_KEPT = 10
 /** A person's prompt: a user row that carries no tool results (an image alone has no words). */
 const isPrompt = (r: Row) => r.role === 'user' && (r.toolResults?.length ?? 0) === 0
 
+/**
+ * The text Claude Code puts in a turn that ended with no words (one woken by a background task's
+ * notification, say): the desktop app shows it, but it is no reply, so it is never read or listed.
+ */
+export const NO_RESPONSE = 'No response requested.'
+
+/** Words worth reading: not blank, and not Claude Code's placeholder for a turn with none. */
+export const isSpoken = (text: string) => text.trim() !== '' && text.trim() !== NO_RESPONSE
+
 /** Text with no tool call after it: words before a call are mid-turn. */
-const isAnswer = (r: Row) => r.role === 'assistant' && r.text.trim() !== '' && r.toolUses.length === 0
+const isAnswer = (r: Row) => r.role === 'assistant' && isSpoken(r.text) && r.toolUses.length === 0
 
 /**
  * The answer ending at the last finished row of `rows`: the assistant's text after the last tool
@@ -25,7 +34,7 @@ export function lastAnswer(rows: readonly Row[]): string | undefined {
   for (let i = end; i >= 0; i -= 1) {
     const row = rows[i]!
     if (row.role !== 'assistant') break
-    if (row.text.trim() !== '') parts.unshift(row.text)
+    if (isSpoken(row.text)) parts.unshift(row.text)
     if (row.toolUses.length > 0) break // text before a tool call belongs to the round before
   }
   const answer = parts.join('\n\n')

@@ -4,7 +4,7 @@ import type { EngineInterface, Register, StateDollar, StoreDeleteCall, StoreGetC
 import type { BandNote, Bar, VoiceShown, Following, Idle, LastReply, Player, ReplyChoice, ReplyText } from '../types'
 import { leftOut } from './fit'
 import type { Piece } from './fit'
-import { REPLIES_KEPT, answersIn, lastAnswer, replyLabel } from './replies'
+import { REPLIES_KEPT, answersIn, isSpoken, lastAnswer, replyLabel } from './replies'
 import type { Row } from './replies'
 import { formatRate, formatTime, nextRate, wordAt } from './player'
 import { CLOCK_COLUMNS } from './clock'
@@ -1901,9 +1901,12 @@ export const register: Register = on => {
     // After an app restart the band has no reply in hand: ▶ gets the transcript's last answer (it
     // never plays by itself). A reload keeps the one the band had, and the picker's list, unless the
     // list is new to this load (the update that brought it): then it is filled from the transcript.
-    if ((await read($, lastReply)) === null || (await read($, replyChoices)).length === 0) {
+    // A placeholder kept by an older version (a turn with no words) is dropped the same way.
+    const inHand = await read($, lastReply)
+    const choices = await read($, replyChoices)
+    if (inHand === null || !isSpoken(inHand) || choices.length === 0 || choices.some(c => !isSpoken(c.text))) {
       const answers = await answersOnRecord($).catch(() => [] as string[])
-      if (answers[0] !== undefined) await update($, lastReply, cur => cur ?? answers[0]!)
+      if (answers[0] !== undefined) await update($, lastReply, cur => (cur !== null && isSpoken(cur) ? cur : answers[0]!))
       await setReplies($, answers) // the band's picker of past replies
     }
     // A reload ended this session's key helper: start it again, unless another session took the key.
@@ -1933,8 +1936,9 @@ export const register: Register = on => {
   }).catch(() => ({ deny: 'SpeakIt could not save the fix to your dictionary.' }))
 
   on('turn.complete', async ($, e, next) => {
-    // The main loop's own answer only: no subagent reports, interruptions, refusals or errors.
-    if (e.agentId === undefined && e.reason === 'answer' && e.answer.trim() !== '') {
+    // The main loop's own answer only: no subagent reports, interruptions, refusals or errors, and
+    // not the placeholder of a turn with no words (Latest stays the reply before it).
+    if (e.agentId === undefined && e.reason === 'answer' && isSpoken(e.answer)) {
       // The core goes on at once; the hook still waits for SayIt to take the job (the follower runs
       // on, detached): a reload at the end of a turn that changed the mod retires this
       // environment's `$` once its hooks return, and a detached start would never reach SayIt.

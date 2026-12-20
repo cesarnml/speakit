@@ -313,7 +313,7 @@ test('a finished reply goes to SayIt through stdin and is recorded as the one be
   expect(s.store.get('readingJobs')).toEqual(['job-1'])
 })
 
-test('subagent answers, interruptions, refusals, errors and empty answers stay silent', async ($, on) => {
+test('subagent answers, interruptions, refusals, errors, empty answers and the no-words placeholder stay silent', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)
   await $.session.start(start())
@@ -321,13 +321,15 @@ test('subagent answers, interruptions, refusals, errors and empty answers stay s
   await $.turn.complete(reply('cut off', { reason: 'aborted', isAborted: true }))
   await $.turn.complete(reply('broke', { reason: 'error' }))
   await $.turn.complete(reply('   \n'))
+  await $.turn.complete(reply('\nNo response requested.  ')) // a turn woken by a background task, ended with no words
   await clock.settle()
   expect(s.speaks().length).toBe(0)
 
-  // Control: the same session does speak a real answer.
+  // Control: the same session does speak a real answer, however short.
   await $.turn.complete(reply('a real answer'))
+  await $.turn.complete(reply('No.'))
   await clock.settle()
-  expect(s.speaks().length).toBe(1)
+  expect(s.speaks().length).toBe(2)
 })
 
 test('with auto-read off, replies stay silent', async ($, on) => {
@@ -1868,6 +1870,28 @@ test('on open, a session that ended mid-turn offers the last finished answer, no
   await press(ui, 'play-pause')
   await clock.settle()
   expect(s.speaks().at(-1)?.stdin).toBe('The finished answer.')
+  await ui.unmount()
+})
+
+test('on open, turns that ended with only the no-words placeholder are passed over: ▶ reads the reply before them', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  on('session.messages', () => ({
+    value: [
+      said('user', 'first'),
+      said('assistant', 'The real reply.'),
+      said('user', '<task-notification>review done</task-notification>'),
+      said('assistant', 'No response requested.'),
+      said('user', '<task-notification>tests done</task-notification>'),
+      said('assistant', 'No response requested.'),
+    ],
+  }))
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  await clock.settle()
+  await press(ui, 'play-pause')
+  await clock.settle()
+  expect(s.speaks().at(-1)?.stdin).toBe('The real reply.')
   await ui.unmount()
 })
 
