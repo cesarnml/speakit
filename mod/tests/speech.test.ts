@@ -84,6 +84,14 @@ test('symbols match with no spaces around them, and read as words', () => {
   expect(say('Click ▤ on the player.', { '▤': 'side panel' })).toBe('Click side panel on the player.')
 })
 
+test('a shortcut key that is also a Roman numeral is read as its letter', () => {
+  const d = { '⌃': 'Control', '⌥': 'Option', '⌘': 'Command', '⇧': 'Shift' }
+  expect(say('Press ⌥⌘V, then ⌘V.', d)).toBe('Press Option Command vee, then Command vee.')
+  expect(say('Copy with `⌘C`, cut with ⇧⌘X.', d)).toBe('Copy with Command see, cut with Shift Command ex.')
+  // Other keys, a word after a symbol, and a V standing alone are left alone.
+  expect(say('⌘K, ⌘Delete, Volume V.', d)).toBe('Command K, Command Delete, Volume V.')
+})
+
 test('later layers win: your own dictionary over the packs over the base', () => {
   const base = { npm: 'N P M', repo: 'reepo' }
   const pack = { npm: 'node package manager' }

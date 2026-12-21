@@ -296,9 +296,20 @@ function readTense(text: string, lex: Lexicon): string {
   )
 }
 
+// ── Shortcut keys ─────────────────────────────────────────────────────────────────────────
+// Voices read a lone capital that is also a Roman numeral as a number: "Command V" is heard as
+// "Command the fifth". After a modifier symbol, such a key is spelled as its letter name.
+
+const ROMAN_KEYS: Record<string, string> = { I: 'eye', V: 'vee', X: 'ex', L: 'el', C: 'see', D: 'dee', M: 'em' }
+
+/** `⌥⌘V` → `⌥⌘ vee`; `⌘K` and `⌘Enter` stay as they are. */
+function keyLetters(text: string): string {
+  return text.replace(/([⌃⌥⌘⇧]+)([IVXLCDM])(?![A-Za-z0-9_])/g, (_m, mods: string, key: string) => `${mods} ${ROMAN_KEYS[key]}`)
+}
+
 /** The reply as it should sound: cleaned, then each term and identifier read by the dictionary. */
 export function toSpeech(text: string, lexicon: Lexicon): string {
-  return tidy(applyLexicon(readTense(cleanMarkdown(text), lexicon), lexicon))
+  return tidy(applyLexicon(readTense(keyLetters(cleanMarkdown(text)), lexicon), lexicon))
 }
 
 /**
