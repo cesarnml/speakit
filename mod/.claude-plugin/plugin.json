@@ -1,6 +1,6 @@
 {
   "name": "speakit",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "description": "Claude Code reads its replies aloud, with developer terms pronounced right. Speech by SayIt, by Claude's own voice in a SpeakIt Panel, or by the Mac's voice.",
   "author": { "name": "CesarNML", "url": "https://github.com/cesarnml" },
   "homepage": "https://github.com/cesarnml/speakit",
