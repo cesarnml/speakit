@@ -2008,13 +2008,14 @@ export const register: Register = on => {
     }
     const room = (e.data as { room?: unknown } | null)?.room
     if (e.element === 'room' && typeof room === 'number' && Number.isFinite(room)) {
+      if (!takesWidth(roomWidths, room, await read($, bandRoom), await $.clock.now())) return next(e)
       await update($, bandRoom, () => room)
       return next(e)
     }
     const laid = (e.data as { columns?: unknown } | null)?.columns
     if (e.element === 'scrub' && typeof laid === 'number' && Number.isFinite(laid)) {
       // The slot says so only when the drawn bar would change, and again until the band agrees.
-      if (!takesWidth(laid, (await read($, barColumns)) ?? SCRUB_COLUMNS, await $.clock.now())) return next(e)
+      if (!takesWidth(barWidths, laid, (await read($, barColumns)) ?? SCRUB_COLUMNS, await $.clock.now())) return next(e)
       ev($, `bar: slot ${laid} columns, drawn ${drawnBarPx(laid)} px`)
       await update($, barColumns, () => laid)
       return next(e)
@@ -2046,23 +2047,30 @@ const DIM_MARK = '#8A8F98' // the mark while off
 const STOP = '\u25A0\uFE0E'
 const ICON_PX = 20
 const ICON_COLUMNS = 3
-// Drawing the bar can itself squeeze its slot, and hiding it give the room back: the two then chase
-// each other, a redraw each, for as long as the band looks the same. So in one layout the bar may
-// widen again only so often; after that it stays narrow until the layout changes.
-const BAR_REGROWS = 2 // how many times it may widen
-const BAR_REGROW_MS = 5_000 // within this long
-const barFit = { layout: '', grew: [] as number[] }
+// Two reports of a width can chase each other, a redraw each: a session open in two windows of
+// different widths, or a bar that squeezes its own slot. A width that has just given way to a
+// narrower one three times is then held off for a while (longer each time), so the narrower one stays.
+const CHASE_MS = 5_000
+const HOLD_MS = 60_000
+type Widths = { left: { width: number; at: number }[]; held: Map<number, { until: number; times: number }> }
+const newWidths = (): Widths => ({ left: [], held: new Map() })
+const barWidths = newWidths()
+const roomWidths = newWidths()
+let barLayout = ''
 
-/** Whether the bar takes the width its slot reports: always a narrower one, a wider one within limits. */
-function takesWidth(laid: number, shown: number, now: number): boolean {
-  if (laid <= shown) return true
-  barFit.grew = barFit.grew.filter(t => now - t < BAR_REGROW_MS)
-  if (barFit.grew.length >= BAR_REGROWS) {
-    barFit.grew = barFit.grew.map(() => Infinity) // held: only a new layout lets it widen again
-    return false
+/** Whether to take the reported width over the one shown now (null: none yet). */
+function takesWidth(w: Widths, width: number, shown: number | null, now: number): boolean {
+  if (shown === null || width === shown) return true
+  if (width < shown) {
+    w.left = [...w.left.filter(l => now - l.at < CHASE_MS), { width: shown, at: now }]
+    return true
   }
-  barFit.grew.push(now)
-  return true
+  const hold = w.held.get(width)
+  if (hold && now < hold.until) return false
+  if (w.left.filter(l => l.width === width && now - l.at < CHASE_MS).length < 3) return true
+  const times = Math.min((hold?.times ?? 0) + 1, 6)
+  w.held.set(width, { until: now + HOLD_MS * 2 ** (times - 1), times })
+  return false
 }
 
 const BAR_SHRINK = 1000 // the bar and its row take nearly all of any shortfall before the rest gives way
@@ -2439,7 +2447,10 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const has = (piece: Piece) => !out.has(piece)
     // What decides the bar's room, apart from the bar itself: when it changes, the bar may widen anew.
     const layout = JSON.stringify([await read($, bandRoom), [...out], Object.values(widths), pickerShown && pickerLabel, note?.text ?? '', isWaiting])
-    if (layout !== barFit.layout) Object.assign(barFit, { layout, grew: [] })
+    if (layout !== barLayout) {
+      barLayout = layout
+      Object.assign(barWidths, newWidths())
+    }
     return (
       <Box flexDirection="row" alignItems="center" columnGap="xs">
         {/* As wide as the band, drawn first so every piece lies over it: it says how much room there is. */}

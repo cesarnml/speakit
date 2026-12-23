@@ -865,6 +865,21 @@ test('a bar whose slot narrows each time it is drawn settles hidden, and widens 
   await ui.unmount()
 })
 
+test('one session in two windows of different widths settles on the narrower layout', async ($, on) => {
+  const { ui } = await playing($, on)
+  const hasReport = async () => (await ui.find({ key: 'report-icon' })) != null
+  const seen: boolean[] = []
+  for (let i = 0; i < 6; i += 1) {
+    await acts(ui).post({ room: 120 }, { in: 'room' })
+    seen.push(await hasReport())
+    await acts(ui).post({ room: 40 }, { in: 'room' })
+  }
+  expect(seen).toEqual([true, true, true, false, false, false].slice(0, 6))
+  await acts(ui).post({ room: 130 }, { in: 'room' }) // a real resize still widens it
+  expect(await hasReport()).toBe(true)
+  await ui.unmount()
+})
+
 test('the band’s messages sit right of the flag', async ($, on) => {
   const { ui } = await playing($, on)
   const row = (await ui.find({ type: 'Box' }))?.children as { props?: { key?: string } }[]
