@@ -2014,6 +2014,7 @@ export const register: Register = on => {
     const laid = (e.data as { columns?: unknown } | null)?.columns
     if (e.element === 'scrub' && typeof laid === 'number' && Number.isFinite(laid)) {
       // The slot says so only when the drawn bar would change, and again until the band agrees.
+      if (!takesWidth(laid, (await read($, barColumns)) ?? SCRUB_COLUMNS, await $.clock.now())) return next(e)
       ev($, `bar: slot ${laid} columns, drawn ${drawnBarPx(laid)} px`)
       await update($, barColumns, () => laid)
       return next(e)
@@ -2045,6 +2046,25 @@ const DIM_MARK = '#8A8F98' // the mark while off
 const STOP = '\u25A0\uFE0E'
 const ICON_PX = 20
 const ICON_COLUMNS = 3
+// Drawing the bar can itself squeeze its slot, and hiding it give the room back: the two then chase
+// each other, a redraw each, for as long as the band looks the same. So in one layout the bar may
+// widen again only so often; after that it stays narrow until the layout changes.
+const BAR_REGROWS = 2 // how many times it may widen
+const BAR_REGROW_MS = 5_000 // within this long
+const barFit = { layout: '', grew: [] as number[] }
+
+/** Whether the bar takes the width its slot reports: always a narrower one, a wider one within limits. */
+function takesWidth(laid: number, shown: number, now: number): boolean {
+  if (laid <= shown) return true
+  barFit.grew = barFit.grew.filter(t => now - t < BAR_REGROW_MS)
+  if (barFit.grew.length >= BAR_REGROWS) {
+    barFit.grew = barFit.grew.map(() => Infinity) // held: only a new layout lets it widen again
+    return false
+  }
+  barFit.grew.push(now)
+  return true
+}
+
 const BAR_SHRINK = 1000 // the bar and its row take nearly all of any shortfall before the rest gives way
 const FONT = '-apple-system,BlinkMacSystemFont,system-ui,sans-serif'
 
@@ -2417,6 +2437,9 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     }
     const out = Svg ? leftOut(await read($, bandRoom), KEPT_COLUMNS, widths) : new Set<Piece>()
     const has = (piece: Piece) => !out.has(piece)
+    // What decides the bar's room, apart from the bar itself: when it changes, the bar may widen anew.
+    const layout = JSON.stringify([await read($, bandRoom), [...out], Object.values(widths), pickerShown && pickerLabel, note?.text ?? '', isWaiting])
+    if (layout !== barFit.layout) Object.assign(barFit, { layout, grew: [] })
     return (
       <Box flexDirection="row" alignItems="center" columnGap="xs">
         {/* As wide as the band, drawn first so every piece lies over it: it says how much room there is. */}

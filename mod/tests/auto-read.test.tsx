@@ -849,6 +849,22 @@ test('short of room, the bar narrows first, goes below half its width, and comes
   await ui.unmount()
 })
 
+test('a bar whose slot narrows each time it is drawn settles hidden, and widens again in a new layout', async ($, on) => {
+  const { ui } = await playing($, on)
+  const isDrawn = async () => (await ui.findAll({ type: 'Svg' })).some(n => (n.props as { alt?: string }).alt === 'Progress')
+  const flips: boolean[] = []
+  for (let i = 0; i < 6; i += 1) {
+    await acts(ui).resize({ columns: 7, rows: 1, in: 'scrub' })
+    await acts(ui).resize({ columns: 16, rows: 1, in: 'scrub' })
+    flips.push(await isDrawn())
+  }
+  expect(flips).toEqual([true, true, false, false, false, false])
+  await acts(ui).post({ room: 120 }, { in: 'room' }) // the window grew
+  await acts(ui).resize({ columns: 16, rows: 1, in: 'scrub' })
+  expect(await isDrawn()).toBe(true)
+  await ui.unmount()
+})
+
 test('the band’s messages sit right of the flag', async ($, on) => {
   const { ui } = await playing($, on)
   const row = (await ui.find({ type: 'Box' }))?.children as { props?: { key?: string } }[]
