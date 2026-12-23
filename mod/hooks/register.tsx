@@ -2009,6 +2009,7 @@ export const register: Register = on => {
     const room = (e.data as { room?: unknown } | null)?.room
     if (e.element === 'room' && typeof room === 'number' && Number.isFinite(room)) {
       if (!takesWidth(roomWidths, room, await read($, bandRoom), await $.clock.now())) return next(e)
+      ev($, `band: ${room} columns`)
       await update($, bandRoom, () => room)
       return next(e)
     }
@@ -2453,9 +2454,10 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
     }
     return (
       <Box flexDirection="row" alignItems="center" columnGap="xs">
-        {/* As wide as the band, drawn first so every piece lies over it: it says how much room there is. */}
+        {/* As wide as the band: it says how much room there is. Two rows down, clear of the controls: a
+            region takes the pointer, and lying among them it left their hovers only a rim to light. */}
         {Svg && (
-          <Box key="room-slot" position="absolute" left={0} width="100%" height={1}>
+          <Box key="room-slot" position="absolute" top={2} left={0} width="100%" height={1}>
             <Client key="room" module="./room.tsx" width="100%" height={1} props={{ known: await read($, bandRoom) }} />
           </Box>
         )}

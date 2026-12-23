@@ -865,6 +865,14 @@ test('a bar whose slot narrows each time it is drawn settles hidden, and widens 
   await ui.unmount()
 })
 
+test('the strip that measures the band lies clear of the controls, so it takes no hover from them', async ($, on) => {
+  const { ui } = await playing($, on)
+  const strip = (await ui.find({ key: 'room-slot' }))?.props as { position: string; top: number; width: string }
+  expect(strip).toMatchObject({ position: 'absolute', width: '100%' })
+  expect(strip.top).toBeGreaterThan(1)
+  await ui.unmount()
+})
+
 test('one session in two windows of different widths settles on the narrower layout', async ($, on) => {
   const { ui } = await playing($, on)
   const hasReport = async () => (await ui.find({ key: 'report-icon' })) != null
