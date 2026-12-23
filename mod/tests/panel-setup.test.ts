@@ -119,3 +119,72 @@ test('/speakit panel opens the panel beside the session, creating it when there 
   expect(w.calls.filter(c => c.server === 'ccd_view')).toHaveLength(2)
   expect(w.calls.filter(c => c.tool === 'publish_version')).toHaveLength(1)
 })
+
+const speakit = async ($: { command: { run: (c: never) => Promise<{ text?: string }> } }, args = '') =>
+  (await $.command.run({ command: 'speakit', args } as never)).text
+
+test('/speakit shows the panel, then hides it, going by the app when the pane was closed by hand', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'hi' }] }) as never)
+  await $.session.start(start())
+  await clock.settle()
+  expect(await speakit($)).toBe('SpeakIt Panel shown.')
+  expect(w.view.open).toBe(true)
+  expect(await speakit($)).toBe('SpeakIt Panel hidden.')
+  expect(w.view.open).toBe(false)
+  await speakit($)
+  w.view.open = false // closed by hand, not seen yet
+  expect(await speakit($)).toBe('SpeakIt Panel shown.')
+  expect(w.view.open).toBe(true)
+})
+
+test('/speakit show and hide go one way only, whatever is open', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'hi' }] }) as never)
+  await $.session.start(start())
+  await clock.settle()
+  expect(await speakit($, 'hide')).toBe('SpeakIt Panel is already hidden.')
+  await speakit($, 'show')
+  await speakit($, 'show')
+  expect(w.view.open).toBe(true)
+  await speakit($, 'hide')
+  expect(w.view.open).toBe(false)
+})
+
+test('/speakit with no panel yet sets one up', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on, { panel: false })
+  w.artifacts.clear()
+  await $.session.start(start())
+  await clock.settle()
+  w.view.open = true // another artifact is open there
+  expect(await speakit($, 'hide')).toBe('SpeakIt Panel is already hidden.')
+  expect(await speakit($)).toContain('Artifacts pane beside your session')
+  expect(w.calls.filter(c => c.tool === 'close_pane')).toEqual([])
+  expect(w.store.get('panel')).toMatchObject({ slug: 'made-1' })
+})
+
+test('/speakit before the first message keeps the panel for when it is sent; again lets it go', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  on('session.messages', () => ({ value: [] }) as never)
+  await $.session.start(start())
+  await clock.settle()
+  expect(await speakit($)).toContain('opens when you send your first message')
+  expect(await speakit($)).toBe('SpeakIt Panel hidden.')
+  expect(w.calls.filter(c => c.tool === 'show_pane')).toEqual([])
+})
+
+type Typeahead = { prompt: { autocomplete: (e: { text: string; cursor: number; token: string; start: number }) => Promise<{ suggestions: { text: string }[] }> } }
+
+test('/speakit offers its options as they are typed, before what others offer', async ($, on) => {
+  mock.clock(on)
+  world(on)
+  on('prompt.autocomplete', () => ({ suggestions: [{ text: 'other' }] }))
+  const typed = async (text: string) =>
+    (await ($ as unknown as Typeahead).prompt.autocomplete({ text, cursor: text.length, token: text.split(' ').at(-1)!, start: text.lastIndexOf(' ') + 1 })).suggestions.map(s => s.text)
+  expect(await typed('/speakit qu')).toEqual(['quiet', 'other'])
+  expect(await typed('hello qu')).toEqual(['other'])
+})

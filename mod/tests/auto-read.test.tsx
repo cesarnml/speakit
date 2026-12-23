@@ -3297,7 +3297,7 @@ test('/speakit say adds to your own dictionary, which the next reply uses; forge
 
   await $.command.run({ command: 'speakit', args: 'forget lives next to' } as never)
   expect(JSON.parse(d.written.get(MINE)!)).toEqual({ kept: 'still here' })
-  expect((await $.command.run({ command: 'speakit', args: '' } as never)).text).toContain('kept → still here')
+  expect((await $.command.run({ command: 'speakit', args: 'words' } as never)).text).toContain('kept → still here')
 })
 
 test('forget leaves names every object has alone, and a failed write is said, not thrown', async ($, on) => {
@@ -3892,4 +3892,39 @@ test('short of room, the band leaves out the flag, then the voice, then the rest
   expect(await keys()).toContain('report-icon')
   expect(await ui.find({ key: 'clock' })).toBeDefined()
   await ui.unmount()
+})
+
+test('/speakit quiet stops the reading and turns auto-read off; auto turns it back on', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  await $.turn.complete(reply('First.'))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(1)
+  const quiet = await $.command.run({ command: 'speakit', args: 'quiet' } as never)
+  await clock.settle()
+  expect(quiet.text).toContain('quiet')
+  expect(s.stops().length).toBeGreaterThan(0)
+  await $.turn.complete(reply('Second.'))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(1)
+  await $.command.run({ command: 'speakit', args: 'auto' } as never)
+  await $.turn.complete(reply('Third.'))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(2)
+})
+
+test('typing a /speakit command does not stop the reply being read; another prompt does', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  await $.turn.complete(reply('First.'))
+  await clock.settle()
+  const before = s.stops().length
+  await $.prompt.submit({ text: '/speakit show', wait: false, origin: { kind: 'composer' }, command: { name: 'speakit' } } as never)
+  await clock.settle()
+  expect(s.stops().length).toBe(before)
+  await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } } as never)
+  await clock.settle()
+  expect(s.stops().length).toBeGreaterThan(before)
 })

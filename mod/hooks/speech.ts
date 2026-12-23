@@ -344,16 +344,44 @@ function tidy(spoken: string): string {
 export type SpeakitCommand =
   | { kind: 'say'; term: string; sound: string }
   | { kind: 'forget'; term: string }
-  | { kind: 'list' }
+  | { kind: PlainCommand }
+  | { kind: 'toggle' }
   | { kind: 'help' }
+
+type PlainCommand = 'show' | 'hide' | 'auto' | 'quiet' | 'words' | 'panel' | 'bug'
+
+/** What can follow `/speakit `, as the typeahead offers it, most wanted first. */
+export const COMMAND_OPTIONS: readonly { name: PlainCommand | 'say' | 'forget'; does: string }[] = [
+  { name: 'show', does: 'Show the SpeakIt Panel beside your session' },
+  { name: 'hide', does: 'Hide the SpeakIt Panel' },
+  { name: 'auto', does: 'Read every reply aloud' },
+  { name: 'quiet', does: 'Stop reading now, and stop reading new replies' },
+  { name: 'say', does: 'Fix how a word sounds: say <word> <sounds like>' },
+  { name: 'forget', does: 'Remove one of your fixes: forget <word>' },
+  { name: 'words', does: 'List the words you have fixed' },
+  { name: 'panel', does: 'Set up or open the SpeakIt Panel' },
+  { name: 'bug', does: 'Draft a bug report' },
+]
+
+/** The options that go on from what is typed after `/speakit `, while the first word is typed. */
+export function optionsFor(draft: string, cursor: number) {
+  const typed = draft.slice(0, cursor).match(/^\s*\/speakit\s+(\S+)$/i)?.[1]?.toLowerCase()
+  if (typed === undefined || cursor !== draft.length) return []
+  return COMMAND_OPTIONS.filter(o => o.name.startsWith(typed) && o.name !== typed)
+}
+
+const PLAIN: ReadonlySet<string> = new Set(['show', 'hide', 'auto', 'quiet', 'words', 'panel', 'bug'])
 
 /**
  * `say <word> <sounds like…>`, `say <phrase> = <sounds like…>`, `say "<phrase>" <sounds like…>`,
- * `forget <term>`, or nothing for the list.
+ * `forget <term>`, one word that stands alone (`show`, `quiet`…), or nothing: the panel, toggled.
  */
 export function parseCommandArgs(args: string): SpeakitCommand {
   const trimmed = args.trim()
-  if (trimmed === '' || trimmed === 'list') return { kind: 'list' }
+  if (trimmed === '') return { kind: 'toggle' }
+  const word = trimmed.toLowerCase()
+  if (word === 'list') return { kind: 'words' }
+  if (PLAIN.has(word)) return { kind: word as PlainCommand }
   const [verb = '', ...rest] = trimmed.split(/\s+/)
   const body = trimmed.slice(verb.length).trim()
   if (verb === 'forget' && body !== '') return { kind: 'forget', term: unquote(body) }

@@ -120,10 +120,14 @@ export async function listEntries($: DictionaryHost): Promise<string> {
 }
 
 export const HELP = [
+  '/speakit                                  shows or hides the SpeakIt Panel',
+  '/speakit show | hide                      the same, one way only',
+  '/speakit auto                             reads every reply aloud',
+  '/speakit quiet                            stops reading now, and stops reading new replies',
   '/speakit say <word> <sounds like>        e.g. /speakit say nginx N gin X',
   '/speakit say <phrase> = <sounds like>    e.g. /speakit say lives next to = livz next to',
   '/speakit forget <word or phrase>',
-  '/speakit                                  lists your own entries',
+  '/speakit words                            lists your own entries',
   'Yours always win over the bundled dictionary.',
   '/speakit bug                              drafts a bug report you check before it is sent',
   '/speakit panel                            the link to your SpeakIt Panel, set up if you have none',

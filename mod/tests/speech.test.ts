@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { compileLexicon, languagesIn, parseCommandArgs, toSpeech } from '../hooks/speech'
+import { compileLexicon, languagesIn, optionsFor, parseCommandArgs, toSpeech } from '../hooks/speech'
 
 const none = compileLexicon([])
 const say = (text: string, ...layers: Record<string, unknown>[]) => toSpeech(text, compileLexicon(layers))
@@ -134,7 +134,10 @@ test('/speakit say takes a word then its sound, or a phrase before =', () => {
   expect(parseCommandArgs('say lives next to = livz next to')).toEqual({ kind: 'say', term: 'lives next to', sound: 'livz next to' })
   expect(parseCommandArgs('say "lives next to" livz next to')).toEqual({ kind: 'say', term: 'lives next to', sound: 'livz next to' })
   expect(parseCommandArgs('forget nginx')).toEqual({ kind: 'forget', term: 'nginx' })
-  expect(parseCommandArgs('')).toEqual({ kind: 'list' })
+  expect(parseCommandArgs('')).toEqual({ kind: 'toggle' })
+  expect(parseCommandArgs(' Quiet ')).toEqual({ kind: 'quiet' })
+  expect(parseCommandArgs('list')).toEqual({ kind: 'words' })
+  expect(parseCommandArgs('say auto aw toe')).toEqual({ kind: 'say', term: 'auto', sound: 'aw toe' })
   expect(parseCommandArgs('say nginx')).toEqual({ kind: 'help' })
   expect(parseCommandArgs('dance')).toEqual({ kind: 'help' })
 })
@@ -212,4 +215,15 @@ test('a dictionary entry for "read" wins over the rule, and the rule is idempote
   expect(say('I read it.', { read: 'reed' })).toBe('I reed it.')
   const once = toSpeech('SpeakIt read it to you.', none)
   expect(toSpeech(once, none)).toBe(once)
+})
+
+test('the options that fit are offered while the word after /speakit is typed, and nowhere else', () => {
+  const names = (draft: string, cursor = draft.length) => optionsFor(draft, cursor).map(o => o.name)
+  expect(names('/speakit q')).toEqual(['quiet'])
+  expect(names('/speakit S')).toEqual(['show', 'say'])
+  expect(names('/speakit quiet')).toEqual([]) // typed in full: Enter sends it
+  expect(names('/speakit say q')).toEqual([])
+  expect(names('/speakit')).toEqual([])
+  expect(names('type /speakit q')).toEqual([])
+  expect(names('/speakit qu', 10)).toEqual([]) // editing in the middle
 })

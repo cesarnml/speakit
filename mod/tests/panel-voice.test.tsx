@@ -638,3 +638,18 @@ test('the waiting note is a button that shows the panel beside the session', asy
   expect(w.view.open).toBe(true)
   await ui.unmount()
 })
+
+test('/speakit quiet while the reply is being written leaves nothing waiting', async ($, on) => {
+  const clock = mock.clock(on)
+  const w = world(on)
+  await $.session.start(start()) // not listening
+  let release = () => {}
+  w.slow.replies = new Promise<void>(r => (release = r))
+  void $.turn.complete(reply(STORY))
+  await clock.advance(200)
+  await $.command.run({ command: 'speakit', args: 'quiet' } as never)
+  release()
+  await clock.settle()
+  expect(w.replies()).toEqual([])
+  expect(w.notes).toEqual([])
+})

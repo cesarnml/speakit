@@ -41,7 +41,7 @@ import { createPanel, ensurePanelCurrent, findPanel, storedPanel } from './panel
 import type { Host, Playback } from './sayit'
 import { HELP, addEntry, lexiconFor, listEntries, removeEntry } from './dictionary'
 import type { DictionaryHost } from './dictionary'
-import { parseCommandArgs, toReadable, toSpeech } from './speech'
+import { optionsFor, parseCommandArgs, toReadable, toSpeech } from './speech'
 import { gist, logEvent, trimLog } from './log'
 import type { LogHost } from './log'
 
@@ -635,6 +635,7 @@ async function readAloud(
   void offerSayIt($ as unknown as Parameters<typeof offerSayIt>[0]).catch(() => undefined)
   void offerReadAlong($ as unknown as Parameters<typeof offerReadAlong>[0]).catch(() => undefined)
   if (session.promptCount !== localAtStart) return // overtaken before SayIt heard of it
+  if (!force && !(await isAutoReadOn($))) return ev($, `read: dropped, auto-read went off ${gist(text)}`)
   const start = ++session.starts // only a start that will speak overtakes one waiting its turn
   session.startingRead = start
   try {
@@ -1208,9 +1209,70 @@ async function offerReadAlong($: StoreHost & AskHost & PanelFindHost & ToastHost
   else if (answer === SET_UP) await setUpPanel($, READ_ALONG_HOWTO)
 }
 
+/**
+ * `/speakit`, `/speakit show`, `/speakit hide`: the panel beside the session. A typed command can
+ * afford to ask the app whether the pane is open, where a press on ▤ goes by what it last saw.
+ */
+async function panelTo($: PanelFindHost, want: 'toggle' | 'show' | 'hide'): Promise<string> {
+  if (!(await artifactsConnected($))) return PANEL_ELSEWHERE
+  // Before the first send there is no side pane to draw in: kept for when the prompt goes out.
+  if (hasPanel() && (await isDraft($ as unknown as Parameters<typeof isDraft>[0]))) {
+    openOnSend = want === 'toggle' ? !openOnSend : want === 'show'
+    if (openOnSend) {
+      await say($ as unknown as StateDollar, PANEL_ON_SEND)
+      return `${PANEL_ON_SEND}.`
+    }
+    await unsay($ as unknown as StateDollar, 'reply')
+    return PANEL_HIDDEN
+  }
+  // With no panel made yet, an open Artifacts pane shows something else: not ours to close.
+  const isOpen = hasPanel() && ((await lookAtPane($)) ?? (await read($ as unknown as StateDollar, paneOpen)))
+  if (want === 'hide' || (want === 'toggle' && isOpen)) {
+    if (!isOpen) return 'SpeakIt Panel is already hidden.'
+    const r = (await $.mcp.call(VIEW, 'close_pane', { pane: 'artifact' }).catch(() => undefined)) as { isError?: boolean } | undefined
+    if (r === undefined || r.isError === true) return 'SpeakIt could not hide the panel. Close the Artifacts pane by hand.'
+    await update($ as unknown as StateDollar, paneOpen, () => false)
+    return PANEL_HIDDEN
+  }
+  if (!hasPanel()) return panelCommand($) // none yet: made first
+  if (await showPanel($)) return 'SpeakIt Panel shown.'
+  await update($ as unknown as StateDollar, paneOpen, () => false)
+  return `${PANEL_FROM_ARTIFACTS}.`
+}
+const PANEL_HIDDEN = 'SpeakIt Panel hidden.'
+const PANEL_ELSEWHERE = 'The SpeakIt Panel shows in the Claude desktop app, and it isn’t reachable from this session. /speakit auto and /speakit quiet work here.'
+const PANEL_NEEDS_TOOLS = 'SpeakIt Panel needs the claude-artifacts tools, which aren’t connected in this session.'
+
+/** The auto-read switch, for every session. */
+async function setAutoRead($: StoreHost & StateDollar, isOn: boolean): Promise<void> {
+  await $.store.set(AUTO_READ_KEY, isOn)
+  await update($, autoRead, () => isOn)
+}
+
+/** `/speakit auto`: replies are read aloud from the next one. */
+async function readAll($: Host & StoreHost & StateDollar): Promise<string> {
+  await setAutoRead($, true)
+  // Look for a voice only when none is known: looking again would let go of a stand-in mid-reply.
+  let found = voiceLooked && (await read($, hasSayIt))
+  if (!found) {
+    found = (await findVoice($ as unknown as VoiceHost)) !== undefined
+    await update($, hasSayIt, () => found)
+  }
+  return found ? 'SpeakIt reads every reply aloud, starting with the next one.' : `Reading aloud is on, but there is no voice yet. ${GET_SAYIT}`
+}
+
+/** `/speakit quiet`: silent now, and until `/speakit auto` (or the switch on the player). */
+async function goQuiet($: Host & StoreHost & StateDollar & NotifyHost): Promise<string> {
+  await setAutoRead($, false) // first, so a reply landing now isn't started after the stop
+  session.starts++ // a reading still on its way to the voice is overtaken too, one asked for with ▶ as well
+  await clearWaiting($)
+  await stopReading($)
+  return 'SpeakIt is quiet. /speakit auto reads replies aloud again.'
+}
+
 /** `/speakit panel`: the link to the user's panel, made first when they have none. */
 async function panelCommand($: PanelFindHost): Promise<string> {
-  if (!(await artifactsConnected($))) return 'SpeakIt Panel needs the claude-artifacts tools, which aren’t connected in this session.'
+  if (!(await artifactsConnected($))) return PANEL_NEEDS_TOOLS
   const found = await findPanel($).then(
     f => f ?? createPanel($),
     () => undefined,
@@ -1835,8 +1897,8 @@ async function registerDictionaryTools($: {
   await Promise.all([
     $.command.register({
       name: 'speakit',
-      description: 'Fix how SpeakIt pronounces a word: say <word> <sounds like>, forget <word>, or list',
-      argumentHint: '[say <word> <sounds like> | forget <word>]',
+      description: 'Show or hide the SpeakIt Panel, turn reading aloud on or off, or fix how a word sounds',
+      argumentHint: '[show | hide | auto | quiet | say <word> <sounds like> | forget <word> | words | panel | bug]',
       immediate: true,
     }),
     $.tool.register({
@@ -1915,17 +1977,29 @@ export const register: Register = on => {
     return started
   })
 
+  // What can follow /speakit, offered as it is typed.
+  on('prompt.autocomplete', async (_$, e, next) => {
+    const below = await next(e)
+    const mine = optionsFor(e.text, e.cursor).map(o => ({ text: o.name, description: o.does }))
+    return mine.length === 0 ? below : { suggestions: [...mine, ...below.suggestions] }
+  })
+
   // Fixes to how words sound: the person's /speakit, and a tool Claude calls when told a word is
   // read wrong. Both write the person's own dictionary; sharing upstream stays their choice.
   on('command.run', { command: 'speakit' }, async ($, e) => {
-    if (e.args.trim().toLowerCase() === 'bug') return { text: await reportBug($), isTextDisplayOnly: true as const }
-    if (e.args.trim().toLowerCase() === 'panel') return { text: await panelCommand($ as unknown as PanelFindHost), isTextDisplayOnly: true as const }
     const asked = parseCommandArgs(e.args)
+    const shown = (text: string) => ({ text, isTextDisplayOnly: true as const })
+    if (asked.kind === 'bug') return shown(await reportBug($))
+    if (asked.kind === 'panel') return shown(await panelCommand($ as unknown as PanelFindHost))
+    if (asked.kind === 'toggle' || asked.kind === 'show' || asked.kind === 'hide')
+      return shown(await panelTo($ as unknown as PanelFindHost, asked.kind).catch(() => 'SpeakIt could not reach the panel. Try again in a moment.'))
+    if (asked.kind === 'auto') return shown(await readAll($))
+    if (asked.kind === 'quiet') return shown(await goQuiet($))
     if (asked.kind === 'say') return { text: await addEntry($ as unknown as DictionaryHost, asked.term, asked.sound) }
     if (asked.kind === 'forget') return { text: await removeEntry($ as unknown as DictionaryHost, asked.term) }
-    if (asked.kind === 'list') return { text: await listEntries($ as unknown as DictionaryHost) }
+    if (asked.kind === 'words') return { text: await listEntries($ as unknown as DictionaryHost) }
     return { text: HELP }
-  }).catch(() => ({ text: 'SpeakIt could not change your dictionary.' }))
+  }).catch(() => ({ text: 'SpeakIt could not do that. Try again in a moment.' }))
 
   on('tool.run', { tool: PRONOUNCE_TOOL } as { tool: never }, async ($, e) => {
     const input = e as unknown as { term?: unknown; sounds_like?: unknown }
@@ -1973,6 +2047,8 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    // /speakit is a control, like the player's buttons: it does not mean the person moved on.
+    if (e.command?.name === 'speakit') return next(e)
     if (!e.isMeta && PERSON_ORIGINS.has(e.origin.kind)) {
       session.promptCount += 1
       if (hasPanel() && !publishedHere)
@@ -2392,8 +2468,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
         return
       }
       const turnOn = !(await isAutoReadOn($))
-      await $.store.set(AUTO_READ_KEY, turnOn)
-      await update($, autoRead, () => turnOn)
+      await setAutoRead($, turnOn)
       // Only what comes next: a reply already playing plays on (⏸ and ■ are for that).
     }
 

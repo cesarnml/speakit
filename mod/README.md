@@ -19,7 +19,7 @@ Click the SpeakIt name above the prompt to switch between reading every reply an
 SpeakIt uses the first of these it finds:
 
 - **SayIt**, a free app with natural local voices (https://sayit.sh). SpeakIt runs SayIt's command-line tool on your Mac.
-- **SpeakIt Panel**, a page in your own Claude account that reads replies in Claude's voice, kept open beside your session. `/speakit panel` gives its link.
+- **SpeakIt Panel**, a page in your own Claude account that reads replies in Claude's voice, kept open beside your session. `/speakit` shows or hides it.
 - **The Mac's own voices**, through SpeakIt's helper.
 
 ## What it runs, reads and sends
