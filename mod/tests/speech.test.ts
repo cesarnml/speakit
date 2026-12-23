@@ -92,6 +92,16 @@ test('a shortcut key that is also a Roman numeral is read as its letter', () => 
   expect(say('⌘K, ⌘Delete, Volume V.', d)).toBe('Command K, Command Delete, Volume V.')
 })
 
+test('a shortcut written in words reads its letter too', () => {
+  expect(say('Press Command V, or Option Command V.')).toBe('Press Command vee, or Option Command vee.')
+  expect(say('Shift Command X, Control Option D, Fn C, Alt L, Command M')).toBe('Shift Command ex, Control Option dee, Fn see, Alt el, Command em')
+  expect(say('Use Ctrl-C, Cmd+Shift+V, Command + I or ctrl+c.')).toMatch(/Ctrl see, Cmd\S*Shift vee, Command eye or ctrl/)
+  // Not shortcuts, or not a key read as a number.
+  expect(say('In Command I ran it. Pick option C. Command K. Command Center. Shift Ctrl.')).toBe(
+    'In Command I ran it. Pick option C. Command K. Command Center. Shift Ctrl.',
+  )
+})
+
 test('later layers win: your own dictionary over the packs over the base', () => {
   const base = { npm: 'N P M', repo: 'reepo' }
   const pack = { npm: 'node package manager' }

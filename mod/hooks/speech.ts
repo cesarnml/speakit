@@ -298,13 +298,23 @@ function readTense(text: string, lex: Lexicon): string {
 
 // ── Shortcut keys ─────────────────────────────────────────────────────────────────────────
 // Voices read a lone capital that is also a Roman numeral as a number: "Command V" is heard as
-// "Command the fifth". After a modifier symbol, such a key is spelled as its letter name.
+// "Command the fifth". After a modifier, as a symbol or a word, such a key is spelled as its letter name.
 
 const ROMAN_KEYS: Record<string, string> = { I: 'eye', V: 'vee', X: 'ex', L: 'el', C: 'see', D: 'dee', M: 'em' }
 
-/** `⌥⌘V` → `⌥⌘ vee`; `⌘K` and `⌘Enter` stay as they are. */
+/**
+ * The same key after a modifier's name: "Command V", "Option + Command + V", "Ctrl-C", "Cmd+Shift+V".
+ * The name is capitalized, or joined to the key by + or -, so "shift I made" and "option C" are left
+ * alone; and "I" needs the join, since "Command I ran" is a sentence.
+ */
+const KEY_AFTER_WORD =
+  /(?<![A-Za-z0-9_])((?:Command|Cmd|Control|Ctrl|Option|Opt|Alt|Shift|Fn)(?=[ +-])|(?:command|cmd|control|ctrl|option|opt|alt|shift|fn)(?=[ ]?[+-]))(?:[ ]?[+-][ ]?([IVXLCDM])|[ ]([VXLCDM]))(?![A-Za-z0-9_'’])/g
+
+/** `⌥⌘V` → `⌥⌘ vee`; "Command V" → "Command vee"; `⌘K` and `⌘Enter` stay as they are. */
 function keyLetters(text: string): string {
-  return text.replace(/([⌃⌥⌘⇧]+)([IVXLCDM])(?![A-Za-z0-9_])/g, (_m, mods: string, key: string) => `${mods} ${ROMAN_KEYS[key]}`)
+  return text
+    .replace(/([⌃⌥⌘⇧]+)([IVXLCDM])(?![A-Za-z0-9_])/g, (_m, mods: string, key: string) => `${mods} ${ROMAN_KEYS[key]}`)
+    .replace(KEY_AFTER_WORD, (_m, mod: string, joined?: string, spaced?: string) => `${mod} ${ROMAN_KEYS[(joined ?? spaced)!]}`)
 }
 
 /** The reply as it should sound: cleaned, then each term and identifier read by the dictionary. */
