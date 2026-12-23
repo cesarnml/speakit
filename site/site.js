@@ -43,3 +43,11 @@ document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click'
   catch { b.textContent = 'Select and copy' }
   setTimeout(() => (b.textContent = 'Copy'), 1600)
 }))
+
+// ── Vercel Web Analytics: cookieless page counts. Skipped on the GitHub Pages copy, which has no such script. ──
+if (location.hostname.endsWith('.vercel.app')) {
+  const s = document.createElement('script')
+  s.defer = true
+  s.src = '/_vercel/insights/script.js'
+  document.head.append(s)
+}
