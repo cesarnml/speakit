@@ -352,14 +352,14 @@ type PlainCommand = 'show' | 'hide' | 'auto' | 'quiet' | 'words' | 'panel' | 'bu
 
 /** What can follow `/speakit `, as the typeahead offers it, most wanted first. */
 export const COMMAND_OPTIONS: readonly { name: PlainCommand | 'say' | 'forget'; does: string }[] = [
-  { name: 'show', does: 'Show the SpeakIt Panel beside your session' },
-  { name: 'hide', does: 'Hide the SpeakIt Panel' },
+  { name: 'show', does: 'Show the player above the prompt' },
+  { name: 'hide', does: 'Hide the player; replies are still read aloud' },
   { name: 'auto', does: 'Read every reply aloud' },
   { name: 'quiet', does: 'Stop reading now, and stop reading new replies' },
   { name: 'say', does: 'Fix how a word sounds: say <word> <sounds like>' },
   { name: 'forget', does: 'Remove one of your fixes: forget <word>' },
   { name: 'words', does: 'List the words you have fixed' },
-  { name: 'panel', does: 'Set up or open the SpeakIt Panel' },
+  { name: 'panel', does: 'Open the SpeakIt Panel beside your session, or set it up' },
   { name: 'bug', does: 'Draft a bug report' },
 ]
 
@@ -374,7 +374,7 @@ const PLAIN: ReadonlySet<string> = new Set(['show', 'hide', 'auto', 'quiet', 'wo
 
 /**
  * `say <word> <sounds like…>`, `say <phrase> = <sounds like…>`, `say "<phrase>" <sounds like…>`,
- * `forget <term>`, one word that stands alone (`show`, `quiet`…), or nothing: the panel, toggled.
+ * `forget <term>`, one word that stands alone (`show`, `quiet`…), or nothing: the player, toggled.
  */
 export function parseCommandArgs(args: string): SpeakitCommand {
   const trimmed = args.trim()

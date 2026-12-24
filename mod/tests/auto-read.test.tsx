@@ -3283,6 +3283,81 @@ test('with no dictionary to read, the reply is still cleaned', async ($, on) => 
   expect(s.speaks().at(-1)?.stdin).toBe('Done. See read Aloud.')
 })
 
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`/speakit hides the player and brings it back, and show and hide go one way only (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    fake(on)
+    await $.session.start(start(surface))
+    await clock.settle()
+    const ui = await $.ui.mount(band(surface))
+    const run = async (args = '') => {
+      const { text } = await $.command.run({ command: 'speakit', args } as never)
+      await clock.settle()
+      return text
+    }
+    const isShown = async () => (await ui.find({ key: 'play-pause' })) !== undefined
+    expect(await isShown()).toBe(true)
+    expect(await run()).toContain('hidden')
+    expect(await isShown()).toBe(false)
+    expect(await run('hide')).toContain('already hidden')
+    expect(await run()).toBe('SpeakIt player shown.')
+    expect(await isShown()).toBe(true)
+    expect(await run('show')).toContain('already showing')
+    await run('hide')
+    expect(await isShown()).toBe(false)
+    await run('show')
+    expect(await isShown()).toBe(true)
+    await ui.unmount()
+  })
+}
+
+test('with the player hidden, a reply that cannot be read still says why, and × clears it', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on, { hasCli: false })
+  s.put('askedSayIt', 'never')
+  s.mode.macFails = true
+  await $.session.start(start())
+  const ui = await $.ui.mount(band('desktop'))
+  await $.command.run({ command: 'speakit', args: 'hide' } as never)
+  await $.turn.complete(reply('one'))
+  await clock.settle()
+  expect(JSON.stringify(await ui.find({ key: 'band-note' }))).toContain('Mac voice failed')
+  expect(await ui.find({ key: 'play-pause' })).toBeUndefined()
+  await ui.press({ key: 'band-note-dismiss' })
+  await clock.settle()
+  expect(await ui.find({ key: 'band-note' })).toBeUndefined()
+  await ui.unmount()
+})
+
+const beside = (surface: 'terminal' | 'desktop') =>
+  ({
+    plugin: 'speakit',
+    surface,
+    component: 'BesidePrompt',
+    props: { maxColumns: 10, floatRows: 5, floatColumns: 40, isWorking: false, view: { kind: 'main' } },
+  }) as never
+
+test('with the player hidden, nothing is left above the prompt, a cell beside it says the session is on screen, and replies are read', async ($, on) => {
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(band('desktop'))
+  const cell = await $.ui.mount(beside('desktop'))
+  expect(await cell.find({ key: 'on-screen-cell' })).toBeUndefined() // the player says it
+  await $.command.run({ command: 'speakit', args: 'hide' } as never)
+  await clock.settle()
+  for (const key of ['on-screen-cell', 'band-note-line', 'play-pause', 'scrub']) expect(await ui.find({ key })).toBeUndefined()
+  expect(await cell.find({ key: 'on-screen-cell' })).toBeDefined()
+  await $.turn.complete(reply('Still read aloud.'))
+  await clock.settle()
+  expect(s.speaks()).toHaveLength(1)
+  await $.command.run({ command: 'speakit', args: 'show' } as never)
+  await clock.settle()
+  expect(await cell.find({ key: 'on-screen-cell' })).toBeUndefined()
+  await cell.unmount()
+  await ui.unmount()
+})
+
 test('/speakit say adds to your own dictionary, which the next reply uses; forget takes it away', async ($, on) => {
   const clock = mock.clock(on)
   const s = fake(on)

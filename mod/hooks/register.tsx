@@ -74,6 +74,8 @@ const panelLink = atom({ plugin: 'speakit', key: 'panelLink' } as const, null as
 // app tells SpeakIt nothing when the pane is closed by its own ×, so it is looked at again at each
 // click on ▤, each reply and each session start.
 const paneOpen = atom({ plugin: 'speakit', key: 'paneOpen' } as const, false as boolean)
+// Whether /speakit has hidden the player above the prompt, in this session.
+const playerHidden = atom({ plugin: 'speakit', key: 'playerHidden' } as const, false as boolean)
 // Which watcher looks at SayIt: each session start (a reload's, or a second start in one load)
 // starts a new one, and the older one stops at its next look.
 const sayItWatcher = atom({ plugin: 'speakit', key: 'sayItWatcher' } as const, '' as string)
@@ -1210,37 +1212,18 @@ async function offerReadAlong($: StoreHost & AskHost & PanelFindHost & ToastHost
 }
 
 /**
- * `/speakit`, `/speakit show`, `/speakit hide`: the panel beside the session. A typed command can
- * afford to ask the app whether the pane is open, where a press on ▤ goes by what it last saw.
+ * `/speakit`, `/speakit show`, `/speakit hide`: the player above the prompt, in this session only.
+ * Hiding it changes nothing about what is read aloud.
  */
-async function panelTo($: PanelFindHost, want: 'toggle' | 'show' | 'hide'): Promise<string> {
-  if (!(await artifactsConnected($))) return PANEL_ELSEWHERE
-  // Before the first send there is no side pane to draw in: kept for when the prompt goes out.
-  if (hasPanel() && (await isDraft($ as unknown as Parameters<typeof isDraft>[0]))) {
-    openOnSend = want === 'toggle' ? !openOnSend : want === 'show'
-    if (openOnSend) {
-      await say($ as unknown as StateDollar, PANEL_ON_SEND)
-      return `${PANEL_ON_SEND}.`
-    }
-    await unsay($ as unknown as StateDollar, 'reply')
-    return PANEL_HIDDEN
-  }
-  // With no panel made yet, an open Artifacts pane shows something else: not ours to close.
-  const isOpen = hasPanel() && ((await lookAtPane($)) ?? (await read($ as unknown as StateDollar, paneOpen)))
-  if (want === 'hide' || (want === 'toggle' && isOpen)) {
-    if (!isOpen) return 'SpeakIt Panel is already hidden.'
-    const r = (await $.mcp.call(VIEW, 'close_pane', { pane: 'artifact' }).catch(() => undefined)) as { isError?: boolean } | undefined
-    if (r === undefined || r.isError === true) return 'SpeakIt could not hide the panel. Close the Artifacts pane by hand.'
-    await update($ as unknown as StateDollar, paneOpen, () => false)
-    return PANEL_HIDDEN
-  }
-  if (!hasPanel()) return panelCommand($) // none yet: made first
-  if (await showPanel($)) return 'SpeakIt Panel shown.'
-  await update($ as unknown as StateDollar, paneOpen, () => false)
-  return `${PANEL_FROM_ARTIFACTS}.`
+async function playerTo($: StateDollar, want: 'toggle' | 'show' | 'hide'): Promise<string> {
+  const wasHidden = await read($, playerHidden)
+  const hide = want === 'toggle' ? !wasHidden : want === 'hide'
+  if (hide === wasHidden) return hide ? 'The SpeakIt player is already hidden. /speakit show brings it back.' : 'The SpeakIt player is already showing, above the prompt.'
+  if (hide) await unsay($, 'reply') // hidden means hidden: only what is said from now on shows
+  await update($, playerHidden, () => hide)
+  ev($ as unknown as Parameters<typeof ev>[0], `player: ${hide ? 'hidden' : 'shown'}`)
+  return hide ? 'SpeakIt player hidden in this session. /speakit brings it back.' : 'SpeakIt player shown.'
 }
-const PANEL_HIDDEN = 'SpeakIt Panel hidden.'
-const PANEL_ELSEWHERE = 'The SpeakIt Panel shows in the Claude desktop app, and it isn’t reachable from this session. /speakit auto and /speakit quiet work here.'
 const PANEL_NEEDS_TOOLS = 'SpeakIt Panel needs the claude-artifacts tools, which aren’t connected in this session.'
 
 /** The auto-read switch, for every session. */
@@ -1273,6 +1256,12 @@ async function goQuiet($: Host & StoreHost & StateDollar & NotifyHost): Promise<
 /** `/speakit panel`: the link to the user's panel, made first when they have none. */
 async function panelCommand($: PanelFindHost): Promise<string> {
   if (!(await artifactsConnected($))) return PANEL_NEEDS_TOOLS
+  // Before the first send there is no side pane to draw in: kept for when the prompt goes out.
+  if (hasPanel() && (await isDraft($ as unknown as Parameters<typeof isDraft>[0]))) {
+    openOnSend = true
+    await say($ as unknown as StateDollar, PANEL_ON_SEND)
+    return `${PANEL_ON_SEND}.`
+  }
   const found = await findPanel($).then(
     f => f ?? createPanel($),
     () => undefined,
@@ -1897,7 +1886,7 @@ async function registerDictionaryTools($: {
   await Promise.all([
     $.command.register({
       name: 'speakit',
-      description: 'Show or hide the SpeakIt Panel, turn reading aloud on or off, or fix how a word sounds',
+      description: 'Show or hide the player above the prompt, turn reading aloud on or off, or fix how a word sounds',
       argumentHint: '[show | hide | auto | quiet | say <word> <sounds like> | forget <word> | words | panel | bug]',
       immediate: true,
     }),
@@ -1992,7 +1981,7 @@ export const register: Register = on => {
     if (asked.kind === 'bug') return shown(await reportBug($))
     if (asked.kind === 'panel') return shown(await panelCommand($ as unknown as PanelFindHost))
     if (asked.kind === 'toggle' || asked.kind === 'show' || asked.kind === 'hide')
-      return shown(await panelTo($ as unknown as PanelFindHost, asked.kind).catch(() => 'SpeakIt could not reach the panel. Try again in a moment.'))
+      return shown(await playerTo($ as unknown as StateDollar, asked.kind))
     if (asked.kind === 'auto') return shown(await readAll($))
     if (asked.kind === 'quiet') return shown(await goQuiet($))
     if (asked.kind === 'say') return { text: await addEntry($ as unknown as DictionaryHost, asked.term, asked.sound) }
@@ -2075,7 +2064,8 @@ export const register: Register = on => {
   // A click on the bar: `seek` is the fraction of the reply to move to. Its `shown`: this session
   // is on screen, so it takes the ⌃⌥P key (desktop only, for now).
   on('ui.message', async ($, e, next) => {
-    if (e.element === 'scrub' && (e.data as { shown?: unknown } | null)?.shown === true) {
+    if ((e.element === 'scrub' || e.element === 'on-screen-cell') && (e.data as { shown?: unknown } | null)?.shown === true) {
+      if (e.element === 'on-screen-cell') ev($, 'on screen, player hidden')
       const id = await $.session.id().catch(() => undefined)
       if (id) await $.store.set(ON_SCREEN_KEY, id).catch(() => undefined)
       if (hasPanel()) void lookAtPane($ as unknown as PanelFindHost).catch(() => undefined) // back on screen: ▤ right at once
@@ -2110,8 +2100,17 @@ export const register: Register = on => {
   // 'SessionMode', and the hint line via 'PromptHint', if it ever moves back.)
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e) // a survey holds the band
+    if (await read($, playerHidden)) {
+      // Nothing at all, unless there is something to say (why a reply isn't read, say).
+      const note = (await read($, bandNotes)).at(-1)
+      return note ? noteLine($, $.ui.resolve(e), note) : next(e)
+    }
     return drawChip($, $.ui.resolve(e), e.surface)
   })
+  // The terminal's player never says which session is on screen, so there is nothing to keep there.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) =>
+    e.surface === 'desktop' && (await read($, playerHidden)) ? onScreenCell($.ui.resolve(e)) : next(e),
+  )
 }
 
 // The player's icons, drawn as a podcast player's: circular arrows around a bold 10, a solid play
@@ -2450,6 +2449,47 @@ function panelIconSvg(color: string): string {
 // The elements differ by surface; these are the ones every surface here has.
 type ChipElements = { Box: unknown; Button: unknown; Client: unknown; Text: unknown; Svg?: unknown }
 
+/** What a toast would say, with its ×: on the player, or on a line of its own while that is hidden. */
+function noteLine($: EngineInterface, elements: object, note: BandNote) {
+  const { Box, Button, Text } = elements as ChipElements as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  return (
+    <Box key="band-note-line" flexDirection="row" flexShrink={1} minWidth={0} marginLeft={1}>
+      {note.until === 'waiting' && voice === 'panel' ? (
+        // The reply waits for the panel: a press shows it. The click that lets it speak has to
+        // land in the panel itself (a browser rule), so the note says where.
+        <Button key="band-note" plain label="Show SpeakIt Panel" onPress={() => showWaitingPanel($ as unknown as PanelFindHost)}>
+          <Text color={TEAL} wrap="truncate-end">{note.text}</Text>
+        </Button>
+      ) : (
+        <Box key="band-note" flexShrink={1} minWidth={0}>
+          <Text dimColor wrap="truncate-end">{note.text}</Text>
+        </Box>
+      )}
+      {/* Every message can be dismissed; one that still applies comes back only when its situation starts again. */}
+      <Button key="band-note-dismiss" plain dimColor label="Dismiss" onPress={() => unsay($, note.until)}>
+        <Text dimColor>{' ×'}</Text>
+      </Button>
+    </Box>
+  )
+}
+
+/**
+ * While the player is hidden: an empty cell beside the prompt that says when this session is on
+ * screen, as the player's bar does, since only that session reads its replies aloud and holds the
+ * ⌃⌥P key. Not above the prompt: the desktop app frames whatever a mod draws there, so even an
+ * empty cell left an empty box. A cell of width 0 here takes no room.
+ */
+function onScreenCell(resolved: object) {
+  const { Box, Client } = resolved as ChipElements as any // eslint-disable-line @typescript-eslint/no-explicit-any
+  return (
+    <Box key="on-screen" width={0} height={1}>
+      <Box position="absolute" top={0} left={0} width={1} height={1}>
+        <Client key="on-screen-cell" module="./scrub.tsx" width={1} height={1} props={{ elapsed: 0, duration: 0, rate: 1, isPlaying: false, seq: 0, color: TEAL, isDrawn: false, shownColumns: 1 }} />
+      </Box>
+    </Box>
+  )
+}
+
 async function drawChip($: EngineInterface, resolved: object, surface: string) {
     const elements = resolved as ChipElements as any // eslint-disable-line @typescript-eslint/no-explicit-any
     const { Box, Button, Client, Text } = elements
@@ -2695,25 +2735,7 @@ async function drawChip($: EngineInterface, resolved: object, surface: string) {
         )}
         <Messages el={el} action={isPlaying ? 'Pause' : 'Play'} isWaiting={isWaiting} onPlay={canReplay ? () => readAloud($, last, true) : idle} />
         {/* What a toast would say, kept in the band's free space until it no longer applies. */}
-        {note && (
-          <Box key="band-note-line" flexDirection="row" flexShrink={1} minWidth={0} marginLeft={1}>
-            {note.until === 'waiting' && voice === 'panel' ? (
-              // The reply waits for the panel: a press shows it. The click that lets it speak has to
-              // land in the panel itself (a browser rule), so the note says where.
-              <Button key="band-note" plain label="Show SpeakIt Panel" onPress={() => showWaitingPanel($ as unknown as PanelFindHost)}>
-                <Text color={TEAL} wrap="truncate-end">{note.text}</Text>
-              </Button>
-            ) : (
-              <Box key="band-note" flexShrink={1} minWidth={0}>
-                <Text dimColor wrap="truncate-end">{note.text}</Text>
-              </Box>
-            )}
-            {/* Every message can be dismissed; one that still applies comes back only when its situation starts again. */}
-            <Button key="band-note-dismiss" plain dimColor label="Dismiss" onPress={() => unsay($, note.until)}>
-              <Text dimColor>{' ×'}</Text>
-            </Button>
-          </Box>
-        )}
+        {note && noteLine($, el, note)}
       </Box>
     )
 }

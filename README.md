@@ -28,7 +28,7 @@
 
 ## New in 0.2.0: SpeakIt Panel
 
-A small page that opens beside your session in the Claude desktop app and shows the reply as it's read, the current sentence highlighted. Have SayIt? The panel reads along with it. No SayIt? The panel is the voice, using Claude's own. Type `/speakit` to show or hide it.
+A small page that opens beside your session in the Claude desktop app and shows the reply as it's read, the current sentence highlighted. Have SayIt? The panel reads along with it. No SayIt? The panel is the voice, using Claude's own. Open it with the ▤ button on the player, or type `/speakit panel`.
 
 <p align="center">
   <a href="brand/social/speakit-panel.mp4"><img src="brand/readme/panel-poster.png" alt="Watch the 31-second silent tour of SpeakIt Panel" width="860"></a>
@@ -72,7 +72,7 @@ Generic text-to-speech trips over everything you type all day. SpeakIt cleans th
 | --- | --- |
 | Every reply plays the moment it finishes. Send a new prompt and it stops. | Replies wait behind ▶. Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>P</kbd> when you want the latest one. |
 
-Click the `〰 SpeakIt` chip to switch, or type `/speakit auto` or `/speakit quiet` (which also stops the voice right away). It applies to all your sessions. The player has back and ahead 10 seconds, play and pause, stop, a clickable progress bar, the time, and speed. With Claude's voice the skip buttons move by paragraph, the bar jumps to the paragraph you click, and speed goes 1×, 1.25×, 1.5×. The ▤ button opens your SpeakIt Panel (or sets one up). A list right of the player holds the session's last ten replies: pick one to hear it again. After a restart, ▶ and <kbd>⌃⌥P</kbd> play the session's last reply. In a narrow window the band drops its extras first and always keeps the play controls.
+Click the `〰 SpeakIt` chip to switch, or type `/speakit auto` or `/speakit quiet` (which also stops the voice right away). It applies to all your sessions. `/speakit` hides the player in the session you're in, or brings it back (`/speakit show` and `/speakit hide` do just the one); replies are still read aloud while it's hidden. The player has back and ahead 10 seconds, play and pause, stop, a clickable progress bar, the time, and speed. With Claude's voice the skip buttons move by paragraph, the bar jumps to the paragraph you click, and speed goes 1×, 1.25×, 1.5×. The ▤ button opens your SpeakIt Panel (or sets one up). A list right of the player holds the session's last ten replies: pick one to hear it again. After a restart, ▶ and <kbd>⌃⌥P</kbd> play the session's last reply. In a narrow window the band drops its extras first and always keeps the play controls.
 
 ## It sounds good
 
