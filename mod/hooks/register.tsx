@@ -181,6 +181,8 @@ const session = {
   barSeq: 0,
   drawSeq: 0, // bumped by each draw of the band: its Clients count on from that draw
   rateClicks: 0,
+  micOpens: 0, // bumped each time an app turns the mic on while a reply is read or on its way
+  resumes: 0, // bumped each time ▶ or the key resumes a paused reply
   stops: 0, // bumped by each ■ and prompt: a re-speak SayIt starts after one is stopped at once
   pendingRate: undefined as number | undefined,
   respeaking: undefined as number | undefined, // the generation of a re-speak SayIt has not answered yet
@@ -440,6 +442,7 @@ async function followPlayback(
   const isMine = () => session.watching === id && session.generation === generation
   session.followed = generation
   session.watching = id
+  void watchMic($ as unknown as MicHost, false).catch(() => undefined) // on already, but for a reading adopted after a reload
   session.title = job.title
   session.playback = undefined
   session.audioRate = rate
@@ -548,6 +551,7 @@ async function endPlayer($: StateDollar): Promise<void> {
   else along.key = undefined
   session.generation++
   session.watching = undefined
+  unwatchMicIfIdle()
   session.title = undefined
   session.playback = undefined
   session.reply = undefined
@@ -605,6 +609,7 @@ async function readAloud(
   force = false,
 ): Promise<void> {
   const localAtStart = session.promptCount
+  const micAtStart = session.micOpens
   const [isOn, seqAtStart, rate] = await Promise.all([isAutoReadOn($), promptSeq($), chosenRate($)])
   await update($, autoRead, () => isOn)
   // A reply that lands before this load's session start has looked (a reload at a turn's end, as
@@ -640,10 +645,12 @@ async function readAloud(
   if (!force && !(await isAutoReadOn($))) return ev($, `read: dropped, auto-read went off ${gist(text)}`)
   const start = ++session.starts // only a start that will speak overtakes one waiting its turn
   session.startingRead = start
+  void watchMic($ as unknown as MicHost, !force).catch(() => undefined)
   try {
-    await startReading($, text, rate, start, localAtStart, seqAtStart, force)
+    await startReading($, text, rate, start, localAtStart, seqAtStart, force, micAtStart)
   } finally {
     if (session.startingRead === start) session.startingRead = undefined
+    unwatchMicIfIdle() // nothing came of it
   }
 }
 
@@ -655,6 +662,7 @@ async function startReading(
   localAtStart: number,
   seqAtStart: number | undefined,
   force: boolean,
+  micAtStart: number,
 ): Promise<void> {
 
   let job
@@ -720,7 +728,10 @@ async function startReading(
     await stopIfLive($, [job.id])
     return
   }
-  await beginFollowing($, job, rate ?? 1, session.pauseOnPlay === start)
+  // The mic opened while SayIt started: the reading waits, as for one opened while it plays.
+  const isMicOpened = session.micOpens !== micAtStart
+  await beginFollowing($, job, rate ?? 1, !isMicOpened && session.pauseOnPlay === start)
+  if (isMicOpened) void pauseForMic($ as unknown as MicHost, 'an app as the reading started').catch(() => undefined)
   if (voice === 'panel') void checkPickup($ as unknown as PanelDollar, job, rate ?? 1).catch(() => undefined)
 }
 
@@ -1543,6 +1554,77 @@ async function micInUse($: { plugin: { root: string }; process: { run: (argv: st
   }
 }
 
+// ── The mic, while a reply is read ───────────────────────────────────────────────────────────
+// micInUse looks once, before a reply starts. From then until the player goes, the helper
+// (mic.swift) says when any app turns the mic on, and the reading pauses at once: you began to
+// dictate, or took a call. It never resumes by itself; ▶ or ⌃⌥P goes on, with the mic on or not.
+type MicHost = Host & StoreHost & StateDollar & ClockHost & FsHost & { plugin: { root: string }; process: EngineInterface['process'] }
+type MicWatch = { stream?: ReturnType<EngineInterface['process']['spawn']>; isStopped: boolean }
+let micWatch: MicWatch | undefined
+const MIC_RETRY_MS = 200
+const MIC_TRIES = 35 // about 7 s: a panel takes that long to pick a reply up, and can't pause it before
+
+/** Watches the mic until unwatchMicIfIdle. `isAuto`: nobody asked for this reading, so a mic on by now pauses it too. */
+async function watchMic($: MicHost, isAuto: boolean): Promise<void> {
+  if (micWatch) return
+  const mine: MicWatch = { isStopped: false }
+  micWatch = mine
+  try {
+    const helper = helperPath($)
+    if (!(await $.fs.exists(helper)) || mine.isStopped) return
+    mine.stream = $.process.spawn({ argv: [helper, 'mic'] })
+    let rest = '' // a line the last read cut short
+    for await (const { stream, text } of mine.stream) {
+      if (mine.isStopped) return
+      if (stream !== 'stdout') continue
+      const lines = (rest + text).split('\n')
+      rest = lines.pop() ?? ''
+      for (const line of lines) {
+        const [word, ...apps] = line.trim().split(' ')
+        if (word === 'on' || (word === 'ready' && apps[0] === 'on' && isAuto)) {
+          session.micOpens++ // a reading still starting looks at this as it begins
+          void pauseForMic($, word === 'on' ? apps.join(' ') : 'an app, just before').catch(() => undefined)
+        }
+      }
+    }
+  } finally {
+    if (micWatch === mine) micWatch = undefined
+  }
+}
+
+/** Ends the mic watch once no reply is playing, paused or on its way. */
+function unwatchMicIfIdle(): void {
+  if (!micWatch || session.watching !== undefined || session.startingRead !== undefined) return
+  const w = micWatch
+  micWatch = undefined
+  w.isStopped = true
+  void w.stream?.return(undefined as never)?.catch(() => undefined) // ends the helper
+}
+
+/**
+ * Pauses the reply being read, and makes sure of it. The panel can't pause a reply it has not picked
+ * up, and SayIt answers yes to a pause sent while it prepares, then plays on: so it looks again until
+ * the voice itself says paused. A ▶ pressed meanwhile ends that: you asked to hear it.
+ */
+async function pauseForMic($: MicHost, who: string): Promise<void> {
+  const id = session.watching
+  const resumes = session.resumes
+  const isMine = () => id !== undefined && session.watching === id && session.resumes === resumes
+  for (let i = 0; i < MIC_TRIES && isMine(); i++) {
+    const state = (await read($, player))?.state
+    if (!isMine()) return
+    if (state === 'playing') {
+      if (i === 0) ev($, `mic: turned on by ${who}, pausing`)
+      await togglePause($)
+    } else if (state === 'paused') {
+      const job = (await listJobs($))?.find(j => j.id === id)
+      if (!isMine() || (job && (job.state === 'paused' || !isLive(job)))) return
+      if (job?.state === 'playing') await control($, 'pause')
+    }
+    await wait($, state ? MIC_RETRY_MS : 20) // no player yet: it shows within moments of a start
+  }
+}
+
 /**
  * A reading with the Mac's voice offers SayIt in a dialog: once a session, at most once a day,
  * never again once told so. Choosing it opens SayIt's site in the browser.
@@ -1751,6 +1833,7 @@ async function togglePause($: Host & StoreHost & StateDollar & ClockHost): Promi
   const cur = await read($, player)
   if (!cur) return
   const pausing = cur.state === 'playing'
+  if (!pausing) session.resumes++
   // The latest speed clicked: one still settling, else one settled while paused.
   const chosen = pausing ? undefined : (session.pendingRate ?? session.rateOnResume)
   const isSought = session.respeakOnResume

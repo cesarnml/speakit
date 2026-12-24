@@ -55,7 +55,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
   // Each job's audio: what it says, at what speed, and where playback is. Tests move `elapsed`.
   const audio = new Map<string, { title: string; text: string; rate: number; elapsed: number; generated?: number }>()
   const active = () => jobs.find(j => j.state === 'playing' || j.state === 'paused')
-  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, sayitDown: false, slowStart: false, watches: 0, answer: 'Not now', mic: false }
+  const mode = { speak: options.speak ?? 'ok', jobs: options.jobs ?? 'ok', hasCli: options.hasCli !== false, hasKeys: true, files: new Set<string>(), macFails: false, losesPauses: 0, sayitDown: false, slowStart: false, watches: 0, answer: 'Not now', mic: false }
 
   on('process.run', async (_, e) => {
     // `ran` is what SpeakIt sent, less the band's 10-second look at whether SayIt runs.
@@ -136,6 +136,7 @@ function fake(on: TestOn, options: FakeOptions = {}) {
     if (sub === 'pause' || sub === 'resume' || sub === 'seek') {
       const job = active()
       if (!job) return out(1, '', 'Nothing is playing.')
+      if (sub === 'pause' && mode.losesPauses-- > 0) return out(0) // still preparing: yes, then it plays on
       if (sub === 'pause') job.state = 'paused'
       if (sub === 'resume') job.state = 'playing'
       if (sub === 'seek') audio.get(job.id)!.elapsed = Number(args[1])
@@ -2894,7 +2895,8 @@ function keyHelper(on: TestOn) {
   const spawns: (readonly string[])[] = []
   const queue: (string | null)[] = []
   let wake: (() => void) | undefined
-  on('process.spawn', async function* (_, e) {
+  on('process.spawn', async function* (_, e, next) {
+    if (e.argv[1] === 'mic') return yield* next(e) // the mic watch is another helper (micWatcher)
     spawns.push(e.argv)
     for (;;) {
       if (queue.length === 0) await new Promise<void>(r => (wake = r))
@@ -2909,6 +2911,34 @@ function keyHelper(on: TestOn) {
     wake = undefined
   }
   return { spawns, say: (word: string) => send(word), raw: (text: string) => send(RAW + text), end: () => send(null) }
+}
+
+/** The helper's mic watch: the test says when an app turns the mic on. `running` counts those not ended. */
+function micWatcher(on: TestOn, first = 'ready off') {
+  const m = { started: 0, running: 0, say: (_: string) => {} }
+  on('process.spawn', async function* (_, e, next) {
+    if (e.argv[1] !== 'mic') return yield* next(e)
+    m.started++
+    m.running++
+    const queue = [first]
+    let wake: (() => void) | undefined
+    m.say = line => {
+      queue.push(line)
+      wake?.()
+    }
+    const ended = new Promise<void>(r => next.signal.addEventListener('abort', () => r(), { once: true }))
+    try {
+      while (!next.signal.aborted) {
+        const line = queue.shift()
+        if (line !== undefined) yield { stream: 'stdout' as const, text: `${line}\n` }
+        else await Promise.race([new Promise<void>(r => (wake = r)), ended])
+      }
+      return { value: { code: null, signal: 'SIGTERM' } }
+    } finally {
+      m.running--
+    }
+  })
+  return m
 }
 
 /** The bar says its session is on screen, as its Client does when drawn or its window is focused. */
@@ -4002,4 +4032,110 @@ test('typing a /speakit command does not stop the reply being read; another prom
   await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } } as never)
   await clock.settle()
   expect(s.stops().length).toBeGreaterThan(before)
+})
+
+// ── The mic, while a reply is read ───────────────────────────────────────────────────────────
+
+test('any app turning the mic on pauses the reply being read, until ▶', async ($, on) => {
+  const mic = micWatcher(on)
+  const { clock, s, ui } = await playing($, on)
+  expect(mic.started).toBe(1)
+  mic.say('on com.apple.dictation')
+  await clock.settle()
+  expect(s.jobs[0]?.state).toBe('paused')
+  expect(await props(ui, 'play-pause')).toMatchObject({ label: PLAY })
+  await clock.advance(30_000) // it never goes on by itself
+  expect(s.jobs[0]?.state).toBe('paused')
+  await press(ui, 'play-pause') // asked for, so it plays, whatever the mic does
+  await clock.advance(10_000)
+  expect(s.jobs[0]?.state).toBe('playing')
+  mic.say('on us.zoom.xos') // another app: it pauses again
+  await clock.settle()
+  expect(s.jobs[0]?.state).toBe('paused')
+  mic.say('on com.apple.dictation') // paused already: this must not resume it
+  await clock.settle()
+  expect(s.jobs[0]?.state).toBe('paused')
+  expect(mic.running).toBe(1)
+  await press(ui, 'stop')
+  await clock.settle()
+  expect(mic.running).toBe(0) // the watch lives only as long as the player
+  await ui.unmount()
+})
+
+test('the mic turned on while a reply is still starting pauses it as it begins', async ($, on) => {
+  const mic = micWatcher(on)
+  const clock = mock.clock(on)
+  const s = fake(on)
+  await $.session.start(start())
+  const ui = await $.ui.mount(HINT('desktop'))
+  const held = s.holdSpeakBeforeStart()
+  const done = $.turn.complete(reply(STORY))
+  await clock.advance(100)
+  mic.say('on com.apple.dictation')
+  await clock.advance(100)
+  held.open()
+  await done
+  await clock.advance(100)
+  expect(s.jobs[0]?.state).toBe('paused')
+  await ui.unmount()
+})
+
+test('a mic already on as the watch begins pauses a reply read by itself, not one asked for', async ($, on) => {
+  const mic = micWatcher(on, 'ready on')
+  const { clock, s, ui } = await playing($, on)
+  await clock.advance(100)
+  expect(s.jobs[0]?.state).toBe('paused')
+  await press(ui, 'stop')
+  await clock.settle()
+  await press(ui, 'play-pause')
+  await clock.advance(5_000)
+  expect(s.speaks()).toHaveLength(2)
+  expect(s.jobs[0]?.state).toBe('playing')
+  mic.say('on com.apple.dictation')
+  await clock.settle()
+  expect(s.jobs[0]?.state).toBe('paused')
+  await ui.unmount()
+})
+
+test('the mic watch ends with the reply, and when a voice refuses it', async ($, on) => {
+  const mic = micWatcher(on)
+  const { clock, s, ui } = await playing($, on)
+  s.jobs[0]!.state = 'completed'
+  await clock.advance(10_000)
+  expect(mic.running).toBe(0)
+  s.mode.speak = 'refuse'
+  await $.turn.complete(reply('Nothing to read.'))
+  await clock.settle()
+  expect(mic.started).toBe(2)
+  expect(mic.running).toBe(0)
+  await ui.unmount()
+})
+
+test('a reload mid-reply watches the mic again', async ($, on) => {
+  const mic = micWatcher(on)
+  const { clock, s, ui } = await playing($, on)
+  await $.session.start(start())
+  await clock.settle()
+  expect(mic.running).toBe(1)
+  mic.say('on com.apple.dictation')
+  await clock.settle()
+  expect(s.jobs[0]?.state).toBe('paused')
+  await ui.unmount()
+})
+
+test('a pause SayIt loses while it prepares is sent again until it holds', async ($, on) => {
+  const mic = micWatcher(on)
+  const { clock, s, ui } = await playing($, on)
+  s.mode.losesPauses = 2
+  mic.say('on com.apple.dictation')
+  await clock.settle()
+  await clock.advance(1_000)
+  expect(s.jobs[0]?.state).toBe('paused')
+  const pauses = () => s.ran.filter(r => sub(r) === 'pause').length
+  expect(pauses()).toBe(3)
+  await press(ui, 'play-pause')
+  await clock.advance(8_000)
+  expect(pauses()).toBe(3) // held once, it is not sent again over your ▶
+  expect(s.jobs[0]?.state).toBe('playing')
+  await ui.unmount()
 })

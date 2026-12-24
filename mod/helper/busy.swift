@@ -15,6 +15,13 @@ import Foundation
 let ownAudio = ["sh.sayit", "com.apple.speech", "com.apple.SpeechSynthesis"]
 
 func runBusy() -> Never {
+  let (micApps, outputApps, mic, output) = audioInUse()
+  let list = { (a: [String]) in "[" + a.map { "\"\($0)\"" }.joined(separator: ",") + "]" }
+  print(#"{"mic":\#(mic),"output":\#(output),"micApps":\#(list(micApps)),"outputApps":\#(list(outputApps))}"#)
+  exit(0)
+}
+
+func audioInUse() -> (micApps: [String], outputApps: [String], mic: Bool, output: Bool) {
   var mic = false
   var output = false
   var micApps: [String] = []
@@ -30,9 +37,7 @@ func runBusy() -> Never {
     mic = devices().contains { hasStreams($0, input: true) && flag($0, kAudioDevicePropertyDeviceIsRunningSomewhere) }
     if let out = defaultOutput() { output = flag(out, kAudioDevicePropertyDeviceIsRunningSomewhere) }
   }
-  let list = { (a: [String]) in "[" + a.map { "\"\($0)\"" }.joined(separator: ",") + "]" }
-  print(#"{"mic":\#(mic),"output":\#(output),"micApps":\#(list(micApps)),"outputApps":\#(list(outputApps))}"#)
-  exit(0)
+  return (micApps, outputApps, mic, output)
 }
 
 func isOwn(_ id: String) -> Bool {

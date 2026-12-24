@@ -194,6 +194,32 @@ test('stop, pause and speed reach the panel as commands', async ($, on) => {
   await ui.unmount()
 })
 
+test('the mic turned on before the panel picked the reply up pauses it once it has', async ($, on) => {
+  let say = (_: string) => {}
+  on('process.spawn', async function* (_, e, next) {
+    if (e.argv[1] !== 'mic') return yield* next(e)
+    yield { stream: 'stdout' as const, text: 'ready off\n' }
+    const line = await new Promise<string>(r => (say = r))
+    yield { stream: 'stdout' as const, text: `${line}\n` }
+    return { value: { code: 0, signal: null } }
+  })
+  const clock = mock.clock(on)
+  const w = world(on)
+  w.presence(clock.now())
+  await $.session.start(start())
+  const ui = await $.ui.mount(band())
+  await $.turn.complete(reply(STORY))
+  await clock.settle()
+  say('on com.apple.dictation')
+  await clock.settle()
+  w.pickUp()
+  await clock.advance(7_000)
+  await clock.settle()
+  expect(w.commands().map(c => c.op)).toEqual(['pause'])
+  expect(await isPlaying(ui)).toBe(false)
+  await ui.unmount()
+})
+
 test('a busy voice reported by the panel says so once on the band', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on)

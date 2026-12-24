@@ -24,7 +24,7 @@ SpeakIt uses the first of these it finds:
 
 ## What it runs, reads and sends
 
-- **On your Mac:** SayIt's command-line tool, when installed, and `helper/speakit-helper`, a signed and notarized Swift program built from the Swift files beside it (`helper/build.sh`). The helper speaks with the Mac's voices, listens for Control-Option-P, and reports whether the microphone is in use so a reply doesn't talk over dictation or a call.
+- **On your Mac:** SayIt's command-line tool, when installed, and `helper/speakit-helper`, a signed and notarized Swift program built from the Swift files beside it (`helper/build.sh`). The helper speaks with the Mac's voices, listens for Control-Option-P, and reports whether the microphone is in use, so a reply waits instead of talking over dictation or a call, and one being read pauses the moment any app turns the mic on.
 - **What it reads:** each finished reply of the session you're in, and, as a session opens, that session's own recent replies from its transcript, so ▶ and the reply list can play them again. Nothing else from your conversations.
 - **What it writes:** its settings and log under `~/.claude/speakit/`, and your pronunciation fixes in `~/.config/speakit/dictionary.json`.
 - **What leaves your Mac:** with SayIt or the Mac's voices, nothing. With SpeakIt Panel, the reply's text goes to the panel's private storage in your own Claude account (owner-only, through the Claude artifacts tools) and is deleted once it's read; Claude's voice speaks it. The panel page loads its font from Google Fonts. There is no telemetry and no other network call.
