@@ -19,6 +19,7 @@ How SpeakIt pronounces developer terms, written as sound-alike spellings that ev
 - An all-caps entry also fixes its plural: `URL` → "U R L" reads "URLs" as "U R Ls". An entry for the plural itself wins.
 - A phrase beats its own words, so context can pick the sound: `"lives next to": "livz next to"` next to `"lives": "lyves"`.
 - Symbols match with no spaces around them: the Mac's key symbols (⌃ ⌥ ⌘ ⇧ …) read as their names, so `⌃⌥P` says "Control Option P".
+- Emojis are read by name without an entry: 🍌 is "banana emoji". Yours wins: `"🍌": "potassium"`.
 - Words inside identifiers are fixed too: `kubectl_apply` reads "kube control apply".
 - `{ "phonemes": "…" }` (Kokoro/misaki notation) is kept for when SayIt can take phonemes; until then an entry needs a sound-alike (`"say"`) to take effect.
 

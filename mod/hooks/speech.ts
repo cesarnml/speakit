@@ -1,10 +1,12 @@
 // What a reply sounds like: markdown read as speech, code blocks summed up, links read as their
-// words or site, identifiers split into words, and the pronunciation dictionary applied. Pure: the
-// dictionary's files are read in dictionary.ts.
+// words or site, identifiers split into words, emojis named (emoji.ts), and the pronunciation
+// dictionary applied. Pure: the dictionary's files are read in dictionary.ts.
 //
 // The rewrite is done once, on the reply as Claude wrote it, before SayIt hears it. Re-speaks
 // (seeks, a new speed) slice the text SayIt reports it spoke, which is already rewritten, so they
 // never pass through here again; still, running it twice gives what once gives.
+
+import { sayEmojis } from './emoji'
 
 /** A dictionary entry: a sound-alike spelling, or `{ say }`; `{ phonemes }` waits until SayIt takes phonemes. */
 export type Entry = string | { say?: string; phonemes?: string }
@@ -319,7 +321,8 @@ function keyLetters(text: string): string {
 
 /** The reply as it should sound: cleaned, then each term and identifier read by the dictionary. */
 export function toSpeech(text: string, lexicon: Lexicon): string {
-  return tidy(applyLexicon(readTense(keyLetters(cleanMarkdown(text)), lexicon), lexicon))
+  const words = readTense(keyLetters(cleanMarkdown(text)), lexicon)
+  return tidy(applyLexicon(sayEmojis(words, term => lexicon.terms.has(term)), lexicon))
 }
 
 /**
