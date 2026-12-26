@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { compileLexicon, languagesIn, optionsFor, parseCommandArgs, toSpeech } from '../hooks/speech'
+import { compileLexicon, languagesIn, optionsFor, parseCommandArgs, sayText, toSpeech } from '../hooks/speech'
 
 const none = compileLexicon([])
 const say = (text: string, ...layers: Record<string, unknown>[]) => toSpeech(text, compileLexicon(layers))
@@ -215,6 +215,12 @@ test('a dictionary entry for "read" wins over the rule, and the rule is idempote
   expect(say('I read it.', { read: 'reed' })).toBe('I reed it.')
   const once = toSpeech('SpeakIt read it to you.', none)
   expect(toSpeech(once, none)).toBe(once)
+})
+
+test('plain text is said the same way, with its punctuation left alone', () => {
+  const lex = compileLexicon([{ URL: 'U R L' }])
+  expect(sayText('I read the URL in parseJSON 🍌', lex)).toBe('I red the U R L in parse JSON banana emoji')
+  expect(sayText('- 2 * 3 * 4 | <b> # 1', lex)).toBe('- 2 * 3 * 4 | <b> # 1') // no markdown here
 })
 
 test('the options that fit are offered while the word after /speakit is typed, and nowhere else', () => {

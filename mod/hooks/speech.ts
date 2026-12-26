@@ -321,7 +321,16 @@ function keyLetters(text: string): string {
 
 /** The reply as it should sound: cleaned, then each term and identifier read by the dictionary. */
 export function toSpeech(text: string, lexicon: Lexicon): string {
-  const words = readTense(keyLetters(cleanMarkdown(text)), lexicon)
+  return sayText(cleanMarkdown(text), lexicon)
+}
+
+/**
+ * Plain text as it should sound: everything but the markdown. Cesar's sites load this from `main`
+ * when they build (the narrator), along with compileLexicon and the dictionary's files, so keep
+ * both exports, and keep this file's imports to its own folder.
+ */
+export function sayText(text: string, lexicon: Lexicon): string {
+  const words = readTense(keyLetters(text), lexicon)
   return tidy(applyLexicon(sayEmojis(words, term => lexicon.terms.has(term)), lexicon))
 }
 
