@@ -62,10 +62,18 @@ test('a sound-alike replaces the whole word only; a lowercase entry matches any 
 
 test('an all-caps entry also fixes its plural with a lowercase s', () => {
   const d = { URL: 'U R L', API: 'A P I', JSON: 'jay son', nginx: 'engine x' }
-  expect(say('Two URLs and an API.', d)).toBe('Two U R Ls and an A P I.')
-  expect(say('The APIs.', d)).toBe('The A P Is.')
+  expect(say('Two URLs and an API.', d)).toBe("Two U R L's and an A P I.")
+  expect(say('The APIs.', d)).toBe("The A P I's.") // not "A P Is", read "a P is"
+  expect(say('The APIs.', { API: 'A-P-I' })).toBe("The A-P-I's.")
+  expect(say('Two JSONs.', d)).toBe('Two jay sons.')
   expect(say('URLS and nginxs.', d)).toBe('URLS and nginxs.') // only a lowercase s, only all caps
   expect(say('URLs', d, { URLs: 'earls' })).toBe('earls') // an entry for the plural itself wins
+})
+
+test('a plural in capitals with no entry stays whole, also inside an identifier', () => {
+  expect(say('Two SDKs and a userIDs list.', {})).toBe('Two SDKs and a user IDs list.')
+  expect(say('userIDs', { ID: 'I-D' })).toBe("user I-D's")
+  expect(say('XMLHttpRequest', {})).toBe('XML Http Request')
 })
 
 test('the say form works; phonemes alone are skipped (SayIt takes no phonemes yet)', () => {

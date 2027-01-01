@@ -16,7 +16,8 @@ How SpeakIt pronounces developer terms, written as sound-alike spellings that ev
 
 - A word matches whole: `nginx` fixes "nginx", not "nginxes".
 - An entry written all in lowercase matches any case (`nginx` also fixes "Nginx" and "NGINX"). One with capitals matches exactly as written (`JSON`).
-- An all-caps entry also fixes its plural: `URL` → "U R L" reads "URLs" as "U R Ls". An entry for the plural itself wins.
+- An all-caps entry also fixes its plural: `URL` → "U-R-L" reads "URLs" as "U-R-L's". An entry for the plural itself wins.
+- Letters said one by one go with hyphens: `A-P-I`. With spaces, some voices read the A as the word "a".
 - A phrase beats its own words, so context can pick the sound: `"lives next to": "livz next to"` next to `"lives": "lyves"`.
 - Symbols match with no spaces around them: the Mac's key symbols (⌃ ⌥ ⌘ ⇧ …) read as their names, so `⌃⌥P` says "Control Option P".
 - Emojis are read by name without an entry: 🍌 is "banana emoji". Yours wins: `"🍌": "potassium"`.

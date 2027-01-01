@@ -113,20 +113,25 @@ export function compileLexicon(layers: readonly Record<string, unknown>[]): Lexi
   return { pattern, terms, anyCase, size: terms.size }
 }
 
+/** Said letter by letter: `U R L`, `A-P-I`. */
+const SPELLED = /^[A-Z](?:[ -][A-Z])+$/
+
 /** The sound of one matched term: exact first, then a lowercase entry, then an all-caps one's plural. */
 function lookUp(lex: Lexicon, found: string): string | undefined {
   const sound = lex.terms.get(found) ?? lex.anyCase.get(found.toLowerCase())
   if (sound !== undefined || !found.endsWith('s')) return sound
   const stem = found.slice(0, -1)
   const single = isAllCaps(stem) ? lex.terms.get(stem) : undefined
-  return single === undefined ? undefined : `${single}s`
+  if (single === undefined) return undefined
+  return SPELLED.test(single) ? `${single}'s` : `${single}s` // "A P Is" would be read "a P is"
 }
 
 /** `parseJSON` → parse JSON, `last_reply` → last reply, `XMLHttpRequest` → XML Http Request. */
 function splitIdentifier(word: string): string[] {
   return word
     .split('_')
-    .flatMap(part => part.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(' '))
+    .flatMap(part => part.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(' '))
+    .flatMap(part => /^[A-Z]{2,}s$/.test(part) ? part : part.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').split(' ')) // SDKs stays whole
     .filter(Boolean)
 }
 
